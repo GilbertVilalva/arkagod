@@ -1,4 +1,9 @@
-import { applyKaelorMagneticRail, applyVaelenOrbitalWindow } from './aethelBosses';
+import {
+  applyKaelorMagneticRail,
+  applyVaelenOrbitalWindow,
+  queueSorynStagedPulse,
+  type SorynBossTarget,
+} from './aethelBosses';
 import { solveAthenaShieldSolidCollision } from './athenaBoss';
 import { deflectBallByConcaveArc } from './irisBoss';
 import {
@@ -10,6 +15,7 @@ import {
 import type {
   AthenaShieldOrientation,
   AthenaShieldRuntime,
+  Brick,
   ChaosWallsRuntime,
   DesertGaleRuntime,
   HadesRiftPair,
@@ -17,6 +23,7 @@ import type {
   IshtarStarRuntime,
   MagneticRailRuntime,
   OrbitalWindowRuntime,
+  StagedRefractionRuntime,
   UrukChainsRuntime,
 } from './types';
 
@@ -67,6 +74,11 @@ export interface ProjectileHazardContext {
   chaosWalls?: { walls: ChaosWallsRuntime; arenaWidth: number } | null;
   orbitalWindow?: { win: OrbitalWindowRuntime; arenaWidth: number } | null;
   magneticRail?: { rail: MagneticRailRuntime; subDt: number } | null;
+  stagedRefraction?: {
+    runtime: StagedRefractionRuntime;
+    bricks: Brick[];
+    bossTarget?: SorynBossTarget | null;
+  } | null;
 }
 
 export type ProjectileHazardEvent =
@@ -111,6 +123,11 @@ export type ProjectileHazardEvent =
       fromY: number;
       toX: number;
       toY: number;
+    }
+  | {
+      type: 'soryn_prism';
+      hitX: number;
+      hitY: number;
     };
 
 export interface ProjectileHazardResolution {
@@ -362,6 +379,36 @@ export function resolveProjectileHazardInteractions(
   // 6c. Kaelor — Trilho Magnético (Aethel): gentle short-window attraction toward mounted magnetic nodes
   if (hazards.magneticRail) {
     applyKaelorMagneticRail(proj, hazards.magneticRail.rail, hazards.magneticRail.subDt);
+  }
+
+  // 6d. Soryn — Endurecimento Prismático (Aethel): swept player projectiles touching a prism ALSO trigger hardening laser!
+  if (hazards.stagedRefraction) {
+    const srCtx = hazards.stagedRefraction;
+    for (const prism of srCtx.runtime.prisms) {
+      if (prism.flash > 0.25) continue;
+      const hitR = prism.radius + proj.radius;
+      const dSq = distSqPointToSegment(prism.x, prism.y, prevX, prevY, proj.x, proj.y);
+      if (dSq <= hitR * hitR) {
+        prism.flash = 1.0;
+        if (
+          queueSorynStagedPulse(
+            srCtx.runtime,
+            prism.x,
+            prism.y,
+            srCtx.bricks,
+            null,
+            srCtx.bossTarget
+          )
+        ) {
+          events.push({
+            type: 'soryn_prism',
+            hitX: prism.x,
+            hitY: prism.y,
+          });
+        }
+        break;
+      }
+    }
   }
 
   // 7. Gilgamesh — Correntes de Uruk: golden chains intercept & shatter player projectiles

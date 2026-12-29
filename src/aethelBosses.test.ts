@@ -261,6 +261,33 @@ export function runAethelBossesTests(): { passed: number; summary: string[] } {
     const bossHits = stepSorynStagedRefraction(sr, 0.6, [b1, b2], bossTarget);
     assert(bossHits.length === 1 && bossHits[0].targetKind === 'boss' && bossHits[0].bonusHp === 1, 'Soryn laser hitting Sub-Boss/Boss must add +1 HP block');
 
+    // Player projectile touching Soryn prism via unified pipeline ALSO activates prism hardening laser!
+    const srProj = createSorynStagedRefractionRuntime(450, 800);
+    const p0 = srProj.prisms[0];
+    const prismBolt = {
+      id: 91,
+      x: p0.x,
+      y: p0.y - 4,
+      vx: 0,
+      vy: -680,
+      radius: 5,
+      speed: 680,
+      bouncesRemaining: 2,
+      waterDamped: false,
+      reflected: false,
+    };
+    const prismProjRes = resolveProjectileHazardInteractions(
+      prismBolt,
+      p0.x,
+      p0.y + 18,
+      { stagedRefraction: { runtime: srProj, bricks: [b1, b2], bossTarget } },
+      4.0
+    );
+    assert(
+      prismProjRes.events.some((e) => e.type === 'soryn_prism') && srProj.pendingPulses.length === 1,
+      'Player projectile crossing Soryn prism must also activate hardening laser'
+    );
+
     // 3c) Kaelor — Trilho Magnético (Short-window gentle magnetic nodes on ball & projectiles, ZERO paddle inversion!)
     assert(AETHEL_BOSSES_CONFIG.subBosses.kaelor.magneticRail.paddleControlInversionAllowed === false, 'Kaelor must NEVER invert paddle');
     const rail = createKaelorMagneticRailRuntime(450, 800, 0);

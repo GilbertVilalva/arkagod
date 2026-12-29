@@ -2837,6 +2837,16 @@ export class ArkagodEngine {
     if (activeMagneticRail) {
       hazards.magneticRail = { rail: activeMagneticRail, subDt: 0.008 };
     }
+    const activeStagedRefraction =
+      mesoActive?.stagedRefraction ??
+      (this.activePoolPower?.phase === 'active' ? this.activePoolPower.stagedRefraction : null);
+    if (activeStagedRefraction) {
+      hazards.stagedRefraction = {
+        runtime: activeStagedRefraction,
+        bricks: this.bricks,
+        bossTarget: this.getActiveSorynBossTarget(),
+      };
+    }
 
     return hazards;
   }
@@ -2957,6 +2967,10 @@ export class ArkagodEngine {
             SoundDirector.onRiftTeleport();
             this.spawnSparks(ev.fromX, ev.fromY, '#7DE8FF', 6);
             this.spawnSparks(ev.toX, ev.toY, '#F5B942', 6);
+          } else if (ev.type === 'soryn_prism') {
+            SoundDirector.onIrisRefract();
+            this.spawnSparks(ev.hitX, ev.hitY, '#7DE8FF', 8);
+            this.spawnSparks(ev.hitX, ev.hitY, '#F5B942', 4);
           }
         }
 
