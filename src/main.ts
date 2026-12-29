@@ -21,6 +21,12 @@ import { ArkagodEngine } from './game';
 import { setHapticsEnabled } from './haptics';
 import { HomeAtmosphere } from './homeAtmosphere';
 import {
+  claimPeriodicChest,
+  computeHubNotificationBadges,
+  formatBadgeCount,
+  getPeriodicChestState,
+} from './hubTheme';
+import {
   BALL_SKINS,
   getBallSkin,
   getOrbLevel,
@@ -96,6 +102,7 @@ class ArkagodApp {
   private selectedShopDetailId: string | null = null;
   private engine: ArkagodEngine | null = null;
   private homeFx: HomeAtmosphere | null = null;
+  private hubChestTimerId: number | null = null;
   private mapClouds: MapCloudGateController | null = null;
   private stopCloudTransition: (() => void) | null = null;
   private pendingCloudTransitionStageId: string | null = null;
@@ -187,6 +194,10 @@ class ArkagodApp {
     if (this.homeFx) {
       this.homeFx.destroy();
       this.homeFx = null;
+    }
+    if (this.hubChestTimerId !== null) {
+      window.clearInterval(this.hubChestTimerId);
+      this.hubChestTimerId = null;
     }
   }
 
@@ -475,7 +486,7 @@ class ArkagodApp {
     this.bankedRunLoot = 0;
     this.gameOverVisitsInRun = 0;
     this.videoRevivesUsedInRun = 0;
-    this.gameOverStage = 'revive';
+    this.gameOverStage = 'summary';
     this.reviveNotice = null;
     this.ballPickerOpen = false;
     this.screen = 'playing';
@@ -508,8 +519,8 @@ class ArkagodApp {
           this.save = recordAbyssBestWave(this.save, this.lastHud.abyssTier, depthM);
         }
         this.gameOverVisitsInRun += 1;
-        // If a brick crushed the paddle/rail line, go directly to Fim de Jogo summary!
-        this.gameOverStage = this.lastHud?.abyssCrushed ? 'summary' : 'revive';
+        // Abyss mode NEVER allows buying extra lives (with Drachmas or rewarded video): go straight to Fim de Jogo!
+        this.gameOverStage = 'summary';
         this.reviveNotice = null;
         if (this.lastHud) {
           this.renderModalOverlay({ ...this.lastHud, status: 'game_over' });
@@ -753,23 +764,47 @@ class ArkagodApp {
 
     const abyssProgress = this.buildAbyssProgressSnapshot();
     const abyssHub = getAbyssHubLabel(abyssProgress);
+    const chestState = getPeriodicChestState();
+    const refWorldForBadges = canEnter
+      ? world
+      : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+    const refStatsForBadges = getWorldStats(this.save, refWorldForBadges);
+    const totalSubsInRef = refWorldForBadges.blocks.filter((b) => Boolean(b.subBoss)).length;
+    const navBadges = computeHubNotificationBadges(
+      this.save,
+      refStatsForBadges,
+      totalSubsInRef,
+      chestState.ready
+    );
+
     const topColor = unlockedWorld ? world.theme.bgTop : '#050914';
     const midColor = unlockedWorld ? world.theme.bgHex : '#0B132B';
     const botColor = unlockedWorld ? world.theme.bgBottom : '#060B18';
     const accentColor = unlockedWorld ? world.theme.accent : '#64748B';
 
-    const coinSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><radialGradient id="gbCoinG" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#FFF7C2"/><stop offset="52%" stop-color="#F5C542"/><stop offset="100%" stop-color="#9A5B0A"/></radialGradient></defs><circle cx="14" cy="14" r="12" fill="url(#gbCoinG)" stroke="#FFE89E" stroke-width="1.6"/><circle cx="14" cy="14" r="8.2" fill="none" stroke="rgba(122,68,8,0.65)" stroke-width="1.4"/></svg>`;
-    const starSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><linearGradient id="gbStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF7BE"/><stop offset="55%" stop-color="#F7C23B"/><stop offset="100%" stop-color="#B86B0A"/></linearGradient></defs><path d="M14 2.4l3.4 6.9 7.6 1.1-5.5 5.4 1.3 7.6L14 19.8 7.2 23.4l1.3-7.6L3 10.4l7.6-1.1z" fill="url(#gbStarG)" stroke="#FFF2B8" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
-    const trophySvg = `<svg viewBox="0 0 36 36" class="gb-trophy-svg" aria-hidden="true"><defs><linearGradient id="gbTrophyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF3B8"/><stop offset="55%" stop-color="#E4A832"/><stop offset="100%" stop-color="#8A510B"/></linearGradient></defs><path d="M11 7h14v7a7 7 0 0 1-14 0V7z" fill="url(#gbTrophyG)" stroke="#FFF0B0" stroke-width="1.3"/><path d="M11 9H7.5c0 4 1.6 6.2 4.2 6.8M25 9h3.5c0 4-1.6 6.2-4.2 6.8" fill="none" stroke="#EAB84E" stroke-width="2" stroke-linecap="round"/><rect x="15.5" y="21" width="5" height="5" fill="#C98A22"/><rect x="11.5" y="26" width="13" height="3.5" rx="1.4" fill="url(#gbTrophyG)" stroke="#FFF0B0" stroke-width="1"/></svg>`;
-    const chestSvg = `<svg viewBox="0 0 44 38" class="gb-chest-svg" aria-hidden="true"><defs><linearGradient id="gbChestWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#B06C2C"/><stop offset="100%" stop-color="#592E0D"/></linearGradient><linearGradient id="gbChestGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF2A8"/><stop offset="60%" stop-color="#E7AC36"/><stop offset="100%" stop-color="#8C530A"/></linearGradient></defs><path d="M5 13l4-8h26l4 8H5z" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.2" stroke-linejoin="round"/><rect x="5" y="13" width="34" height="20" rx="3" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.2"/><ellipse cx="22" cy="14" rx="11" ry="3.5" fill="#FFE67A" opacity="0.9"/><rect x="5" y="13" width="34" height="3.5" fill="url(#gbChestGold)"/><rect x="19" y="15" width="6" height="7" rx="1.4" fill="url(#gbChestGold)" stroke="#5E3507" stroke-width="1"/></svg>`;
-    const swordsSvg = `<svg viewBox="0 0 42 42" class="gb-swords-svg" aria-hidden="true"><defs><linearGradient id="gbBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="55%" stop-color="#CBD9EC"/><stop offset="100%" stop-color="#6F86A8"/></linearGradient><linearGradient id="gbHilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE89A"/><stop offset="100%" stop-color="#A86914"/></linearGradient></defs><path d="M8 7l5 1 17 17-4 4L9 12z" fill="url(#gbBlade)" stroke="#16223B" stroke-width="1.3" stroke-linejoin="round"/><path d="M34 7l-5 1-17 17 4 4 17-17z" fill="url(#gbBlade)" stroke="#16223B" stroke-width="1.3" stroke-linejoin="round"/><path d="M26 27l7-7 2.5 2.5-7 7zM16 27l-7-7-2.5 2.5 7 7z" fill="url(#gbHilt)" stroke="#472804" stroke-width="1"/><path d="M30 30l4.5 4.5-2.5 2.5-4.5-4.5zM12 30l-4.5 4.5 2.5 2.5 4.5-4.5z" fill="#9E6216" stroke="#FFE596" stroke-width="1"/></svg>`;
+    const coinSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><radialGradient id="gbCoinG" cx="34%" cy="28%" r="72%"><stop offset="0%" stop-color="#FFF9CC"/><stop offset="52%" stop-color="#F3D58D"/><stop offset="82%" stop-color="#C9A24D"/><stop offset="100%" stop-color="#7B5416"/></radialGradient></defs><circle cx="14" cy="14" r="12" fill="url(#gbCoinG)" stroke="#FFF0B8" stroke-width="1.5"/><circle cx="14" cy="14" r="8.2" fill="none" stroke="rgba(104,58,8,0.68)" stroke-width="1.5"/><path d="M14 9.5v9M11.2 12.2c0-1.1 1.2-1.9 2.8-1.9s2.8.8 2.8 1.9-1.2 1.8-2.8 1.8-2.8.8-2.8 1.9 1.2 1.9 2.8 1.9 2.8-.8 2.8-1.9" fill="none" stroke="#6E3E07" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+    const starSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><linearGradient id="gbStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF9C4"/><stop offset="52%" stop-color="#F5C542"/><stop offset="100%" stop-color="#9E5E0B"/></linearGradient></defs><path d="M14 2.2l3.5 7.1 7.8 1.1-5.6 5.5 1.3 7.7L14 20l-7 3.6 1.3-7.7-5.6-5.5 7.8-1.1z" fill="url(#gbStarG)" stroke="#FFF3BF" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+    const trophySvg = `<svg viewBox="0 0 40 40" class="gb-trophy-svg" aria-hidden="true"><defs><linearGradient id="gbTrophyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF7C8"/><stop offset="50%" stop-color="#E6B344"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M8.5 29.5C5.2 25.4 4.8 18.6 7.5 13M31.5 29.5c3.3-4.1 3.7-10.9 1-16.5" fill="none" stroke="#D9AD52" stroke-width="2" stroke-linecap="round"/><path d="M13 8.5h14v7.5a7 7 0 0 1-14 0V8.5z" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.3"/><path d="M13 10.5H9.4c0 4 1.5 6.1 4 6.6M27 10.5h3.6c0 4-1.5 6.1-4 6.6" fill="none" stroke="#F3D58D" stroke-width="2" stroke-linecap="round"/><rect x="17.5" y="23" width="5" height="5" fill="#C98A22"/><rect x="13" y="28" width="14" height="4" rx="1.6" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.1"/></svg>`;
+    const chestSvg = `<svg viewBox="0 0 48 42" class="gb-chest-svg" aria-hidden="true"><defs><linearGradient id="gbChestWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#C0762E"/><stop offset="55%" stop-color="#7B4113"/><stop offset="100%" stop-color="#472107"/></linearGradient><linearGradient id="gbChestGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF6BA"/><stop offset="52%" stop-color="#E7B343"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M6 15l4.5-9h27l4.5 9H6z" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4" stroke-linejoin="round"/><rect x="6" y="15" width="36" height="21" rx="3.2" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4"/><ellipse cx="24" cy="16" rx="12" ry="3.8" fill="#FFE87A" opacity="0.92"/><rect x="6" y="15" width="36" height="4" fill="url(#gbChestGold)"/><rect x="13" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="31.8" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="20.5" y="16.5" width="7" height="8" rx="1.6" fill="url(#gbChestGold)" stroke="#532B06" stroke-width="1.2"/><circle cx="24" cy="20.5" r="1.4" fill="#3B1D04"/></svg>`;
+    const padlockSvg = `<svg viewBox="0 0 28 30" class="gb-padlock-svg" aria-hidden="true"><defs><linearGradient id="gbLockMetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#DCE8F8"/><stop offset="55%" stop-color="#8EA8C9"/><stop offset="100%" stop-color="#4A607E"/></linearGradient></defs><path d="M8.5 13V9.5a5.5 5.5 0 0 1 11 0V13" fill="none" stroke="url(#gbLockMetal)" stroke-width="3" stroke-linecap="round"/><rect x="5" y="12.5" width="18" height="14" rx="3" fill="url(#gbLockMetal)" stroke="#F3D58D" stroke-width="1.3"/><circle cx="14" cy="18.5" r="2.1" fill="#0B132B"/><path d="M14 20v3.2" stroke="#0B132B" stroke-width="2" stroke-linecap="round"/></svg>`;
+    const unlockedStarSvg = `<svg viewBox="0 0 28 28" class="gb-padlock-svg" aria-hidden="true"><path d="M14 2l3 8.2L25.5 14 17 17.8 14 26l-3-8.2L2.5 14 11 10.2z" fill="#7DE8FF" stroke="#FFF4C2" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+    const swordsSvg = `<svg viewBox="0 0 48 48" class="gb-swords-svg" aria-hidden="true"><defs><linearGradient id="gbBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="50%" stop-color="#D7E5F7"/><stop offset="100%" stop-color="#6F89AD"/></linearGradient><linearGradient id="gbHilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF2B2"/><stop offset="55%" stop-color="#D9A43A"/><stop offset="100%" stop-color="#7B4C0D"/></linearGradient></defs><path d="M8 7l6.2 1.2L34 28l-4.6 4.6L9.6 12.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M40 7l-6.2 1.2L14 28l4.6 4.6 19.8-19.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M29.5 31l8.5-8.5 3 3-8.5 8.5zM18.5 31L10 22.5l-3 3 8.5 8.5z" fill="url(#gbHilt)" stroke="#472804" stroke-width="1.2" stroke-linejoin="round"/><path d="M34 34.5l5.4 5.4-3 3L31 37.5zM14 34.5l-5.4 5.4 3 3 5.4-5.4z" fill="#9E6216" stroke="#FFE89C" stroke-width="1.1"/></svg>`;
+    const navShopSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbBagG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E7BA68"/><stop offset="55%" stop-color="#A87329"/><stop offset="100%" stop-color="#5B380F"/></linearGradient></defs><path d="M10.5 6.5h7l-1.3 3.2h-4.4z" fill="#F3D58D" stroke="#68410E" stroke-width="1"/><path d="M10 9.5h8c3.6 2.5 5.4 6.5 4.8 11-.4 2.7-2.6 4.3-5.8 4.3h-6c-3.2 0-5.4-1.6-5.8-4.3-.6-4.5 1.2-8.5 4.8-11z" fill="url(#gbBagG)" stroke="#F3D58D" stroke-width="1.3"/><rect x="9.6" y="9" width="8.8" height="2.4" rx="1.2" fill="#FFF0B0"/><circle cx="14" cy="17.5" r="3.4" fill="#F5C542" stroke="#6B3D08" stroke-width="1"/></svg>`;
+    const navHeroesSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbHelmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0B2"/><stop offset="50%" stop-color="#D49E3B"/><stop offset="100%" stop-color="#6E450D"/></linearGradient></defs><path d="M7.5 14.5C7.5 9.2 10.4 6 14 6s6.5 3.2 6.5 8.5v7.5l-3.8-1.6v-4.2h-5.4v4.2L7.5 22v-7.5z" fill="url(#gbHelmG)" stroke="#FFF2BE" stroke-width="1.2" stroke-linejoin="round"/><path d="M14 3.5v4.5" stroke="#FF5A4E" stroke-width="3" stroke-linecap="round"/><path d="M10.5 14h7v2.4h-7z" fill="#0D1932"/></svg>`;
+    const navAbyssSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><circle cx="14" cy="14" r="10.2" fill="#0B162E" stroke="#F3D58D" stroke-width="1.8"/><circle cx="14" cy="14" r="7" fill="none" stroke="#67D8FF" stroke-width="1.8" stroke-dasharray="6 3"/><path d="M9.6 14c0-1.9 1.6-3.2 3.1-2.2 1 .7 1.6 1.5 2.6 2.2 1.5 1 3.1-.3 3.1-2.2 0-1.9-1.6-3.2-3.1-2.2" fill="none" stroke="#FFF2B8" stroke-width="1.6" stroke-linecap="round"/><circle cx="14" cy="14" r="2.2" fill="#7DE8FF"/></svg>`;
+    const navMissionsSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbScrollG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0C8"/><stop offset="100%" stop-color="#C79955"/></linearGradient></defs><rect x="7" y="5" width="14" height="18" rx="2.4" fill="url(#gbScrollG)" stroke="#7B5416" stroke-width="1.4"/><path d="M5.5 7.2h17M5.5 20.8h17" stroke="#F3D58D" stroke-width="2.4" stroke-linecap="round"/><path d="M10 11h8M10 14.2h8M10 17.4h5.5" stroke="#5A360B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+
+    const renderNavBadge = (count: number): string => {
+      const txt = formatBadgeCount(count);
+      return txt ? `<span class="gb-nav-badge" aria-label="${count} novidades">${txt}</span>` : '';
+    };
 
     this.root.innerHTML = `
       <div
         class="phone-shell gb-home-shell ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
         style="--pantheon-top:${topColor}; --pantheon-mid:${midColor}; --pantheon-bot:${botColor}; --pantheon-accent:${accentColor};"
       >
-        <!-- Deep Cosmic Starfield + Subtle Pantheon Atmosphere (strictly omitted for locked pantheons!) -->
+        <!-- Deep Cosmic Nebula + Starfield + Edge Vignette (strictly omitted backdrop image for locked pantheons!) -->
         ${
           unlockedWorld && world.backdropImage
             ? `<img class="gb-realm-backdrop-img" src="${world.backdropImage}" alt="" />`
@@ -778,28 +813,32 @@ class ArkagodApp {
         <div class="gb-cosmos-grad"></div>
         <canvas class="cr-home-fx-canvas" id="home-fx-canvas"></canvas>
 
-        <!-- 1. Top Metallic Resource Bar (GodBreaker Reference Style) -->
+        <!-- 1. Top Metallic Carved-Gold Resource Bar -->
         <header class="gb-res-bar">
           <div class="gb-res-spacer"></div>
           <div class="gb-res-group">
-            <div class="gb-res-pill" title="Tesouro (Dracmas)">
+            <button class="gb-res-pill" data-nav="shop" type="button" title="Tesouro (Dracmas) — Abrir Loja">
               ${coinSvg}
-              <span class="gb-res-val">${this.save.drachmas.toLocaleString('pt-BR')}</span>
+              <span class="gb-res-val" id="gb-top-drachmas">${this.save.drachmas.toLocaleString('pt-BR')}</span>
               <span class="gb-res-plus" aria-hidden="true">+</span>
-            </div>
-            <div class="gb-res-pill" title="Estrelas conquistadas">
+            </button>
+            <button class="gb-res-pill" data-action="open-missions" type="button" title="Estrelas conquistadas">
               ${starSvg}
               <span class="gb-res-val">${globalStars}/${Math.max(60, maxUnlockedStars)}</span>
               <span class="gb-res-plus" aria-hidden="true">+</span>
-            </div>
+            </button>
           </div>
           <span class="gb-res-notch" aria-hidden="true"></span>
         </header>
 
-        <!-- 2. Profile Crest (GODBREAKER — DESTRUIDOR DE DEUSES) + 3 Metallic Action Buttons -->
+        <!-- 2. Profile Crest (GODBREAKER — DESTRUIDOR DE DEUSES) + 3 Chamfered Metallic Utility Buttons -->
         <div class="gb-profile-row">
           <div class="gb-profile-card">
             <div class="gb-rank-crest" title="Nível de Destruidor">
+              <svg class="gb-rank-laurel" viewBox="0 0 56 56" aria-hidden="true">
+                <path d="M12 41C5.5 34 4.5 22 10 13M44 41c6.5-7 7.5-19 2-28" fill="none" stroke="#F3D58D" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M16 45c7 3.5 17 3.5 24 0" fill="none" stroke="#C9A24D" stroke-width="2.4" stroke-linecap="round"/>
+              </svg>
               <span>${playerRank}</span>
             </div>
             <div class="gb-profile-meta">
@@ -810,20 +849,34 @@ class ArkagodApp {
           </div>
 
           <div class="gb-header-actions">
-            <button class="gb-sq-action" data-nav="ranking" aria-label="Heróis e Ranking" title="Heróis">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <button class="gb-sq-action" data-nav="ranking" aria-label="Heróis e Clã" title="Heróis e Ranking">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </button>
-            <button class="gb-sq-action" data-action="open-missions" aria-label="Missões do Panteão" title="Missões">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+            <button class="gb-sq-action" data-action="open-missions" aria-label="Novidades e Missões" title="Missões">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
             </button>
-            <button class="gb-sq-action" data-nav="settings" aria-label="Opções" title="Opções">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <button class="gb-sq-action" data-nav="settings" aria-label="Menu e Opções" title="Opções">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- 3. Center Swipeable Floating Pantheon Stage + Progress Banner + Abismo Infinito -->
+        <!-- 3. Center Swipeable Floating Pantheon Stage + Periodic Chest + Progress Banner + Abismo Infinito -->
         <div class="gb-stage cr-arena-stage">
+          <!-- Floating Periodic Reward Chest Widget (safe-area clamped on left margin, never overlaps arrows!) -->
+          <button
+            class="gb-periodic-chest ${chestState.ready ? 'is-ready' : 'is-cooldown'}"
+            data-action="periodic-chest"
+            type="button"
+            aria-label="${chestState.ready ? `Resgatar Baú Periódico (+${chestState.rewardDrachmas} Dracmas)` : `Baú Periódico disponível em ${chestState.label}`}"
+          >
+            <span class="gb-periodic-ring">
+              ${chestState.ready ? '<span class="gb-periodic-glow" aria-hidden="true"></span>' : ''}
+              <span class="gb-periodic-ico" aria-hidden="true">${chestSvg}</span>
+            </span>
+            <span class="gb-periodic-pill" id="gb-periodic-timer">${this.escapeHtml(chestState.label)}</span>
+          </button>
+
           <div class="gb-showcase">
             <button class="gb-carousel-arrow" data-carousel-dir="-1" aria-label="Panteão anterior">‹</button>
             <button
@@ -835,7 +888,10 @@ class ArkagodApp {
                 unlockedWorld
                   ? `
                     <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
-                    <img class="gb-diorama-img cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
+                    <div class="gb-diorama-shadow" aria-hidden="true"></div>
+                    <div class="gb-diorama-bob">
+                      <img class="gb-diorama-img cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
+                    </div>
                   `
                   : `
                     <div class="cr-sealed-portal" aria-hidden="true">
@@ -852,7 +908,7 @@ class ArkagodApp {
             <button class="gb-carousel-arrow" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
           </div>
 
-          <!-- Pantheon Progress Ribbon Banner (also clickable to jump straight to frontier stage!) -->
+          <!-- Pantheon Carved-Gold Double-Framed Progress Plaque -->
           <button
             class="gb-pantheon-banner ${canEnter ? 'is-playable' : 'is-locked'}"
             ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
@@ -867,9 +923,9 @@ class ArkagodApp {
             </span>
           </button>
 
-          <!-- Abismo Infinito Prestige Card (driven by double-lock Abyss Tier progression!) -->
+          <!-- Abismo Infinito Prestige Card (Reinforced Bronze-Gold Rim + Crisp Lock + Chest Seal) -->
           <button class="gb-abyss-card ${abyssHub.unlocked ? 'is-unlocked' : ''}" data-action="open-abyss" type="button">
-            <span class="gb-abyss-lock" aria-hidden="true">${abyssHub.unlocked ? '✦' : '🔒'}</span>
+            <span class="gb-abyss-lock" aria-hidden="true">${abyssHub.unlocked ? unlockedStarSvg : padlockSvg}</span>
             <span class="gb-abyss-copy">
               <span class="gb-abyss-title">${this.escapeHtml(abyssHub.title)}</span>
               <span class="gb-abyss-sub">${this.escapeHtml(abyssHub.subtitle)}</span>
@@ -878,15 +934,16 @@ class ArkagodApp {
           </button>
         </div>
 
-        <!-- 4. 5-Tab Metallic Bottom Navigation Bar with Elevated Center BATALHA Hero Tab -->
+        <!-- 4. 5-Tab Metallic Bottom Navigation Bar with Elevated BATALHA Hero Tab & Live Badges -->
         <nav class="gb-bottom-nav">
           <button class="gb-nav-tab" data-nav="shop">
-            <span class="gb-nav-ico">💰</span>
+            <span class="gb-nav-ico">${navShopSvg}</span>
             <span class="gb-nav-txt">LOJA</span>
           </button>
           <button class="gb-nav-tab" data-nav="ranking">
-            <span class="gb-nav-ico">🪖</span>
+            <span class="gb-nav-ico">${navHeroesSvg}</span>
             <span class="gb-nav-txt">HERÓIS</span>
+            ${renderNavBadge(navBadges.heroes)}
           </button>
           <button class="gb-nav-tab gb-nav-battle active" data-action="battle-now">
             <span class="gb-battle-arrows left" aria-hidden="true">◂</span>
@@ -895,12 +952,13 @@ class ArkagodApp {
             <span class="gb-battle-arrows right" aria-hidden="true">▸</span>
           </button>
           <button class="gb-nav-tab" data-action="open-abyss">
-            <span class="gb-nav-ico">🌀</span>
+            <span class="gb-nav-ico">${navAbyssSvg}</span>
             <span class="gb-nav-txt">ABISMO</span>
           </button>
           <button class="gb-nav-tab" data-action="open-missions">
-            <span class="gb-nav-ico">📜</span>
+            <span class="gb-nav-ico">${navMissionsSvg}</span>
             <span class="gb-nav-txt">MISSÕES</span>
+            ${renderNavBadge(navBadges.missions)}
           </button>
         </nav>
 
@@ -935,7 +993,13 @@ class ArkagodApp {
       let isHorizontalDrag = false;
 
       stageEl.addEventListener('pointerdown', (e) => {
-        if ((e.target as HTMLElement | null)?.closest('.gb-carousel-arrow, .gb-abyss-card')) return;
+        if (
+          (e.target as HTMLElement | null)?.closest(
+            '.gb-carousel-arrow, .gb-abyss-card, .gb-periodic-chest'
+          )
+        ) {
+          return;
+        }
         swipePointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
@@ -1047,6 +1111,62 @@ class ArkagodApp {
         this.navigate('abyss');
       });
     });
+
+    // Floating Periodic Reward Chest click + live countdown updater
+    const periodicBtn = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
+    periodicBtn?.addEventListener('click', () => {
+      soundEngine.unlock();
+      const cur = getPeriodicChestState();
+      if (cur.ready) {
+        const nextState = claimPeriodicChest();
+        this.save = addTreasuryLoot(this.save, cur.rewardDrachmas);
+        soundEngine.playPowerUp();
+        const drachmaEl = this.root.querySelector('#gb-top-drachmas');
+        if (drachmaEl) {
+          drachmaEl.textContent = this.save.drachmas.toLocaleString('pt-BR');
+        }
+        periodicBtn.classList.remove('is-ready');
+        periodicBtn.classList.add('is-cooldown');
+        periodicBtn.querySelector('.gb-periodic-glow')?.remove();
+        const pillEl = this.root.querySelector('#gb-periodic-timer');
+        if (pillEl) pillEl.textContent = nextState.label;
+        openHomeInfoModal(
+          '🎁 Baú de Oferenda Resgatado!',
+          `<div class="gb-mission-list">
+            <div class="gb-mission-row"><span>Tesouro Recebido</span><strong>+${cur.rewardDrachmas} Dracmas</strong></div>
+            <div class="gb-mission-row"><span>Próximo Baú</span><strong>${this.escapeHtml(nextState.label)}</strong></div>
+          </div>`
+        );
+      } else {
+        openHomeInfoModal(
+          '⏳ Baú de Oferenda',
+          `<div class="gb-mission-list">
+            <div class="gb-mission-row"><span>Recompensa Diária</span><strong>+${cur.rewardDrachmas} Dracmas</strong></div>
+            <div class="gb-mission-row"><span>Disponível em</span><strong>${this.escapeHtml(cur.label)}</strong></div>
+          </div>`
+        );
+      }
+    });
+
+    this.hubChestTimerId = window.setInterval(() => {
+      if (this.screen !== 'menu') return;
+      const pillEl = this.root.querySelector('#gb-periodic-timer');
+      const btnEl = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
+      if (!pillEl || !btnEl) return;
+      const st = getPeriodicChestState();
+      pillEl.textContent = st.label;
+      if (st.ready && !btnEl.classList.contains('is-ready')) {
+        btnEl.classList.remove('is-cooldown');
+        btnEl.classList.add('is-ready');
+        const ring = btnEl.querySelector('.gb-periodic-ring');
+        if (ring && !ring.querySelector('.gb-periodic-glow')) {
+          const glow = document.createElement('span');
+          glow.className = 'gb-periodic-glow';
+          glow.setAttribute('aria-hidden', 'true');
+          ring.prepend(glow);
+        }
+      }
+    }, 1000);
 
     this.root.querySelectorAll('[data-action="open-missions"]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -2692,8 +2812,8 @@ class ArkagodApp {
             <p class="modal-sub">${this.escapeHtml(world.name)} — ${this.escapeHtml(hud.levelName)}</p>
             <div class="modal-actions">
               <button class="btn btn-primary" data-m="resume">Continuar</button>
-              <button class="btn btn-secondary" data-m="restart">Reiniciar Fase</button>
-              <button class="btn btn-secondary" data-m="levels">Voltar ao Mapa</button>
+              <button class="btn btn-secondary" data-m="restart">${hud.abyssTier ? 'Reiniciar Abismo' : 'Reiniciar Fase'}</button>
+              <button class="btn btn-secondary" data-m="levels">${hud.abyssTier ? 'Voltar ao Abismo' : 'Voltar ao Mapa'}</button>
               <button class="btn btn-secondary" data-m="menu">Tela Inicial</button>
             </div>
           </div>
@@ -2705,10 +2825,14 @@ class ArkagodApp {
         this.engine?.setPaused(false);
       });
       modalSlot.querySelector('[data-m="restart"]')?.addEventListener('click', () => {
-        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+        if (hud.abyssTier) {
+          this.startAbyssTier(hud.abyssTier);
+        } else {
+          this.startLevel(hud.worldId, hud.stageId, 0, 3);
+        }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
-        this.leaveGameTo('levels');
+        this.leaveGameTo(hud.abyssTier ? 'abyss' : 'levels');
       });
       modalSlot.querySelector('[data-m="menu"]')?.addEventListener('click', () => {
         this.leaveGameTo('menu');
@@ -2809,7 +2933,7 @@ class ArkagodApp {
         </svg>
       `;
 
-      if (this.gameOverStage === 'revive') {
+      if (this.gameOverStage === 'revive' && !hud.abyssTier) {
         const reviveCost = this.getExtraLifeCost();
         const canBuyLife = this.save.drachmas >= reviveCost;
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
@@ -2992,6 +3116,7 @@ class ArkagodApp {
   }
 
   private async handleWatchVideoForExtraLife(hud: HudSnapshot): Promise<void> {
+    if (hud.abyssTier) return;
     this.adActive = true;
     const prevSound = this.save.settings.soundEnabled;
     const prevMusic = this.save.settings.musicEnabled;

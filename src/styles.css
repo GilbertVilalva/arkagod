@@ -1,4 +1,15 @@
 :root {
+  --bg-abyss: #0B132B;
+  --bg-abyss-deep: #050916;
+  --panel-dark: #0D1932;
+  --panel-mid: #16294D;
+  --panel-elevated: #223E70;
+  --gold-rim: #C9A24D;
+  --gold-bright: #F3D58D;
+  --gold-deep: #7B5416;
+  --gold-bevel-inset: rgba(255, 240, 190, 0.34);
+  --badge-crimson: #E02424;
+
   --bg-deep: #060913;
   --bg-card: rgba(13, 19, 36, 0.94);
   --bg-card-hover: rgba(20, 28, 52, 0.98);
@@ -407,12 +418,19 @@ body {
 
 /* =========================================================
    GODBREAKER — DESTRUIDOR DE DEUSES HOME VISUAL IDENTITY
+   Tokens: --bg-abyss, --gold-rim, --gold-bright, --panel-dark
+   Optimized for 60 FPS Android WebView (zero chained drop-shadow filters)
    ========================================================= */
 .gb-home-shell {
   position: relative;
   display: flex;
   flex-direction: column;
-  background: radial-gradient(circle at 50% 34%, #102145 0%, #091326 52%, #050a16 100%);
+  background: radial-gradient(
+    ellipse at 50% 36%,
+    #14254E 0%,
+    var(--bg-abyss) 52%,
+    var(--bg-abyss-deep) 100%
+  );
   overflow: hidden;
 }
 
@@ -422,7 +440,7 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.24;
+  opacity: 0.22;
   pointer-events: none;
   z-index: 0;
 }
@@ -433,37 +451,46 @@ body {
   pointer-events: none;
   z-index: 1;
   background:
-    radial-gradient(circle at 50% 44%, rgba(74, 174, 245, 0.16) 0%, rgba(11, 21, 44, 0.42) 48%, rgba(4, 9, 20, 0.88) 100%),
-    radial-gradient(2px 2px at 18% 24%, rgba(255, 255, 255, 0.7), transparent),
-    radial-gradient(1.5px 1.5px at 78% 20%, rgba(168, 224, 255, 0.75), transparent),
-    radial-gradient(1.5px 1.5px at 84% 48%, rgba(255, 232, 168, 0.65), transparent),
-    radial-gradient(2px 2px at 14% 58%, rgba(168, 224, 255, 0.6), transparent),
-    radial-gradient(1.5px 1.5px at 66% 72%, rgba(255, 255, 255, 0.5), transparent);
+    radial-gradient(ellipse at 50% 42%, rgba(82, 168, 255, 0.22) 0%, rgba(56, 38, 118, 0.28) 38%, rgba(11, 19, 43, 0.62) 68%, rgba(4, 7, 18, 0.96) 100%),
+    radial-gradient(circle at 22% 28%, rgba(92, 62, 178, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 80% 54%, rgba(36, 128, 214, 0.2) 0%, transparent 46%),
+    radial-gradient(2px 2px at 14% 22%, rgba(255, 255, 255, 0.82), transparent),
+    radial-gradient(1.5px 1.5px at 78% 18%, rgba(178, 232, 255, 0.85), transparent),
+    radial-gradient(2px 2px at 88% 42%, rgba(243, 213, 141, 0.78), transparent),
+    radial-gradient(1.5px 1.5px at 12% 58%, rgba(168, 224, 255, 0.72), transparent),
+    radial-gradient(2px 2px at 68% 72%, rgba(255, 255, 255, 0.66), transparent),
+    radial-gradient(1.5px 1.5px at 30% 76%, rgba(196, 172, 255, 0.62), transparent),
+    radial-gradient(1.5px 1.5px at 56% 24%, rgba(255, 245, 210, 0.7), transparent);
 }
 
-/* Top Metallic Navy-Gold Resource Bar */
+/* 1. Top Carved-Gold Metallic Resource Bar */
 .gb-res-bar {
   position: relative;
   z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px 9px;
-  background: linear-gradient(180deg, #1b3158 0%, #101f3b 62%, #0a152a 100%);
-  border-bottom: 2px solid #d7a64b;
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.7);
+  padding: 9px max(12px, env(safe-area-inset-right, 12px)) 10px max(12px, env(safe-area-inset-left, 12px));
+  background: linear-gradient(180deg, #213B6B 0%, var(--panel-mid) 54%, var(--panel-dark) 100%);
+  border-bottom: 2px solid var(--gold-rim);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 rgba(165, 206, 255, 0.24),
+    inset 0 -2px 0 rgba(243, 213, 141, 0.35),
+    inset 0 -6px 10px rgba(3, 8, 20, 0.72);
 }
 
 .gb-res-notch {
   position: absolute;
   left: 50%;
-  bottom: -7px;
-  width: 12px;
-  height: 12px;
+  bottom: -8px;
+  width: 14px;
+  height: 14px;
   transform: translateX(-50%) rotate(45deg);
-  background: #0c172e;
-  border-right: 2px solid #d7a64b;
-  border-bottom: 2px solid #d7a64b;
+  background: linear-gradient(135deg, var(--panel-mid), var(--panel-dark));
+  border-right: 2px solid var(--gold-bright);
+  border-bottom: 2px solid var(--gold-rim);
+  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.75);
 }
 
 .gb-res-spacer {
@@ -479,26 +506,34 @@ body {
 .gb-res-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 3px 4px 3px 6px;
   border-radius: 7px;
-  background: linear-gradient(180deg, rgba(10, 19, 38, 0.94), rgba(16, 30, 56, 0.96));
-  border: 1.5px solid rgba(215, 166, 75, 0.72);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.7);
+  background: linear-gradient(180deg, #091226 0%, #132549 100%);
+  border: 1.5px solid var(--gold-rim);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 var(--gold-bevel-inset),
+    inset 0 -2px 5px rgba(2, 6, 16, 0.88);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.gb-res-pill:active {
+  transform: scale(0.96);
 }
 
 .gb-ico-svg {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
   flex-shrink: 0;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
 }
 
 .gb-res-val {
   font-family: system-ui, -apple-system, sans-serif;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 900;
-  color: #f8f4e3;
+  color: #FFF9E8;
   letter-spacing: 0.02em;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
   white-space: nowrap;
@@ -508,18 +543,21 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #3c6ea8 0%, #20416e 100%);
-  border: 1px solid rgba(215, 166, 75, 0.72);
-  color: #ffffff;
-  font-size: 0.78rem;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #4B85C9 0%, #244D85 60%, #183663 100%);
+  border: 1.2px solid var(--gold-bright);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 2px rgba(5, 12, 28, 0.8);
+  color: #FFFFFF;
+  font-size: 0.82rem;
   font-weight: 900;
   line-height: 1;
 }
 
-/* Profile Crest + Header Square Actions */
+/* 2. Profile Crest + 3 Chamfered Metallic Header Actions */
 .gb-profile-row {
   position: relative;
   z-index: 5;
@@ -527,7 +565,7 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 12px 4px;
+  padding: 12px max(12px, env(safe-area-inset-right, 12px)) 2px max(12px, env(safe-area-inset-left, 12px));
 }
 
 .gb-profile-card {
@@ -540,63 +578,77 @@ body {
 .gb-rank-crest {
   position: relative;
   z-index: 2;
-  width: 46px;
-  height: 46px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: radial-gradient(circle at 38% 30%, #2b4778 0%, #10203d 65%, #071022 100%);
-  border: 2.5px solid #e6b85a;
+  background: radial-gradient(circle at 38% 28%, #345692 0%, #14274B 62%, #071124 100%);
+  border: 2.5px solid var(--gold-bright);
   box-shadow:
-    0 0 0 2px rgba(96, 60, 12, 0.9),
-    0 4px 12px rgba(0, 0, 0, 0.82),
-    inset 0 2px 5px rgba(255, 240, 185, 0.35);
+    0 0 0 2px var(--gold-deep),
+    0 6px 14px rgba(0, 0, 0, 0.86),
+    inset 0 2px 5px rgba(255, 244, 200, 0.42),
+    inset 0 -3px 6px rgba(3, 8, 20, 0.88);
+}
+
+.gb-rank-laurel {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  pointer-events: none;
 }
 
 .gb-rank-crest span {
+  position: relative;
+  z-index: 1;
   font-family: Georgia, serif;
-  font-size: 1.2rem;
+  font-size: 1.28rem;
   font-weight: 900;
-  color: #fff6d4;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95);
+  color: #FFF8DC;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.96);
 }
 
 .gb-profile-meta {
-  margin-left: -10px;
-  padding: 5px 14px 5px 16px;
-  background: linear-gradient(180deg, rgba(22, 41, 74, 0.94), rgba(11, 22, 44, 0.95));
-  border: 1.4px solid rgba(196, 152, 74, 0.72);
+  margin-left: -12px;
+  padding: 6px 14px 6px 18px;
+  background: linear-gradient(180deg, rgba(28, 50, 92, 0.96) 0%, rgba(13, 25, 50, 0.98) 100%);
+  border: 1.6px solid var(--gold-rim);
   border-left: none;
-  border-radius: 0 8px 8px 0;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  border-radius: 0 9px 9px 0;
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 var(--gold-bevel-inset),
+    inset 0 -2px 5px rgba(3, 8, 20, 0.85);
 }
 
 .gb-brand-name {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   font-weight: 900;
   letter-spacing: 0.08em;
-  color: #fff9e6;
+  color: #FFF9E6;
   line-height: 1.1;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95);
 }
 
 .gb-brand-sub {
   font-size: 0.56rem;
   font-weight: 800;
   letter-spacing: 0.14em;
-  color: #8fd3ff;
-  margin-top: 1px;
+  color: #8FD3FF;
+  margin-top: 2px;
   white-space: nowrap;
 }
 
 .gb-profile-stars {
   margin-top: 2px;
-  font-size: 0.68rem;
-  font-weight: 800;
-  color: #ffd954;
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: var(--gold-bright);
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -610,32 +662,34 @@ body {
 }
 
 .gb-sq-action {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 8px;
-  border: 1.6px solid #c99a45;
-  background: linear-gradient(180deg, #27477a 0%, #152b4f 62%, #0e1d38 100%);
-  color: #e6f2ff;
+  border: 1.8px solid var(--gold-rim);
+  background: linear-gradient(180deg, #2D538E 0%, #18325E 56%, #0E1F3E 100%);
+  color: #F2F8FF;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   box-shadow:
-    0 4px 10px rgba(0, 0, 0, 0.65),
-    inset 0 1px 2px rgba(255, 255, 255, 0.28);
+    0 4px 12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 var(--gold-bevel-inset),
+    inset 0 -2px 4px rgba(3, 8, 20, 0.85),
+    0 0 0 1px rgba(10, 18, 36, 0.9);
   transition: transform 0.12s ease;
 }
 
 .gb-sq-action svg {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
 }
 
 .gb-sq-action:active {
   transform: scale(0.92);
 }
 
-/* Center Swipeable Stage */
+/* 3. Center Swipeable Stage + Floating Periodic Reward Chest */
 .gb-stage {
   position: relative;
   z-index: 4;
@@ -644,12 +698,112 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 4px 14px 14px;
+  gap: 11px;
+  padding: 4px max(12px, env(safe-area-inset-right, 12px)) 16px max(12px, env(safe-area-inset-left, 12px));
   overflow: hidden;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* Floating Periodic Reward Chest Widget (clamped cleanly above left arrow, never overlaps diorama) */
+.gb-periodic-chest {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left, 10px));
+  top: clamp(6px, 4%, 24px);
+  z-index: 8;
+  background: transparent;
+  border: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.gb-periodic-chest:active {
+  transform: scale(0.92);
+}
+
+.gb-periodic-ring {
+  position: relative;
+  width: clamp(50px, 13.5vw, 58px);
+  height: clamp(50px, 13.5vw, 58px);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 36% 28%, #2B4B80 0%, #122243 68%, #071124 100%);
+  border: 2.2px solid var(--gold-bright);
+  box-shadow:
+    0 0 0 2px var(--gold-deep),
+    0 6px 16px rgba(0, 0, 0, 0.82),
+    inset 0 2px 5px rgba(255, 245, 200, 0.35),
+    inset 0 -3px 6px rgba(3, 8, 20, 0.85);
+}
+
+.gb-periodic-chest.is-ready .gb-periodic-ring {
+  border-color: #FFF4B8;
+  box-shadow:
+    0 0 0 2px var(--gold-rim),
+    0 0 20px rgba(245, 197, 66, 0.58),
+    0 6px 16px rgba(0, 0, 0, 0.85),
+    inset 0 2px 6px rgba(255, 248, 210, 0.5);
+}
+
+.gb-periodic-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 197, 66, 0.42) 0%, rgba(245, 197, 66, 0) 70%);
+  pointer-events: none;
+  animation: gbChestReadyPulse 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes gbChestReadyPulse {
+  from {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.gb-periodic-ico {
+  position: relative;
+  z-index: 2;
+  width: 72%;
+  height: 72%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gb-periodic-pill {
+  position: relative;
+  z-index: 3;
+  margin-top: -7px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #16294D 0%, #091226 100%);
+  border: 1.4px solid var(--gold-rim);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #FFF5D2;
+  white-space: nowrap;
+}
+
+.gb-periodic-chest.is-ready .gb-periodic-pill {
+  background: linear-gradient(180deg, #32B86B 0%, #1C7C46 100%);
+  border-color: #FFF2B8;
+  color: #FFFFFF;
 }
 
 .gb-showcase {
@@ -661,13 +815,18 @@ body {
 }
 
 .gb-carousel-arrow {
-  width: 30px;
-  height: 44px;
+  position: relative;
+  z-index: 7;
+  width: 32px;
+  height: 46px;
   border-radius: 9px;
-  background: rgba(14, 26, 52, 0.72);
-  border: 1px solid rgba(201, 154, 69, 0.45);
-  color: #f3d796;
-  font-size: 1.45rem;
+  background: linear-gradient(180deg, rgba(28, 48, 86, 0.88) 0%, rgba(12, 23, 46, 0.94) 100%);
+  border: 1.5px solid var(--gold-rim);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 var(--gold-bevel-inset);
+  color: var(--gold-bright);
+  font-size: 1.5rem;
   font-weight: 800;
   cursor: pointer;
   display: flex;
@@ -681,22 +840,65 @@ body {
 }
 
 .gb-diorama-wrap {
-  max-width: 286px;
+  max-width: clamp(228px, 66vw, 290px);
+}
+
+.gb-diorama-wrap.clickable-diorama:hover {
+  transform: scale(1.02);
+  filter: none;
+}
+
+.gb-diorama-shadow {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 4%;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(2, 5, 14, 0.82) 0%,
+    rgba(4, 9, 22, 0.45) 52%,
+    transparent 78%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.gb-diorama-bob {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: gbIslandBob 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes gbIslandBob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
 }
 
 .gb-diorama-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.85));
 }
 
-/* Pantheon Progress Ribbon Banner */
+/* 4. Pantheon Double-Framed Carved-Gold Progress Plaque */
 .gb-pantheon-banner {
   position: relative;
   display: flex;
   align-items: center;
-  width: min(86%, 302px);
+  width: min(88%, 312px);
   background: transparent;
   border: none;
   padding: 0;
@@ -716,26 +918,30 @@ body {
 .gb-banner-trophy {
   position: relative;
   z-index: 3;
-  width: 46px;
-  height: 46px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 38% 30%, #304970 0%, #13213c 70%, #091022 100%);
-  border: 2px solid #e7b857;
-  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.85);
+  background: radial-gradient(circle at 38% 28%, #3A5C92 0%, #162B52 66%, #081226 100%);
+  border: 2.5px solid var(--gold-bright);
+  box-shadow:
+    0 0 0 2px var(--gold-deep),
+    0 6px 16px rgba(0, 0, 0, 0.88),
+    inset 0 2px 5px rgba(255, 245, 200, 0.4),
+    inset 0 -3px 6px rgba(3, 8, 20, 0.85);
 }
 
 .gb-trophy-svg {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
 }
 
 .gb-banner-stack {
   flex: 1;
-  margin-left: -14px;
+  margin-left: -16px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -745,41 +951,46 @@ body {
   align-self: center;
   position: relative;
   z-index: 2;
-  padding: 4px 18px 3px;
-  margin-bottom: -3px;
-  background: linear-gradient(180deg, #f3ce6c 0%, #c98f29 65%, #935f12 100%);
-  border: 1.2px solid #fff0b4;
-  border-radius: 5px 5px 2px 2px;
+  padding: 5px 20px 4px;
+  margin-bottom: -4px;
+  background: linear-gradient(180deg, #F9DF8B 0%, var(--gold-rim) 62%, #8C5B12 100%);
+  border: 1.5px solid #FFF4C4;
+  border-radius: 6px 6px 2px 2px;
   font-family: Georgia, serif;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   font-weight: 900;
   letter-spacing: 0.08em;
-  color: #1c1003;
-  text-shadow: 0 1px 0 rgba(255, 244, 200, 0.65);
+  color: #1D1002;
+  text-shadow: 0 1px 0 rgba(255, 248, 212, 0.72);
   white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 3px rgba(96, 54, 6, 0.55);
 }
 
 .gb-pantheon-banner.is-locked .gb-banner-ribbon {
-  background: linear-gradient(180deg, #4b5d7a 0%, #2a374f 100%);
-  border-color: rgba(180, 198, 224, 0.48);
-  color: #dce6f5;
+  background: linear-gradient(180deg, #4B5D7A 0%, #2A374F 100%);
+  border-color: rgba(180, 198, 224, 0.52);
+  color: #DCE6F5;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 
 .gb-banner-track {
   position: relative;
-  height: 28px;
-  border-radius: 7px;
-  background: linear-gradient(180deg, #0b162c 0%, #132344 100%);
-  border: 2px solid #c99a45;
+  height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #091328 0%, #14274C 100%);
+  border: 2.2px solid var(--gold-rim);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow:
-    0 5px 14px rgba(0, 0, 0, 0.78),
-    inset 0 2px 6px rgba(0, 0, 0, 0.85);
+    0 0 0 1.5px var(--gold-deep),
+    0 6px 16px rgba(0, 0, 0, 0.82),
+    inset 0 2px 7px rgba(0, 0, 0, 0.9),
+    inset 0 -1px 0 var(--gold-bevel-inset);
 }
 
 .gb-banner-fill {
@@ -787,37 +998,39 @@ body {
   left: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(180deg, #54b9ff 0%, #2678d6 55%, #19539e 100%);
-  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, #62C4FF 0%, #277EE0 54%, #174E96 100%);
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.42);
   transition: width 0.25s ease;
 }
 
 .gb-banner-label {
   position: relative;
   z-index: 2;
-  padding-left: 8px;
+  padding-left: 10px;
   font-family: system-ui, -apple-system, sans-serif;
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 900;
   letter-spacing: 0.06em;
-  color: #ffffff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  color: #FFFFFF;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.96);
 }
 
-/* Abismo Infinito Prestige Card */
+/* Abismo Infinito Prestige Card (Bronze-Gold Double Rim + Crisp Lock + Chest Seal) */
 .gb-abyss-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  width: min(76%, 268px);
-  padding: 9px 14px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgba(24, 41, 70, 0.92) 0%, rgba(12, 22, 42, 0.96) 100%);
-  border: 1.8px solid rgba(132, 162, 204, 0.56);
+  width: min(84%, 298px);
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(28, 49, 86, 0.96) 0%, rgba(13, 25, 50, 0.98) 100%);
+  border: 2px solid var(--gold-rim);
   box-shadow:
-    0 8px 20px rgba(0, 0, 0, 0.75),
-    inset 0 1px 2px rgba(255, 255, 255, 0.16);
+    0 0 0 1.5px rgba(90, 62, 20, 0.85),
+    0 8px 22px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 var(--gold-bevel-inset),
+    inset 0 -3px 7px rgba(3, 8, 20, 0.85);
   cursor: pointer;
   transition: transform 0.12s ease;
 }
@@ -827,9 +1040,17 @@ body {
 }
 
 .gb-abyss-lock {
-  font-size: 1.45rem;
-  color: #9bb4d4;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+}
+
+.gb-padlock-svg {
+  width: 26px;
+  height: 28px;
 }
 
 .gb-abyss-copy {
@@ -838,57 +1059,63 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .gb-abyss-title {
   font-family: Georgia, serif;
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 900;
-  letter-spacing: 0.06em;
-  color: #dce9fa;
+  letter-spacing: 0.07em;
+  color: #FFF6DC;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
 }
 
 .gb-abyss-sub {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.05em;
-  color: #f3ce6c;
+  color: var(--gold-bright);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 .gb-abyss-chest {
-  width: 38px;
-  height: 32px;
+  width: 46px;
+  height: 40px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(243, 213, 141, 0.24) 0%, transparent 72%);
 }
 
 .gb-chest-svg {
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.8));
 }
 
-/* 5-Tab Metallic Bottom Navigation Bar with Elevated Center BATALHA Hero Tab */
+/* 5. 5-Tab Metallic Bottom Navigation Bar with Elevated BATALHA Hero Tab & Red Badges */
 .gb-bottom-nav {
   position: relative;
   z-index: 7;
   display: grid;
-  grid-template-columns: 1fr 1fr 1.28fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1.34fr 1fr 1fr;
   align-items: stretch;
-  background: linear-gradient(180deg, #1b3157 0%, #0e1c36 58%, #091326 100%);
-  border-top: 2px solid #d7a64b;
-  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.75);
+  background: linear-gradient(180deg, #1E3764 0%, var(--panel-mid) 48%, #091326 100%);
+  border-top: 2px solid var(--gold-rim);
+  box-shadow:
+    0 -8px 22px rgba(0, 0, 0, 0.82),
+    inset 0 1px 0 var(--gold-bevel-inset);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .gb-nav-tab {
   position: relative;
   border: none;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  border-right: 1px solid rgba(201, 162, 77, 0.22);
   background: transparent;
-  color: #b5cbe8;
+  color: #D2E3FA;
   padding: 7px 2px 8px;
   display: flex;
   flex-direction: column;
@@ -896,6 +1123,7 @@ body {
   justify-content: center;
   gap: 3px;
   cursor: pointer;
+  transition: transform 0.12s ease;
 }
 
 .gb-nav-tab:last-child {
@@ -903,69 +1131,105 @@ body {
 }
 
 .gb-nav-ico {
-  font-size: 1.22rem;
-  line-height: 1;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gb-nav-svg {
+  width: 27px;
+  height: 27px;
+  display: block;
 }
 
 .gb-nav-txt {
   font-family: system-ui, -apple-system, sans-serif;
-  font-size: 0.6rem;
+  font-size: 0.63rem;
   font-weight: 900;
   letter-spacing: 0.06em;
-  color: #cfe0f5;
+  color: #E2EEFF;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.gb-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: max(6px, 14%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #FF4D4D 0%, var(--badge-crimson) 62%, #9B1212 100%);
+  border: 1.4px solid #FFE2E2;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+  color: #FFFFFF;
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .gb-nav-battle {
-  background: linear-gradient(180deg, #2b5086 0%, #173059 60%, #102140 100%);
-  border-left: 1.5px solid rgba(235, 198, 120, 0.55);
-  border-right: 1.5px solid rgba(235, 198, 120, 0.55);
-  box-shadow: inset 0 2px 12px rgba(245, 197, 66, 0.22);
+  margin-top: -8px;
+  padding-top: 6px;
+  border-top: 2px solid var(--gold-bright);
+  border-left: 1.8px solid var(--gold-rim);
+  border-right: 1.8px solid var(--gold-rim);
+  border-radius: 8px 8px 0 0;
+  background:
+    radial-gradient(circle at 50% 24%, rgba(243, 213, 141, 0.3) 0%, transparent 64%),
+    linear-gradient(180deg, #335FA0 0%, #1B396A 58%, #0F2244 100%);
+  box-shadow:
+    0 -4px 16px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 248, 214, 0.55);
 }
 
 .gb-nav-battle .gb-nav-txt {
-  color: #fff5d1;
-  font-size: 0.66rem;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  color: #FFF7D4;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.98);
 }
 
 .gb-battle-emblem {
-  margin-top: -18px;
-  width: 44px;
-  height: 44px;
+  margin-top: -16px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 197, 66, 0.36) 0%, rgba(245, 197, 66, 0) 70%);
   display: flex;
   align-items: center;
   justify-content: center;
-  filter:
-    drop-shadow(0 0 14px rgba(245, 197, 66, 0.68))
-    drop-shadow(0 4px 8px rgba(0, 0, 0, 0.9));
 }
 
 .gb-swords-svg {
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
 }
 
 .gb-battle-arrows {
   position: absolute;
-  top: 50%;
+  top: 56%;
   transform: translateY(-50%);
-  font-size: 0.72rem;
-  color: #c8def8;
-  opacity: 0.85;
+  font-size: 0.78rem;
+  color: var(--gold-bright);
+  opacity: 0.92;
   pointer-events: none;
 }
 
 .gb-battle-arrows.left {
-  left: 5px;
+  left: 6px;
 }
 
 .gb-battle-arrows.right {
-  right: 5px;
+  right: 6px;
 }
 
 .gb-nav-tab:active {
-  filter: brightness(1.15);
+  transform: scale(0.95);
 }
 
 .gb-mission-list {
@@ -993,15 +1257,12 @@ body {
 }
 
 .gb-abyss-card.is-unlocked {
-  border-color: rgba(231, 184, 87, 0.78);
+  border-color: var(--gold-bright);
   box-shadow:
-    0 8px 22px rgba(0, 0, 0, 0.78),
-    0 0 18px rgba(125, 232, 255, 0.16),
-    inset 0 1px 2px rgba(255, 240, 190, 0.22);
-}
-
-.gb-abyss-card.is-unlocked .gb-abyss-lock {
-  color: #7de8ff;
+    0 0 0 1.5px var(--gold-deep),
+    0 8px 22px rgba(0, 0, 0, 0.82),
+    0 0 18px rgba(125, 232, 255, 0.2),
+    inset 0 1px 0 rgba(255, 245, 200, 0.42);
 }
 
 /* =========================================================

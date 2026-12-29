@@ -1334,7 +1334,7 @@ export class ArkagodEngine {
   }
 
   public reviveWithExtraLife(): boolean {
-    if (this.status !== 'game_over') return false;
+    if (this.status !== 'game_over' || this.abyssTier) return false;
 
     this.lives = 1;
     this.status = 'playing';
