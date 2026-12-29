@@ -1,4 +1,4 @@
-import { computeBrickVisibilityAlpha } from './aethelBosses';
+import { computeBallEclipseVisibility, computeBrickVisibilityAlpha } from './aethelBosses';
 import { getAssets } from './assets';
 import { resolveBrickVariant } from './brickTextures';
 import { getPaddleSkin } from './loadout';
@@ -241,7 +241,6 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       if (ms.orbitalWindow) drawVaelenOrbitalWindow(ctx, ms.orbitalWindow, isTel, prog, fade, time);
       if (ms.stagedRefraction) drawSorynStagedRefraction(ctx, ms.stagedRefraction, isTel, prog, fade, time);
       if (ms.magneticRail) drawKaelorMagneticRail(ctx, ms.magneticRail, isTel, prog, fade, time);
-      if (ms.visibilityEclipse) drawNyraVisibilityEclipseOverlay(ctx, ms.visibilityEclipse, isTel, prog, time);
     }
   }
 
@@ -303,9 +302,18 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawPowerUp(ctx, item, time);
   }
 
-  // 8. Lasers & Storm Orb Ascending Lightning Bolts
+  // 8. Lasers & Storm Orb Ascending Lightning Bolts (cloaked inside Nyra's Eclipse Zones!)
   for (const bolt of state.lasers) {
-    drawLaserBolt(ctx, bolt, time);
+    const boltVis = computeBallEclipseVisibility(bolt, activeVisibilityEclipse);
+    if (boltVis <= 0.02) continue;
+    if (boltVis < 0.99) {
+      ctx.save();
+      ctx.globalAlpha = boltVis;
+      drawLaserBolt(ctx, bolt, time);
+      ctx.restore();
+    } else {
+      drawLaserBolt(ctx, bolt, time);
+    }
   }
 
   // 9. Paddle (Égide customizada + barrinha interna de carregamento do poder)
@@ -329,17 +337,37 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawBottomReversalFlashes(ctx, state.bottomReversalFlashes, time);
   }
 
-  // 10. Balls (Orbes Divinos customizados — escondido enquanto o arco de seleção está aberto)
+  // 10. Balls (Orbes Divinos — ficam INVISÍVEIS ao atravessar as Zonas de Eclipse de Nyra!)
   if (!state.hideRestingBall) {
     const endingFade = state.stageEnding
       ? Math.max(0.14, 1 - state.stageEnding.progress * 1.05)
       : 1;
-    ctx.save();
-    ctx.globalAlpha = endingFade;
     for (const ball of state.balls) {
+      const eclipseVis = computeBallEclipseVisibility(ball, activeVisibilityEclipse);
+      const finalAlpha = endingFade * eclipseVis;
+      if (finalAlpha <= 0.015) continue;
+      ctx.save();
+      ctx.globalAlpha = finalAlpha;
       drawBall(ctx, ball, state.selectedBall, state.preLaunch && ball.stuckToPaddle, time);
+      ctx.restore();
     }
-    ctx.restore();
+  }
+
+  // 10b. Nyra — Zonas de Eclipse bem definidas em diversos pontos do mapa (desenhadas sobre a arena!)
+  if (activeVisibilityEclipse) {
+    const msNyra = state.boss?.mesopotamiaState;
+    const poolNyra = state.activePoolPower?.id === 'nyra_ash_tide' ? state.activePoolPower : null;
+    if (msNyra?.visibilityEclipse && (msNyra.fsmState === 'telegraph' || msNyra.fsmState === 'active')) {
+      const isTel = msNyra.fsmState === 'telegraph';
+      const prog = Math.max(0, Math.min(1, 1 - msNyra.stateTimer / Math.max(0.01, msNyra.stateDuration)));
+      const fade = !isTel && msNyra.stateTimer < 0.55 ? Math.max(0, msNyra.stateTimer / 0.55) : 1;
+      drawNyraVisibilityEclipseOverlay(ctx, msNyra.visibilityEclipse, isTel, prog, fade, time);
+    } else if (poolNyra?.visibilityEclipse) {
+      const isTel = poolNyra.phase === 'telegraph';
+      const prog = Math.max(0, Math.min(1, 1 - poolNyra.timer / Math.max(0.01, poolNyra.duration)));
+      const fade = !isTel && poolNyra.timer < 0.55 ? Math.max(0, poolNyra.timer / 0.55) : 1;
+      drawNyraVisibilityEclipseOverlay(ctx, poolNyra.visibilityEclipse, isTel, prog, fade, time);
+    }
   }
 
   // 11. Active sky-lightning bolts (in foreground for maximum impact!)
@@ -1118,6 +1146,59 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
   if (brick.hitFlash > 0) {
     ctx.fillStyle = `rgba(255, 255, 255, ${brick.hitFlash * 0.72})`;
     ctx.fillRect(x, y, w, h);
+  }
+
+  // Soryn Prismatic Hardening Armor Overlay (+1 hit crystalline reinforcement!)
+  if (kind !== 'obsidian' && (brick.hardenedCount ?? 0) > 0) {
+    const hCount = brick.hardenedCount ?? 0;
+    const hFlash = brick.hardenedFlash ?? 0;
+    const shimmer = 0.65 + 0.35 * Math.sin(time * 4.4 + brick.id * 1.1);
+    ctx.save();
+
+    // Crystalline translucent cyan-gold armor glaze
+    const crystalGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+    crystalGrad.addColorStop(0, `rgba(125, 232, 255, ${(0.22 + hFlash * 0.38).toFixed(3)})`);
+    crystalGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.08 + hFlash * 0.25).toFixed(3)})`);
+    crystalGrad.addColorStop(1, `rgba(245, 185, 66, ${(0.22 + hFlash * 0.32).toFixed(3)})`);
+    ctx.fillStyle = crystalGrad;
+    roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 2);
+    ctx.fill();
+
+    // Crisp luminous cyan-gold double crystal frame + corner crystal facets
+    ctx.strokeStyle = hFlash > 0.2 ? '#FFFFFF' : `rgba(125, 232, 255, ${(0.78 + 0.2 * shimmer).toFixed(3)})`;
+    ctx.shadowColor = '#7DE8FF';
+    ctx.shadowBlur = 6 + hFlash * 10;
+    ctx.lineWidth = 1.8;
+    roundRectPath(ctx, x + 0.8, y + 0.8, w - 1.6, h - 1.6, 2);
+    ctx.stroke();
+
+    // 4 sculpted amber-gold crystal corner brackets
+    const cb = 5;
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#F5B942';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 1, y + cb); ctx.lineTo(x + 1, y + 1); ctx.lineTo(x + cb, y + 1);
+    ctx.moveTo(x + w - cb, y + 1); ctx.lineTo(x + w - 1, y + 1); ctx.lineTo(x + w - 1, y + cb);
+    ctx.moveTo(x + 1, y + h - cb); ctx.lineTo(x + 1, y + h - 1); ctx.lineTo(x + cb, y + h - 1);
+    ctx.moveTo(x + w - cb, y + h - 1); ctx.lineTo(x + w - 1, y + h - 1); ctx.lineTo(x + w - 1, y + h - cb);
+    ctx.stroke();
+
+    // Compact crystalline reinforcement pips showing hardened armor layers
+    const pips = Math.min(3, hCount);
+    for (let pi = 0; pi < pips; pi++) {
+      const px = x + w - 5.5 - pi * 5.2;
+      const py = y + h - 5.2;
+      ctx.fillStyle = pi % 2 === 0 ? '#E8FCFF' : '#F5B942';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 2.6);
+      ctx.lineTo(px + 2.2, py);
+      ctx.lineTo(px, py + 2.6);
+      ctx.lineTo(px - 2.2, py);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // Delicate branching hairline cracks ONLY when a multi-hit brick has been damaged
@@ -2574,7 +2655,7 @@ function drawActivePoolPower(
   }
 
   if (p.id === 'nyra_ash_tide' && p.visibilityEclipse) {
-    drawNyraVisibilityEclipseOverlay(ctx, p.visibilityEclipse, isTelegraph, progress, time);
+    // Rendered in step 10b above balls/lasers for sharp, unmistakable Eclipse Zones
     ctx.restore();
     return;
   }
@@ -4566,30 +4647,75 @@ function drawSorynStagedRefraction(
   time: number
 ): void {
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, (isTelegraph ? 0.35 + 0.55 * progress : 1) * fade));
+  const baseAlpha = Math.max(0, Math.min(1, (isTelegraph ? 0.35 + 0.65 * progress : 1) * fade));
+  ctx.globalAlpha = baseAlpha;
 
-  for (const prism of sr.prisms) {
+  // 1. Multi-layered Celestial Crystal Prisms
+  for (let pi = 0; pi < sr.prisms.length; pi++) {
+    const prism = sr.prisms[pi];
     const r = prism.radius;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4.5 + pi * Math.PI);
     ctx.save();
     ctx.translate(prism.x, prism.y);
-    ctx.rotate(time * 0.65);
 
-    ctx.strokeStyle = isTelegraph ? 'rgba(245, 185, 66, 0.5)' : 'rgba(125, 232, 255, 0.45)';
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([4, 4]);
+    // Outer ethereal cyan-violet nebula aura
+    const auraR = r * 2.0 + prism.flash * 12;
+    const aura = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, auraR);
+    aura.addColorStop(0, prism.flash > 0.2 ? 'rgba(255, 245, 200, 0.52)' : 'rgba(125, 232, 255, 0.34)');
+    aura.addColorStop(0.55, 'rgba(139, 92, 246, 0.14)');
+    aura.addColorStop(1, 'rgba(11, 19, 43, 0)');
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(0, 0, r + 6 + prism.flash * 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer rotating brass astrolabe ring with 8 cardinal degree ticks
+    ctx.save();
+    ctx.rotate(time * (pi % 2 === 0 ? 0.55 : -0.55));
+    ctx.strokeStyle = isTelegraph ? 'rgba(245, 185, 66, 0.68)' : 'rgba(245, 185, 66, 0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 9 + prism.flash * 5, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let t = 0; t < 8; t++) {
+      const a = (Math.PI * 2 * t) / 8;
+      const rIn = r + 5.5 + prism.flash * 4;
+      const rOut = r + 11.5 + prism.flash * 5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+      ctx.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Counter-rotating refraction halo
+    ctx.save();
+    ctx.rotate(-time * 1.15);
+    ctx.strokeStyle = 'rgba(125, 232, 255, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4.5 + prism.flash * 6, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
 
-    ctx.fillStyle = prism.flash > 0.2 ? 'rgba(255, 248, 214, 0.85)' : 'rgba(20, 32, 70, 0.88)';
-    ctx.strokeStyle = prism.flash > 0.2 ? '#FFFFFF' : '#7DE8FF';
-    ctx.shadowColor = '#7DE8FF';
-    ctx.shadowBlur = 10 + prism.flash * 14;
-    ctx.lineWidth = 2;
+    // Sculpted 3D faceted crystal hexagon body
+    ctx.save();
+    ctx.rotate(time * 0.45 * (pi % 2 === 0 ? 1 : -1));
+    const gemGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+    gemGrad.addColorStop(0, '#FFFFFF');
+    gemGrad.addColorStop(0.32, prism.flash > 0.2 ? '#FFF2B8' : '#9CF0FF');
+    gemGrad.addColorStop(0.68, '#1E4A8F');
+    gemGrad.addColorStop(1, '#0B132B');
+    ctx.fillStyle = gemGrad;
+    ctx.strokeStyle = prism.flash > 0.2 ? '#FFF7D6' : '#7DE8FF';
+    ctx.shadowColor = prism.flash > 0.2 ? '#F5B942' : '#7DE8FF';
+    ctx.shadowBlur = 12 + prism.flash * 16;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
-      const ang = (Math.PI * 2 * i) / 6;
+      const ang = (Math.PI * 2 * i) / 6 - Math.PI / 6;
       const px = Math.cos(ang) * r;
       const py = Math.sin(ang) * r;
       if (i === 0) ctx.moveTo(px, py);
@@ -4599,58 +4725,203 @@ function drawSorynStagedRefraction(
     ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = '#F5B942';
-    ctx.lineWidth = 1.2;
+    // Internal crystalline facet cuts & inner diamond
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, -r * 0.65);
-    ctx.lineTo(0, r * 0.65);
-    ctx.moveTo(-r * 0.56, 0);
-    ctx.lineTo(r * 0.56, 0);
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6 - Math.PI / 6;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+    }
     ctx.stroke();
+
+    // Glowing golden crystal star core
+    const cr = 5.5 + pulse * 1.8 + prism.flash * 3;
+    ctx.fillStyle = '#F5B942';
+    ctx.beginPath();
+    ctx.moveTo(0, -cr);
+    ctx.lineTo(cr * 0.42, -cr * 0.42);
+    ctx.lineTo(cr, 0);
+    ctx.lineTo(cr * 0.42, cr * 0.42);
+    ctx.lineTo(0, cr);
+    ctx.lineTo(-cr * 0.42, cr * 0.42);
+    ctx.lineTo(-cr, 0);
+    ctx.lineTo(-cr * 0.42, -cr * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
     ctx.restore();
   }
 
+  // 2. Charging Telegraph Lock-On (Converging Chromatic Sightlines + Spinning Crystal Reticle!)
   for (const p of sr.pendingPulses) {
     const t = 1 - Math.max(0, p.delayRemaining) / Math.max(0.01, p.totalDelay);
+    const isBossTarget = p.targetKind === 'boss';
+    const mainCol = isBossTarget ? '#F5B942' : '#7DE8FF';
+    const secCol = isBossTarget ? '#7DE8FF' : '#F5B942';
+    const dx = p.toX - p.fromX;
+    const dy = p.toY - p.fromY;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+
     ctx.save();
-    ctx.strokeStyle = 'rgba(125, 232, 255, 0.65)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(p.fromX, p.fromY);
-    ctx.lineTo(p.toX, p.toY);
-    ctx.stroke();
+    // Converging outer twin chromatic threads that pinch tightly as firing approaches
+    const spread = (1 - t) * 14;
+    for (const side of [-1, 1]) {
+      ctx.strokeStyle = side === -1 ? mainCol : secCol;
+      ctx.globalAlpha = baseAlpha * (0.28 + 0.55 * t);
+      ctx.lineWidth = 1.2 + t * 0.8;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(p.fromX, p.fromY);
+      ctx.quadraticCurveTo(
+        (p.fromX + p.toX) * 0.5 + nx * spread * side,
+        (p.fromY + p.toY) * 0.5 + ny * spread * side,
+        p.toX,
+        p.toY
+      );
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
 
-    const cx = p.fromX + (p.toX - p.fromX) * t;
-    const cy = p.fromY + (p.toY - p.fromY) * t;
+    // Racing crystalline charge packet along the beam path
+    const cx = p.fromX + dx * t;
+    const cy = p.fromY + dy * t;
+    ctx.globalAlpha = baseAlpha;
     ctx.fillStyle = '#FFFFFF';
-    ctx.shadowColor = '#7DE8FF';
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = mainCol;
+    ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.arc(cx, cy, 4.2 + t * 2.4, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 4.5 + t * 3.0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = '#F5B942';
-    ctx.lineWidth = 1.6;
+    // Rotating faceted diamond lock-on reticle contracting onto the target brick or boss!
+    const retR = (isBossTarget ? 22 : 12) + (1 - t) * 18;
+    ctx.save();
+    ctx.translate(p.toX, p.toY);
+    ctx.rotate(time * 3.6 + t * Math.PI);
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 1.8 + t * 0.9;
     ctx.beginPath();
-    ctx.arc(p.toX, p.toY, 10 + (1 - t) * 10, 0, Math.PI * 2);
+    ctx.moveTo(0, -retR);
+    ctx.lineTo(retR, 0);
+    ctx.lineTo(0, retR);
+    ctx.lineTo(-retR, 0);
+    ctx.closePath();
     ctx.stroke();
+    ctx.restore();
     ctx.restore();
   }
 
+  // 3. Volumetric 4-Layer Prismatic Hardening Laser + Helix Ribbons + Crystal Impact Shockwave!
   for (const beam of sr.activeBeams) {
     const a = Math.max(0, beam.life / Math.max(0.01, beam.maxLife));
+    const isBoss = beam.targetKind === 'boss';
+    const primary = isBoss ? '#F5B942' : '#7DE8FF';
+    const secondary = isBoss ? '#7DE8FF' : '#F5B942';
+    const dx = beam.toX - beam.fromX;
+    const dy = beam.toY - beam.fromY;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+
     ctx.save();
-    ctx.globalAlpha = a;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowColor = beam.color;
-    ctx.shadowBlur = 14;
-    ctx.lineWidth = 3.2 * a + 1;
+    ctx.lineCap = 'round';
+
+    // Layer 1: Wide volumetric prismatic outer bloom
+    ctx.globalAlpha = a * 0.34;
+    ctx.strokeStyle = isBoss ? '#F5B942' : '#8B5CF6';
+    ctx.shadowColor = primary;
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 16 * a + 4;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
     ctx.lineTo(beam.toX, beam.toY);
     ctx.stroke();
+
+    // Layer 2: Saturated cyan/gold main shaft
+    ctx.globalAlpha = a * 0.82;
+    ctx.strokeStyle = primary;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 7.2 * a + 1.8;
+    ctx.beginPath();
+    ctx.moveTo(beam.fromX, beam.fromY);
+    ctx.lineTo(beam.toX, beam.toY);
+    ctx.stroke();
+
+    // Layer 3: Twin animated chromatic helix ribbons spiraling along the laser
+    ctx.shadowBlur = 6;
+    const segs = Math.max(12, Math.min(28, Math.round(len / 14)));
+    for (const dir of [-1, 1]) {
+      ctx.globalAlpha = a * 0.88;
+      ctx.strokeStyle = dir === 1 ? secondary : '#E8FCFF';
+      ctx.lineWidth = 1.9 * a + 0.6;
+      ctx.beginPath();
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const env = Math.sin(u * Math.PI);
+        const wave = Math.sin(u * 14 - time * 24) * (7.5 * a) * env * dir;
+        const px = beam.fromX + dx * u + nx * wave;
+        const py = beam.fromY + dy * u + ny * wave;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Layer 4: Razor-sharp pure white laser core
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.shadowColor = '#FFFFFF';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.6 * a + 0.8;
+    ctx.beginPath();
+    ctx.moveTo(beam.fromX, beam.fromY);
+    ctx.lineTo(beam.toX, beam.toY);
+    ctx.stroke();
+
+    // Impact crystal fortification shockwave hexagon + 4-point starburst at target!
+    const impactProg = 1 - a;
+    const hexR = (isBoss ? 18 : 11) + impactProg * (isBoss ? 34 : 20);
+    ctx.save();
+    ctx.translate(beam.toX, beam.toY);
+    ctx.rotate(impactProg * 1.2);
+    ctx.globalAlpha = a * 0.92;
+    ctx.strokeStyle = primary;
+    ctx.shadowColor = primary;
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 2.4 * a + 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI * 2 * i) / 6;
+      const hx = Math.cos(ang) * hexR;
+      const hy = Math.sin(ang) * hexR;
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    // Bright impact starburst core
+    const starR = (isBoss ? 16 : 11) * a + 3;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, -starR);
+    ctx.lineTo(starR * 0.3, -starR * 0.3);
+    ctx.lineTo(starR, 0);
+    ctx.lineTo(starR * 0.3, starR * 0.3);
+    ctx.lineTo(0, starR);
+    ctx.lineTo(-starR * 0.3, starR * 0.3);
+    ctx.lineTo(-starR, 0);
+    ctx.lineTo(-starR * 0.3, -starR * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
     ctx.restore();
   }
 
@@ -4720,36 +4991,185 @@ function drawNyraVisibilityEclipseOverlay(
   vis: VisibilityEclipseRuntime,
   isTelegraph: boolean,
   progress: number,
-  _time: number
+  fade: number,
+  time: number
 ): void {
-  ctx.save();
-  if (isTelegraph) {
-    ctx.strokeStyle = `rgba(167, 139, 250, ${(0.28 + 0.4 * progress).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(8, 236, WORLD_W - 16, 282);
-  }
+  if (!vis.zones || vis.zones.length === 0) return;
 
-  for (const ping of vis.pings) {
-    const a = Math.max(0, ping.life / Math.max(0.01, ping.maxLife));
+  ctx.save();
+  for (let zi = 0; zi < vis.zones.length; zi++) {
+    const zone = vis.zones[zi];
+    const r = zone.radius;
+    const spin = time * (zi % 2 === 0 ? 0.42 : -0.38) + zone.phaseOffset;
+
     ctx.save();
-    ctx.strokeStyle = `rgba(125, 232, 255, ${(a * 0.85).toFixed(3)})`;
-    ctx.shadowColor = '#7DE8FF';
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 2.4 * a + 0.8;
+    ctx.translate(zone.x, zone.y);
+
+    if (isTelegraph) {
+      // Crisp celestial lock-in telegraph before the dark lunar umbra opens!
+      const p = Math.max(0, Math.min(1, progress));
+      const outerR = r + (1 - p) * 26;
+      ctx.globalAlpha = (0.28 + 0.68 * p) * fade;
+
+      // Subtle darkening core preview
+      const preGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, r * p);
+      preGrad.addColorStop(0, 'rgba(5, 7, 18, 0.56)');
+      preGrad.addColorStop(0.75, 'rgba(76, 29, 149, 0.24)');
+      preGrad.addColorStop(1, 'rgba(11, 19, 43, 0)');
+      ctx.fillStyle = preGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(4, r * p), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Contracting violet-cyan corona ring
+      ctx.strokeStyle = '#A78BFA';
+      ctx.shadowColor = '#8B5CF6';
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Target boundary ring + sweeping lunar crescent arc
+      ctx.strokeStyle = 'rgba(125, 232, 255, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, spin, spin + Math.PI * 1.15);
+      ctx.stroke();
+
+      ctx.restore();
+      continue;
+    }
+
+    // Active Total Lunar Eclipse Zone — sharp, unmistakable dark void + luminous celestial corona!
+    const open = Math.max(0, Math.min(1, zone.openFactor)) * fade;
+    if (open <= 0.02) {
+      ctx.restore();
+      continue;
+    }
+    const curR = r * (0.72 + 0.28 * open);
+    ctx.globalAlpha = open;
+
+    // 1. Outer Nebula Corona Glow
+    const coronaGrad = ctx.createRadialGradient(0, 0, curR * 0.86, 0, 0, curR + 22);
+    coronaGrad.addColorStop(0, 'rgba(167, 139, 250, 0.44)');
+    coronaGrad.addColorStop(0.45, 'rgba(125, 232, 255, 0.22)');
+    coronaGrad.addColorStop(1, 'rgba(11, 19, 43, 0)');
+    ctx.fillStyle = coronaGrad;
     ctx.beginPath();
-    ctx.arc(ping.x, ping.y, ping.radius, 0, Math.PI * 2);
+    ctx.arc(0, 0, curR + 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Deep Velvety Obsidian-Void Lunar Umbra Disk (clearly swallows light & cloaks the ball!)
+    const umbraGrad = ctx.createRadialGradient(0, 0, curR * 0.12, 0, 0, curR);
+    umbraGrad.addColorStop(0, 'rgba(2, 4, 12, 0.96)');
+    umbraGrad.addColorStop(0.74, 'rgba(6, 10, 26, 0.93)');
+    umbraGrad.addColorStop(0.92, 'rgba(28, 18, 58, 0.86)');
+    umbraGrad.addColorStop(1, 'rgba(125, 232, 255, 0.24)');
+    ctx.fillStyle = umbraGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, curR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Faint swirling cosmic eclipse wisps clipped inside the dark disk
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, curR - 1.5, 0, Math.PI * 2);
+    ctx.clip();
+    for (let w = 0; w < 2; w++) {
+      ctx.save();
+      ctx.rotate(spin * (w === 0 ? 1.1 : -0.85) + w * 2.3);
+      ctx.strokeStyle = w === 0 ? 'rgba(139, 92, 246, 0.2)' : 'rgba(125, 232, 255, 0.15)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(curR * 0.22, 0, curR * 0.68, -0.7, 1.3);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 4. Razor-Sharp Lunar Eclipse Corona Rim
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.shadowColor = '#8B5CF6';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, curR, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (ping.radius > 24) {
-      ctx.strokeStyle = `rgba(245, 185, 66, ${(a * 0.42).toFixed(3)})`;
-      ctx.lineWidth = 1.1;
+    // 5. Golden-Cyan "Diamond Ring" Lunar Crescent Sweep around the rim
+    ctx.strokeStyle = '#7DE8FF';
+    ctx.shadowColor = '#7DE8FF';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, curR + 0.5, spin, spin + Math.PI * 0.62);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#F5B942';
+    ctx.shadowColor = '#F5B942';
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, curR + 0.5, spin + 0.14, spin + 0.72);
+    ctx.stroke();
+
+    // Sparkling "diamond ring" flare at the crescent crest
+    const flareA = spin + 0.42;
+    const fx = Math.cos(flareA) * (curR + 0.5);
+    const fy = Math.sin(flareA) * (curR + 0.5);
+    const fr = 6.5 + 2.0 * Math.sin(time * 6.5 + zi);
+    ctx.fillStyle = '#FFFBEB';
+    ctx.shadowColor = '#F5B942';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy - fr);
+    ctx.lineTo(fx + fr * 0.28, fy - fr * 0.28);
+    ctx.lineTo(fx + fr, fy);
+    ctx.lineTo(fx + fr * 0.28, fy + fr * 0.28);
+    ctx.lineTo(fx, fy + fr);
+    ctx.lineTo(fx - fr * 0.28, fy + fr * 0.28);
+    ctx.lineTo(fx - fr, fy);
+    ctx.lineTo(fx - fr * 0.28, fy - fr * 0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    // 6. Subtle rotating outer astrolabe tick marks (Aethel architectural signature)
+    ctx.shadowBlur = 0;
+    ctx.save();
+    ctx.rotate(-spin * 0.55);
+    ctx.strokeStyle = 'rgba(245, 185, 66, 0.42)';
+    ctx.lineWidth = 1.1;
+    for (let t = 0; t < 12; t++) {
+      const a = (Math.PI * 2 * t) / 12;
+      const tickLen = t % 3 === 0 ? 5.5 : 3;
       ctx.beginPath();
-      ctx.arc(ping.x, ping.y, ping.radius * 0.72, 0, Math.PI * 2);
+      ctx.moveTo(Math.cos(a) * (curR + 3), Math.sin(a) * (curR + 3));
+      ctx.lineTo(Math.cos(a) * (curR + 3 + tickLen), Math.sin(a) * (curR + 3 + tickLen));
       ctx.stroke();
     }
     ctx.restore();
-  }
 
+    // 7. Entry/Exit Lunar Corona Ripple when the ball slips into or emerges from the Eclipse!
+    if (zone.rimRipple > 0.02) {
+      const rr = zone.rimRipple;
+      ctx.save();
+      ctx.globalAlpha = open * rr;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.shadowColor = '#7DE8FF';
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3.6 * rr + 1;
+      const span = 0.32 + (1 - rr) * 0.55;
+      ctx.beginPath();
+      ctx.arc(0, 0, curR + (1 - rr) * 5, zone.rippleAngle - span, zone.rippleAngle + span);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
   ctx.restore();
 }
 

@@ -131,7 +131,7 @@ const AETHEL_SUB_BOSS_DIALOGUES: Record<
       {
         speaker: 'SORYN',
         title: 'O Poço de Prisma',
-        text: 'Cada golpe ressoa pelos meus prismas. Veja a Refração Escalonada propagar pulsos pelo tabuleiro.',
+        text: 'Meus lasers prismáticos cristalizam tudo o que tocam: endurecem os blocos e fortalecem minha própria armadura.',
       },
     ],
     defeat: [
@@ -165,14 +165,14 @@ const AETHEL_SUB_BOSS_DIALOGUES: Record<
       {
         speaker: 'NYRA',
         title: 'A Oráculo do Eclipse',
-        text: 'Sob o meu véu lunar, os blocos mergulham na penumbra. Confie no ping luminoso da sua bola.',
+        text: 'Minhas zonas de eclipse devoram a luz por todo o mapa. Quando sua bola cruzar a penumbra, ela ficará invisível.',
       },
     ],
     defeat: [
       {
         speaker: 'NYRA',
         title: 'A Oráculo do Eclipse',
-        text: 'A penumbra se desfaz... Archon Solis já gira o Relógio de Coroa à sua espera.',
+        text: 'Os eclipses se desfazem... Archon Solis já gira o Relógio de Coroa à sua espera.',
       },
     ],
   },

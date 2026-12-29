@@ -1,18 +1,18 @@
 import {
   AETHEL_BOSSES_CONFIG,
   applyKaelorMagneticRail,
+  applySorynBrickHardening,
   applyVaelenOrbitalWindow,
   assignCrownClockBrickPhases,
   computeAethelLayoutZones,
   computeAethelPowerCadence,
-  computeBrickVisibilityAlpha,
+  computeBallEclipseVisibility,
   createInitialAethelSubBossState,
   createInitialCrownClockRuntime,
   createKaelorMagneticRailRuntime,
   createNyraVisibilityEclipseRuntime,
   createSorynStagedRefractionRuntime,
   createVaelenOrbitalWindowRuntime,
-  emitNyraBallPing,
   evaluateAethelOrbitEcho,
   evaluateCrownClockBrickHit,
   getAethelOrbParams,
@@ -200,17 +200,45 @@ export function runAethelBossesTests(): { passed: number; summary: string[] } {
     warpBall.x = 6;
     assert(!applyVaelenOrbitalWindow(warpBall, win, 450).warped, 'Vaelen warp must enforce reentryCooldownSec');
 
-    // 3b) Soryn — Refração Escalonada (Delayed secondary pulse to adjacent brick, ZERO ball loop!)
+    // 3b) Soryn — Endurecimento Prismático (Hardens struck brick +1 hit OR fortifies Sub-Boss / Boss +1 HP!)
     assert(AETHEL_BOSSES_CONFIG.subBosses.soryn.stagedRefraction.preventsBallLoop === true, 'Soryn must prevent ball loops');
     const sr = createSorynStagedRefractionRuntime(450, 800);
     const b1 = makeBrick(1, 2, 1);
     const b2 = makeBrick(2, 3, 1);
-    const queued = queueSorynStagedPulse(sr, b1.x + 17, b1.y + 11, [b1, b2], b1);
-    assert(queued && sr.pendingPulses.length === 1 && sr.pendingPulses[0].toBrickId === 2, 'Soryn must queue delayed pulse to adjacent brick');
-    const earlyHits = stepSorynStagedRefraction(sr, 0.1, [b1, b2]);
-    assert(earlyHits.length === 0, 'Soryn pulse must remain delayed before pulseDelaySec');
-    const finalHits = stepSorynStagedRefraction(sr, 0.3, [b1, b2]);
-    assert(finalHits.length === 1 && finalHits[0].brick.id === 2 && finalHits[0].damage === 1, 'Soryn delayed pulse must hit adjacent brick');
+    const queuedBrick = queueSorynStagedPulse(sr, sr.prisms[0].x, sr.prisms[0].y, [b1, b2], b1, null, {
+      forceTargetKind: 'brick',
+      rng: () => 0,
+    });
+    assert(queuedBrick && sr.pendingPulses.length === 1 && sr.pendingPulses[0].targetKind === 'brick' && sr.pendingPulses[0].toBrickId === 2, 'Soryn must lock hardening laser onto destructible brick');
+    const earlyHits = stepSorynStagedRefraction(sr, 0.2, [b1, b2], null, false);
+    assert(earlyHits.length === 0, 'Soryn hardening laser must remain in telegraph before pulseDelaySec');
+    const brickHits = stepSorynStagedRefraction(sr, 0.45, [b1, b2], null, false);
+    const firstBrickHit = brickHits[0];
+    assert(
+      brickHits.length === 1 &&
+        firstBrickHit.targetKind === 'brick' &&
+        firstBrickHit.brick.id === 2 &&
+        firstBrickHit.bonusHits === 1,
+      'Soryn laser must deliver +1 hardening hit to target brick'
+    );
+    const hpBefore = b2.hp;
+    assert(
+      firstBrickHit.targetKind === 'brick' &&
+        applySorynBrickHardening(b2, firstBrickHit.bonusHits) &&
+        b2.hp === hpBefore + 1 &&
+        b2.maxHp === hpBefore + 1 &&
+        b2.hardenedCount === 1,
+      'Hardening brick must add +1 hit required to destroy it'
+    );
+
+    // Boss/Sub-Boss fortification target (+1 HP block!)
+    const bossTarget = { x: 225, y: 110, hp: 14, maxHp: 16 };
+    const queuedBoss = queueSorynStagedPulse(sr, sr.prisms[1].x, sr.prisms[1].y, [b1, b2], null, bossTarget, {
+      forceTargetKind: 'boss',
+    });
+    assert(queuedBoss && sr.pendingPulses[0].targetKind === 'boss', 'Soryn must be able to lock hardening laser onto Sub-Boss/Boss');
+    const bossHits = stepSorynStagedRefraction(sr, 0.65, [b1, b2], bossTarget, false);
+    assert(bossHits.length === 1 && bossHits[0].targetKind === 'boss' && bossHits[0].bonusHp === 1, 'Soryn laser hitting Sub-Boss/Boss must add +1 HP block');
 
     // 3c) Kaelor — Trilho Magnético (Short-window gentle magnetic nodes on ball & projectiles, ZERO paddle inversion!)
     assert(AETHEL_BOSSES_CONFIG.subBosses.kaelor.magneticRail.paddleControlInversionAllowed === false, 'Kaelor must NEVER invert paddle');
@@ -227,17 +255,25 @@ export function runAethelBossesTests(): { passed: number; summary: string[] } {
     resolveProjectileHazardInteractions(magProj, 78, rail.nodes[0].y + 24, { magneticRail: { rail, subDt: 0.08 } }, 3.0);
     assert(magProj.vx < 60, 'Player projectiles must curve gently toward Kaelor Trilho Magnético node');
 
-    // 3d) Nyra — Eclipse de Visibilidade (Block penumbra + ball sonar ping reveal, ZERO tidal drag!)
+    // 3d) Nyra — Zonas de Eclipse (Multi-point well-defined eclipse zones making ball INVISIBLE when passing through!)
     assert(AETHEL_BOSSES_CONFIG.subBosses.nyra.visibilityEclipse.usesTidalDrag === false, 'Nyra must NOT use tidal drag');
-    const vis = createNyraVisibilityEclipseRuntime();
+    assert(AETHEL_BOSSES_CONFIG.subBosses.nyra.visibilityEclipse.hidesBallCompletely === true, 'Nyra eclipse must cloak ball completely');
+    const vis = createNyraVisibilityEclipseRuntime(450, 800, 1, () => 0.4);
+    assert(vis.zones.length === 3, `Expected 3 distinct eclipse zones across map, got ${vis.zones.length}`);
+    for (const z of vis.zones) {
+      assert(z.y <= 800 * 0.76 && z.y >= 800 * 0.3, `Eclipse zone y (${z.y}) must stay clear of boss & paddle`);
+    }
     vis.eclipseIntensity = 1.0;
-    const farBrick = makeBrick(10, 9, 0);
-    const dimAlpha = computeBrickVisibilityAlpha(farBrick, vis);
-    assert(dimAlpha < 0.35 && dimAlpha >= vis.penumbraMinAlpha, `Dimmed brick alpha should be in penumbra (${dimAlpha})`);
-    emitNyraBallPing(vis, farBrick.x + 17, farBrick.y + 11);
-    stepNyraVisibilityEclipse(vis, 0.05, []);
-    const litAlpha = computeBrickVisibilityAlpha(farBrick, vis);
-    assert(litAlpha > 0.85, `Ping near brick must illuminate it sharply (${litAlpha})`);
+    for (const z of vis.zones) z.openFactor = 1.0;
+    const z0 = vis.zones[0];
+    const ballInside = { id: 77, x: z0.x, y: z0.y, stuckToPaddle: false };
+    const ballOutside = { id: 78, x: 10, y: 780, stuckToPaddle: false };
+    const ballOnPaddle = { id: 79, x: z0.x, y: z0.y, stuckToPaddle: true };
+    assert(computeBallEclipseVisibility(ballInside, vis) === 0, 'Ball inside active Eclipse Zone MUST be 100% invisible (alpha === 0)');
+    assert(computeBallEclipseVisibility(ballOutside, vis) === 1, 'Ball outside Eclipse Zones must stay 100% visible');
+    assert(computeBallEclipseVisibility(ballOnPaddle, vis) === 1, 'Pre-launch ball resting on paddle must stay visible');
+    const crossed = stepNyraVisibilityEclipse(vis, 0.05, [ballInside]);
+    assert(crossed && z0.rimRipple > 0.5, 'Ball entering Eclipse Zone must trigger lunar rim ripple');
 
     // 3e) Archon Solis — Relógio de Coroa (Alternating Solar vs Umbra bricks, ZERO Mesopotamia arena reorganization!)
     const clock = createInitialCrownClockRuntime();

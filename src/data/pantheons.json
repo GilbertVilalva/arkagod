@@ -202,8 +202,8 @@
       "blocks": [
         { "blockIndex": 1, "blockId": "aet_b1", "name": "Anéis do Horizonte", "phaseRange": [1, 20], "subBoss": { "stageId": "aet_sub_vaelen", "name": "VAELEN", "title": "Subchefe I • O Compasso do Horizonte", "hp": 14, "accent": "#F5B942" } },
         { "blockIndex": 2, "blockId": "aet_b2", "name": "Poço de Prisma", "phaseRange": [21, 40], "subBoss": { "stageId": "aet_sub_soryn", "name": "SORYN", "title": "Subchefe II • O Poço de Prisma", "hp": 16, "accent": "#7DE8FF" } },
-        { "blockIndex": 3, "blockId": "aet_b3", "name": "Pêndulos de Éter", "phaseRange": [41, 60], "subBoss": { "stageId": "aet_sub_kaelor", "name": "KAELOR", "title": "Subchefe III • A Corrente de Éter", "hp": 18, "accent": "#8B5CF6" } },
-        { "blockIndex": 4, "blockId": "aet_b4", "name": "Maré de Cinzas", "phaseRange": [61, 80], "subBoss": { "stageId": "aet_sub_nyra", "name": "NYRA", "title": "Subchefe IV • A Maré de Cinzas", "hp": 20, "accent": "#A78BFA" } },
+        { "blockIndex": 3, "blockId": "aet_b3", "name": "Trilhos Magnéticos", "phaseRange": [41, 60], "subBoss": { "stageId": "aet_sub_kaelor", "name": "KAELOR", "title": "Subchefe III • O Trilho Magnético", "hp": 18, "accent": "#8B5CF6" } },
+        { "blockIndex": 4, "blockId": "aet_b4", "name": "Zonas de Eclipse", "phaseRange": [61, 80], "subBoss": { "stageId": "aet_sub_nyra", "name": "NYRA", "title": "Subchefe IV • A Oráculo do Eclipse", "hp": 20, "accent": "#A78BFA" } },
         { "blockIndex": 5, "blockId": "aet_b5", "name": "Coroa do Eclipse", "phaseRange": [81, 100], "subBoss": null }
       ]
     },

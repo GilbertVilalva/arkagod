@@ -242,6 +242,8 @@ export interface Brick {
   accent: string;
   points: number;
   hitFlash: number;
+  hardenedCount?: number;
+  hardenedFlash?: number;
   dropGuaranteed?: PowerUpType;
 }
 
@@ -769,9 +771,10 @@ export interface StagedRefractionPrism {
 
 export interface StagedRefractionPendingPulse {
   id: number;
+  targetKind: 'brick' | 'boss';
   fromX: number;
   fromY: number;
-  toBrickId: number;
+  toBrickId: number | null;
   toX: number;
   toY: number;
   delayRemaining: number;
@@ -780,6 +783,7 @@ export interface StagedRefractionPendingPulse {
 }
 
 export interface StagedRefractionBeam {
+  targetKind: 'brick' | 'boss';
   fromX: number;
   fromY: number;
   toX: number;
@@ -794,6 +798,9 @@ export interface StagedRefractionRuntime {
   pendingPulses: StagedRefractionPendingPulse[];
   activeBeams: StagedRefractionBeam[];
   triggerCooldownByBrick: Record<number, number>;
+  bossCooldown: number;
+  autoFireTimer: number;
+  nextPrismIndex: number;
   nextPulseId: number;
   pulse: number;
 }
@@ -823,10 +830,26 @@ export interface VisibilityPingWave {
   maxLife: number;
 }
 
+export interface EclipseZone {
+  id: number;
+  x: number;
+  y: number;
+  baseX: number;
+  baseY: number;
+  radius: number;
+  phaseOffset: number;
+  openFactor: number;
+  rimRipple: number;
+  rippleAngle: number;
+  containedBallIds: Record<number, boolean>;
+}
+
 export interface VisibilityEclipseRuntime {
   eclipseIntensity: number;
   targetIntensity: number;
   penumbraMinAlpha: number;
+  zones: EclipseZone[];
+  fadeEdgePx: number;
   pings: VisibilityPingWave[];
   pingTimer: number;
   pingIntervalSec: number;

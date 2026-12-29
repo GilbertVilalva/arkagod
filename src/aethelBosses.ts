@@ -5,6 +5,7 @@ import type {
   Brick,
   CrownClockPhase,
   CrownClockRuntime,
+  EclipseZone,
   MagneticRailRuntime,
   MesopotamiaLayoutZones,
   MesopotamiaSubBossKind,
@@ -231,8 +232,34 @@ export function applyVaelenOrbitalWindow(
 }
 
 // =========================================================================
-// 2. SORYN — REFRAÇÃO ESCALONADA (Delayed Secondary Pulse to Adjacent Brick!)
+// 2. SORYN — ENDURECIMENTO PRISMÁTICO (Laser hardens bricks +1 hit OR fortifies boss +1 HP!)
 // =========================================================================
+
+export interface SorynBossTarget {
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+}
+
+export type SorynHardeningHit =
+  | {
+      targetKind: 'brick';
+      brick: Brick;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      bonusHits: number;
+    }
+  | {
+      targetKind: 'boss';
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      bonusHp: number;
+    };
 
 export function createSorynStagedRefractionRuntime(
   arenaWidth: number,
@@ -242,79 +269,121 @@ export function createSorynStagedRefractionRuntime(
   const y = Math.round(arenaHeight * cfg.yRatio);
   return {
     prisms: [
-      { x: Math.round(arenaWidth * 0.24), y, radius: cfg.prismRadius, flash: 0 },
-      { x: Math.round(arenaWidth * 0.76), y, radius: cfg.prismRadius, flash: 0 },
+      { x: Math.round(arenaWidth * 0.2), y, radius: cfg.prismRadius, flash: 0 },
+      { x: Math.round(arenaWidth * 0.8), y, radius: cfg.prismRadius, flash: 0 },
     ],
     pendingPulses: [],
     activeBeams: [],
     triggerCooldownByBrick: {},
+    bossCooldown: 0,
+    autoFireTimer: cfg.initialFireDelaySec,
+    nextPrismIndex: 0,
     nextPulseId: 1,
     pulse: 0,
   };
 }
 
 /**
- * Queues a delayed secondary refraction pulse from a struck brick (or prism) to an adjacent
- * destructible brick (`dCol <= 2 && dRow <= 2`), with per-brick cooldown so there is NEVER a ball loop!
+ * Hardens a destructible brick by `+bonusHits` hits required to break it (`+1` by default),
+ * capped at `maxHardenedBrickHp` so bricks remain breakable.
+ */
+export function applySorynBrickHardening(brick: Brick, bonusHits = 1): boolean {
+  const cfg = aethelBossesJson.subBosses.soryn.stagedRefraction;
+  if (brick.kind === 'obsidian' || brick.hp <= 0) return false;
+  const add = Math.max(1, Math.round(bonusHits));
+  const nextHp = Math.min(cfg.maxHardenedBrickHp, brick.hp + add);
+  if (nextHp <= brick.hp) return false;
+  brick.hp = nextHp;
+  brick.maxHp = Math.max(brick.maxHp, brick.hp);
+  brick.hardenedCount = (brick.hardenedCount ?? 0) + add;
+  brick.hardenedFlash = 1.0;
+  brick.hitFlash = 0.85;
+  return true;
+}
+
+/**
+ * Locks a Soryn prism hardening laser onto either a destructible brick (+1 hit required)
+ * or an active Sub-Boss / Final Boss (+1 HP block), with crisp telegraph delay and cooldowns.
  */
 export function queueSorynStagedPulse(
   runtime: StagedRefractionRuntime,
   sourceX: number,
   sourceY: number,
   bricks: Brick[],
-  sourceBrick?: Brick | null
+  sourceBrick?: Brick | null,
+  bossTarget?: SorynBossTarget | null,
+  opts?: { forceTargetKind?: 'brick' | 'boss'; rng?: () => number }
 ): boolean {
   const cfg = aethelBossesJson.subBosses.soryn.stagedRefraction;
-  if (sourceBrick && (runtime.triggerCooldownByBrick[sourceBrick.id] ?? 0) > 0) {
-    return false;
-  }
+  const rng = opts?.rng ?? Math.random;
 
-  const candidates = bricks.filter((b) => {
+  const eligibleBricks = bricks.filter((b) => {
     if (b.kind === 'obsidian' || b.hp <= 0) return false;
+    if (b.hp >= cfg.maxHardenedBrickHp) return false;
     if (sourceBrick && b.id === sourceBrick.id) return false;
-    if (sourceBrick) {
-      const dCol = Math.abs(b.col - sourceBrick.col);
-      const dRow = Math.abs(b.row - sourceBrick.row);
-      return dCol <= cfg.maxGridStep && dRow <= cfg.maxGridStep;
-    }
+    if ((runtime.triggerCooldownByBrick[b.id] ?? 0) > 0) return false;
     return true;
   });
 
-  if (candidates.length === 0) return false;
+  const canTargetBoss = Boolean(
+    bossTarget &&
+      bossTarget.hp > 0 &&
+      (opts?.forceTargetKind === 'boss' || runtime.bossCooldown <= 0)
+  );
 
-  // Pick nearest adjacent destructible brick
-  let best = candidates[0];
-  let bestDist = Infinity;
-  for (const c of candidates) {
-    const cx = c.x + c.width * 0.5;
-    const cy = c.y + c.height * 0.5;
-    const d = Math.hypot(cx - sourceX, cy - sourceY);
-    if (d < bestDist) {
-      bestDist = d;
-      best = c;
-    }
-  }
+  const shouldTargetBoss =
+    opts?.forceTargetKind === 'boss'
+      ? canTargetBoss
+      : opts?.forceTargetKind === 'brick'
+        ? false
+        : canTargetBoss && (eligibleBricks.length === 0 || rng() < cfg.bossTargetChance);
 
-  if (sourceBrick) {
-    runtime.triggerCooldownByBrick[sourceBrick.id] = cfg.perBrickCooldownSec;
-  }
-
-  // Flash the nearest Soryn prism as the optical relay
+  // Flash the nearest Soryn prism as the optical emitter
   let nearestPrism = runtime.prisms[0];
   if (runtime.prisms.length > 1) {
     const d0 = Math.hypot(runtime.prisms[0].x - sourceX, runtime.prisms[0].y - sourceY);
     const d1 = Math.hypot(runtime.prisms[1].x - sourceX, runtime.prisms[1].y - sourceY);
     nearestPrism = d1 < d0 ? runtime.prisms[1] : runtime.prisms[0];
   }
+  const emitX = nearestPrism ? nearestPrism.x : sourceX;
+  const emitY = nearestPrism ? nearestPrism.y : sourceY;
+
+  if (shouldTargetBoss && bossTarget) {
+    if (nearestPrism) nearestPrism.flash = 1.0;
+    runtime.bossCooldown = cfg.bossCooldownSec;
+    runtime.pendingPulses.push({
+      id: runtime.nextPulseId++,
+      targetKind: 'boss',
+      fromX: emitX,
+      fromY: emitY,
+      toBrickId: null,
+      toX: bossTarget.x,
+      toY: bossTarget.y,
+      delayRemaining: cfg.pulseDelaySec,
+      totalDelay: cfg.pulseDelaySec,
+      color: '#F5B942',
+    });
+    return true;
+  }
+
+  if (eligibleBricks.length === 0) return false;
+
+  // Prefer bricks that haven't been hardened yet, then pick a varied nearby/random candidate
+  const unhardened = eligibleBricks.filter((b) => (b.hardenedCount ?? 0) === 0);
+  const pool = unhardened.length > 0 ? unhardened : eligibleBricks;
+  const chosen = pool[Math.floor(rng() * pool.length)] ?? pool[0];
+
+  runtime.triggerCooldownByBrick[chosen.id] = cfg.perBrickCooldownSec;
   if (nearestPrism) nearestPrism.flash = 1.0;
 
   runtime.pendingPulses.push({
     id: runtime.nextPulseId++,
-    fromX: sourceX,
-    fromY: sourceY,
-    toBrickId: best.id,
-    toX: best.x + best.width * 0.5,
-    toY: best.y + best.height * 0.5,
+    targetKind: 'brick',
+    fromX: emitX,
+    fromY: emitY,
+    toBrickId: chosen.id,
+    toX: chosen.x + chosen.width * 0.5,
+    toY: chosen.y + chosen.height * 0.5,
     delayRemaining: cfg.pulseDelaySec,
     totalDelay: cfg.pulseDelaySec,
     color: '#7DE8FF',
@@ -324,19 +393,20 @@ export function queueSorynStagedPulse(
 
 /**
  * Checks if a moving ball or projectile grazed one of Soryn's prisms (without looping!)
- * to trigger a staged secondary pulse onto the nearest brick.
+ * to trigger a prismatic hardening laser onto a brick or active boss.
  */
 export function checkSorynPrismPass(
   body: { x: number; y: number; radius: number },
   runtime: StagedRefractionRuntime,
-  bricks: Brick[]
+  bricks: Brick[],
+  bossTarget?: SorynBossTarget | null
 ): boolean {
   for (const prism of runtime.prisms) {
     if (prism.flash > 0.25) continue;
     const d = Math.hypot(body.x - prism.x, body.y - prism.y);
     if (d <= prism.radius + body.radius) {
       prism.flash = 1.0;
-      return queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null);
+      return queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null, bossTarget);
     }
   }
   return false;
@@ -345,11 +415,17 @@ export function checkSorynPrismPass(
 export function stepSorynStagedRefraction(
   runtime: StagedRefractionRuntime,
   dt: number,
-  bricks: Brick[]
-): Array<{ brick: Brick; fromX: number; fromY: number; toX: number; toY: number; damage: number }> {
+  bricks: Brick[],
+  bossTarget?: SorynBossTarget | null,
+  isActivePhase = true
+): SorynHardeningHit[] {
+  const cfg = aethelBossesJson.subBosses.soryn.stagedRefraction;
   runtime.pulse += dt;
+  if (runtime.bossCooldown > 0) {
+    runtime.bossCooldown = Math.max(0, runtime.bossCooldown - dt);
+  }
   for (const p of runtime.prisms) {
-    if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 3.0);
+    if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 2.6);
   }
   for (const k of Object.keys(runtime.triggerCooldownByBrick)) {
     const id = Number(k);
@@ -362,45 +438,80 @@ export function stepSorynStagedRefraction(
     if (runtime.activeBeams[i].life <= 0) runtime.activeBeams.splice(i, 1);
   }
 
-  const hits: Array<{
-    brick: Brick;
-    fromX: number;
-    fromY: number;
-    toX: number;
-    toY: number;
-    damage: number;
-  }> = [];
-  const cfg = aethelBossesJson.subBosses.soryn.stagedRefraction;
+  // Autonomous rhythmic prism hardening fire while Soryn's power is active!
+  if (isActivePhase && runtime.prisms.length > 0) {
+    runtime.autoFireTimer -= dt;
+    if (runtime.autoFireTimer <= 0) {
+      const prism = runtime.prisms[runtime.nextPrismIndex % runtime.prisms.length];
+      runtime.nextPrismIndex = (runtime.nextPrismIndex + 1) % runtime.prisms.length;
+      queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null, bossTarget);
+      runtime.autoFireTimer = cfg.autoFireIntervalSec;
+    }
+  }
+
+  const hits: SorynHardeningHit[] = [];
   const brickMap = new Map(bricks.map((b) => [b.id, b]));
 
   for (let i = runtime.pendingPulses.length - 1; i >= 0; i--) {
     const p = runtime.pendingPulses[i];
     p.delayRemaining -= dt;
-    const target = brickMap.get(p.toBrickId);
-    if (target) {
-      p.toX = target.x + target.width * 0.5;
-      p.toY = target.y + target.height * 0.5;
+    if (p.targetKind === 'boss' && bossTarget && bossTarget.hp > 0) {
+      p.toX = bossTarget.x;
+      p.toY = bossTarget.y;
+    } else if (p.toBrickId !== null) {
+      const target = brickMap.get(p.toBrickId);
+      if (target) {
+        p.toX = target.x + target.width * 0.5;
+        p.toY = target.y + target.height * 0.5;
+      }
     }
+
     if (p.delayRemaining <= 0) {
       runtime.pendingPulses.splice(i, 1);
-      if (target && target.kind !== 'obsidian' && target.hp > 0) {
-        runtime.activeBeams.push({
-          fromX: p.fromX,
-          fromY: p.fromY,
-          toX: p.toX,
-          toY: p.toY,
-          life: 0.34,
-          maxLife: 0.34,
-          color: p.color,
-        });
-        hits.push({
-          brick: target,
-          fromX: p.fromX,
-          fromY: p.fromY,
-          toX: p.toX,
-          toY: p.toY,
-          damage: cfg.secondaryDamage,
-        });
+      if (p.targetKind === 'boss') {
+        if (bossTarget && bossTarget.hp > 0) {
+          runtime.activeBeams.push({
+            targetKind: 'boss',
+            fromX: p.fromX,
+            fromY: p.fromY,
+            toX: p.toX,
+            toY: p.toY,
+            life: cfg.beamDurationSec,
+            maxLife: cfg.beamDurationSec,
+            color: p.color,
+          });
+          hits.push({
+            targetKind: 'boss',
+            fromX: p.fromX,
+            fromY: p.fromY,
+            toX: p.toX,
+            toY: p.toY,
+            bonusHp: cfg.bossHpBonusBlocks,
+          });
+        }
+      } else if (p.toBrickId !== null) {
+        const target = brickMap.get(p.toBrickId);
+        if (target && target.kind !== 'obsidian' && target.hp > 0) {
+          runtime.activeBeams.push({
+            targetKind: 'brick',
+            fromX: p.fromX,
+            fromY: p.fromY,
+            toX: p.toX,
+            toY: p.toY,
+            life: cfg.beamDurationSec,
+            maxLife: cfg.beamDurationSec,
+            color: p.color,
+          });
+          hits.push({
+            targetKind: 'brick',
+            brick: target,
+            fromX: p.fromX,
+            fromY: p.fromY,
+            toX: p.toX,
+            toY: p.toY,
+            bonusHits: cfg.hardeningBonusHits,
+          });
+        }
       }
     }
   }
@@ -522,15 +633,108 @@ export function applyKaelorMagneticRail(
 }
 
 // =========================================================================
-// 4. NYRA — ECLIPSE DE VISIBILIDADE (Block Outline Penumbra + Ball Sonar Ping!)
+// 4. NYRA — ZONAS DE ECLIPSE (Well-Defined Multi-Point Lunar Umbra Zones Cloaking the Ball!)
 // =========================================================================
 
-export function createNyraVisibilityEclipseRuntime(): VisibilityEclipseRuntime {
+const NYRA_ECLIPSE_FORMATIONS: Array<Array<[number, number]>> = [
+  [
+    [0.24, 0.44],
+    [0.74, 0.54],
+    [0.44, 0.71],
+  ],
+  [
+    [0.76, 0.43],
+    [0.26, 0.56],
+    [0.58, 0.71],
+  ],
+  [
+    [0.5, 0.41],
+    [0.22, 0.65],
+    [0.78, 0.66],
+  ],
+  [
+    [0.28, 0.46],
+    [0.52, 0.6],
+    [0.76, 0.72],
+  ],
+  [
+    [0.72, 0.46],
+    [0.48, 0.59],
+    [0.24, 0.72],
+  ],
+];
+
+export function spawnNyraEclipseZones(
+  arenaWidth: number,
+  arenaHeight: number,
+  cycleIndex = 0,
+  rng: () => number = Math.random
+): EclipseZone[] {
+  const cfg = aethelBossesJson.subBosses.nyra.visibilityEclipse;
+  const count = Math.max(1, cfg.zoneCount);
+  const minY = Math.round(arenaHeight * 0.34);
+  const maxY = Math.round(arenaHeight * 0.74); // Strictly clear of paddleZone (84%-92%)
+  const formation =
+    NYRA_ECLIPSE_FORMATIONS[
+      Math.abs(cycleIndex + Math.floor(rng() * NYRA_ECLIPSE_FORMATIONS.length)) %
+        NYRA_ECLIPSE_FORMATIONS.length
+    ];
+
+  const zones: EclipseZone[] = [];
+  for (let i = 0; i < count; i++) {
+    const anchor = formation[i % formation.length];
+    const radius = Math.round(cfg.minRadius + rng() * (cfg.maxRadius - cfg.minRadius));
+    const marginX = radius + 14;
+    let bestX = Math.max(
+      marginX,
+      Math.min(arenaWidth - marginX, Math.round(arenaWidth * anchor[0] + (rng() - 0.5) * 44))
+    );
+    let bestY = Math.max(
+      minY,
+      Math.min(maxY, Math.round(arenaHeight * anchor[1] + (rng() - 0.5) * 38))
+    );
+
+    // Retry jitter if too close to an existing zone so eclipses stay distinct & well-separated
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const tooClose = zones.some(
+        (z) => Math.hypot(z.baseX - bestX, z.baseY - bestY) < cfg.minCenterDistance
+      );
+      if (!tooClose) break;
+      bestX = Math.round(marginX + rng() * Math.max(10, arenaWidth - marginX * 2));
+      bestY = Math.round(minY + rng() * Math.max(10, maxY - minY));
+    }
+
+    zones.push({
+      id: i + 1,
+      x: bestX,
+      y: bestY,
+      baseX: bestX,
+      baseY: bestY,
+      radius,
+      phaseOffset: i * 2.1 + rng() * 1.4,
+      openFactor: 0,
+      rimRipple: 0,
+      rippleAngle: 0,
+      containedBallIds: {},
+    });
+  }
+
+  return zones;
+}
+
+export function createNyraVisibilityEclipseRuntime(
+  arenaWidth = 450,
+  arenaHeight = 800,
+  cycleIndex = 0,
+  rng: () => number = Math.random
+): VisibilityEclipseRuntime {
   const cfg = aethelBossesJson.subBosses.nyra.visibilityEclipse;
   return {
     eclipseIntensity: 0,
     targetIntensity: 1,
     penumbraMinAlpha: cfg.penumbraMinAlpha,
+    zones: spawnNyraEclipseZones(arenaWidth, arenaHeight, cycleIndex, rng),
+    fadeEdgePx: cfg.fadeEdgePx,
     pings: [],
     pingTimer: 0.15,
     pingIntervalSec: cfg.pingIntervalSec,
@@ -541,76 +745,89 @@ export function createNyraVisibilityEclipseRuntime(): VisibilityEclipseRuntime {
   };
 }
 
-export function emitNyraBallPing(runtime: VisibilityEclipseRuntime, x: number, y: number): void {
-  runtime.pings.push({
-    x,
-    y,
-    radius: 12,
-    maxRadius: runtime.pingMaxRadius,
-    life: runtime.pingDurationSec,
-    maxLife: runtime.pingDurationSec,
-  });
+export function emitNyraBallPing(_runtime: VisibilityEclipseRuntime, _x: number, _y: number): void {
+  // Legacy no-op kept for API compatibility — Nyra now uses localized lunar eclipse zones that cloak the ball!
 }
 
 export function stepNyraVisibilityEclipse(
   runtime: VisibilityEclipseRuntime,
   dt: number,
-  balls: Array<Pick<Ball, 'x' | 'y' | 'stuckToPaddle'>>
+  balls: Array<Pick<Ball, 'id' | 'x' | 'y' | 'stuckToPaddle'>>
 ): boolean {
   runtime.pulse += dt;
   runtime.eclipseIntensity +=
     (runtime.targetIntensity - runtime.eclipseIntensity) * Math.min(1, dt * runtime.smoothLerpRate);
 
-  let pinged = false;
-  runtime.pingTimer -= dt;
-  if (runtime.pingTimer <= 0 && runtime.targetIntensity > 0.2) {
-    runtime.pingTimer = runtime.pingIntervalSec;
-    for (const b of balls) {
-      if (!b.stuckToPaddle) {
-        emitNyraBallPing(runtime, b.x, b.y);
-        pinged = true;
+  let boundaryCrossed = false;
+  for (const zone of runtime.zones) {
+    zone.openFactor +=
+      (runtime.targetIntensity - zone.openFactor) * Math.min(1, dt * runtime.smoothLerpRate);
+    // Gentle celestial breathing wobble so each eclipse feels alive while keeping sharp boundaries
+    zone.x = zone.baseX + Math.sin(runtime.pulse * 0.9 + zone.phaseOffset) * 5.5;
+    zone.y = zone.baseY + Math.cos(runtime.pulse * 0.75 + zone.phaseOffset) * 4.0;
+    if (zone.rimRipple > 0) {
+      zone.rimRipple = Math.max(0, zone.rimRipple - dt * 2.4);
+    }
+
+    if (zone.openFactor > 0.35) {
+      for (const b of balls) {
+        if (b.stuckToPaddle) continue;
+        const dist = Math.hypot(b.x - zone.x, b.y - zone.y);
+        const insideNow = dist <= zone.radius;
+        const wasInside = Boolean(zone.containedBallIds[b.id]);
+        if (insideNow !== wasInside) {
+          zone.containedBallIds[b.id] = insideNow;
+          zone.rimRipple = 1.0;
+          zone.rippleAngle = Math.atan2(b.y - zone.y, b.x - zone.x);
+          boundaryCrossed = true;
+        }
       }
     }
   }
 
-  for (let i = runtime.pings.length - 1; i >= 0; i--) {
-    const p = runtime.pings[i];
-    p.life -= dt;
-    if (p.life <= 0) {
-      runtime.pings.splice(i, 1);
-      continue;
-    }
-    const prog = 1 - p.life / Math.max(0.01, p.maxLife);
-    p.radius = 12 + (p.maxRadius - 12) * (1 - Math.pow(1 - prog, 2));
-  }
-
-  return pinged;
+  return boundaryCrossed;
 }
 
 /**
- * Computes the visual opacity/reveal factor `[penumbraMinAlpha..1.0]` for a brick during Nyra's
- * *Eclipse de Visibilidade*. Bricks near an expanding ball ping wave snap back to full crisp illumination!
+ * Returns `[0..1]` visual opacity for a ball or projectile under Nyra's **Zonas de Eclipse**.
+ * - Returns `0` (completely invisible!) when passing inside any active Eclipse Zone.
+ * - Smoothly feathers across the exact corona rim (`fadeEdgePx`) on entry/exit.
+ * - Always keeps balls resting on the paddle visible (`stuckToPaddle === true`).
  */
-export function computeBrickVisibilityAlpha(
-  brick: Pick<Brick, 'x' | 'y' | 'width' | 'height' | 'hitFlash'>,
+export function computeBallEclipseVisibility(
+  body: { x: number; y: number; stuckToPaddle?: boolean },
   runtime: VisibilityEclipseRuntime | null | undefined
 ): number {
-  if (!runtime || runtime.eclipseIntensity <= 0.02) return 1;
-  const baseDim = 1 - runtime.eclipseIntensity * (1 - runtime.penumbraMinAlpha);
-  const bx = brick.x + brick.width * 0.5;
-  const by = brick.y + brick.height * 0.5;
+  if (!runtime || runtime.eclipseIntensity <= 0.12 || body.stuckToPaddle) return 1;
+  let minVis = 1;
+  const edge = Math.max(2, runtime.fadeEdgePx || 8);
 
-  let reveal = brick.hitFlash > 0.1 ? 0.85 : 0;
-  for (const ping of runtime.pings) {
-    const dist = Math.hypot(bx - ping.x, by - ping.y);
-    const fade = Math.max(0, ping.life / Math.max(0.01, ping.maxLife));
-    if (dist <= ping.radius + 26) {
-      const bandBoost = dist >= ping.radius - 48 ? 1.0 : 0.72;
-      reveal = Math.max(reveal, bandBoost * Math.min(1, fade * 1.45));
+  for (const zone of runtime.zones) {
+    if (zone.openFactor <= 0.25) continue;
+    const dist = Math.hypot(body.x - zone.x, body.y - zone.y);
+    const innerR = Math.max(4, zone.radius - 2);
+    if (dist <= innerR) {
+      const cloakStrength = Math.min(1, (zone.openFactor - 0.25) / 0.45);
+      minVis = Math.min(minVis, Math.max(0, 1 - cloakStrength));
+    } else if (dist < innerR + edge) {
+      const t = (dist - innerR) / edge;
+      const cloakStrength = Math.min(1, (zone.openFactor - 0.25) / 0.45);
+      const vis = 1 - cloakStrength * (1 - t);
+      minVis = Math.min(minVis, Math.max(0, Math.min(1, vis)));
     }
   }
 
-  return Math.max(runtime.penumbraMinAlpha, Math.min(1, baseDim + (1 - baseDim) * reveal));
+  return minVis;
+}
+
+/**
+ * Bricks remain crisp outside the localized lunar eclipse disks (kept for API compatibility).
+ */
+export function computeBrickVisibilityAlpha(
+  _brick: Pick<Brick, 'x' | 'y' | 'width' | 'height' | 'hitFlash'>,
+  _runtime: VisibilityEclipseRuntime | null | undefined
+): number {
+  return 1;
 }
 
 // =========================================================================

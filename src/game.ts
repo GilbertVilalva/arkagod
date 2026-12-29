@@ -1,6 +1,7 @@
 import {
   AETHEL_BOSSES_CONFIG,
   applyKaelorMagneticRail,
+  applySorynBrickHardening,
   applyVaelenOrbitalWindow,
   assignCrownClockBrickPhases,
   checkSorynPrismPass,
@@ -12,16 +13,16 @@ import {
   createNyraVisibilityEclipseRuntime,
   createSorynStagedRefractionRuntime,
   createVaelenOrbitalWindowRuntime,
-  emitNyraBallPing,
   evaluateAethelOrbitEcho,
   evaluateCrownClockBrickHit,
   getSolisPaddleParams,
-  queueSorynStagedPulse,
   stepKaelorMagneticRail,
   stepNyraVisibilityEclipse,
   stepSorynStagedRefraction,
   stepVaelenOrbitalWindow,
   validateAethelLayoutZones,
+  type SorynBossTarget,
+  type SorynHardeningHit,
 } from './aethelBosses';
 import {
   ATHENA_SUB_BOSS_CONFIG,
@@ -1876,6 +1877,9 @@ export class ArkagodEngine {
 
     for (const brick of this.bricks) {
       if (brick.hitFlash > 0) brick.hitFlash = Math.max(0, brick.hitFlash - dt * 5);
+      if (brick.hardenedFlash && brick.hardenedFlash > 0) {
+        brick.hardenedFlash = Math.max(0, brick.hardenedFlash - dt * 2.2);
+      }
     }
 
     for (let i = this.lightningArcs.length - 1; i >= 0; i--) {
@@ -1960,21 +1964,21 @@ export class ArkagodEngine {
         stepVaelenOrbitalWindow(p.orbitalWindow, dt);
       }
       if (p.stagedRefraction) {
-        const refractedHits = stepSorynStagedRefraction(p.stagedRefraction, dt, this.bricks);
-        for (const h of refractedHits) {
-          if (this.isStageEnding) break;
-          if (this.bricks.includes(h.brick)) {
-            SoundDirector.onIrisRefract();
-            this.spawnSparks(h.toX, h.toY, '#7DE8FF', 9);
-            this.damageBrick(h.brick, h.damage, false, true);
-          }
-        }
+        const bossTarget = this.getActiveSorynBossTarget();
+        const refractedHits = stepSorynStagedRefraction(
+          p.stagedRefraction,
+          dt,
+          this.bricks,
+          bossTarget,
+          p.phase === 'active'
+        );
+        this.applySorynHardeningHits(refractedHits);
       }
       if (p.magneticRail) {
         stepKaelorMagneticRail(p.magneticRail, dt);
       }
       if (p.visibilityEclipse) {
-        p.visibilityEclipse.targetIntensity = p.phase === 'active' ? 1 : 0.25;
+        p.visibilityEclipse.targetIntensity = p.phase === 'active' ? 1 : 0;
         stepNyraVisibilityEclipse(p.visibilityEclipse, dt, this.balls);
       }
       if (p.id === 'tiamat_chaos_walls') {
@@ -2182,7 +2186,9 @@ export class ArkagodEngine {
           ? createKaelorMagneticRailRuntime(WORLD_W, WORLD_H, this.poolSession.recentHistory.length)
           : null,
       visibilityEclipse:
-        def.id === 'nyra_ash_tide' ? createNyraVisibilityEclipseRuntime() : null,
+        def.id === 'nyra_ash_tide'
+          ? createNyraVisibilityEclipseRuntime(WORLD_W, WORLD_H, this.poolSession.recentHistory.length)
+          : null,
       waterY:
         def.id === 'poseidon_tidal_surge' ? this.persistentTide?.currentWaterY : undefined,
       startWaterY:
@@ -2374,9 +2380,9 @@ export class ArkagodEngine {
     }
 
     if (p.id === 'soryn_prism_lens' && p.stagedRefraction) {
-      if (checkSorynPrismPass(ball, p.stagedRefraction, this.bricks)) {
+      if (checkSorynPrismPass(ball, p.stagedRefraction, this.bricks, this.getActiveSorynBossTarget())) {
         SoundDirector.onIrisRefract();
-        this.spawnSparks(ball.x, ball.y, '#7DE8FF', 6);
+        this.spawnSparks(ball.x, ball.y, '#7DE8FF', 8);
       }
       return;
     }
@@ -3170,9 +3176,9 @@ export class ArkagodEngine {
               }
             }
             if (ms.stagedRefraction) {
-              if (checkSorynPrismPass(ball, ms.stagedRefraction, this.bricks)) {
+              if (checkSorynPrismPass(ball, ms.stagedRefraction, this.bricks, this.getActiveSorynBossTarget())) {
                 SoundDirector.onIrisRefract();
-                this.spawnSparks(ball.x, ball.y, '#7DE8FF', 6);
+                this.spawnSparks(ball.x, ball.y, '#7DE8FF', 8);
               }
             }
             if (ms.magneticRail) {
@@ -3450,7 +3456,7 @@ export class ArkagodEngine {
     brick: Brick,
     damage: number,
     _canBreakObsidian: boolean,
-    fromStagedPulse = false,
+    _fromStagedPulse = false,
     isOrbitEcho = false
   ): void {
     if (this.isStageEnding) return;
@@ -3465,28 +3471,6 @@ export class ArkagodEngine {
 
     const cxBrick = brick.x + brick.width / 2;
     const cyBrick = brick.y + brick.height / 2;
-
-    // Nyra — Eclipse de Visibilidade: emit bright sonar ping on brick impact to reveal neighboring tiles!
-    const activeVisEclipse =
-      (this.boss?.mesopotamiaState?.fsmState === 'active'
-        ? this.boss.mesopotamiaState.visibilityEclipse
-        : null) ??
-      (this.activePoolPower?.phase === 'active' ? this.activePoolPower.visibilityEclipse : null);
-    if (activeVisEclipse) {
-      emitNyraBallPing(activeVisEclipse, cxBrick, cyBrick);
-    }
-
-    // Soryn — Refração Escalonada: queue a delayed secondary pulse to an adjacent destructible brick!
-    if (!fromStagedPulse) {
-      const activeStaged =
-        (this.boss?.mesopotamiaState?.fsmState === 'active'
-          ? this.boss.mesopotamiaState.stagedRefraction
-          : null) ??
-        (this.activePoolPower?.phase === 'active' ? this.activePoolPower.stagedRefraction : null);
-      if (activeStaged) {
-        queueSorynStagedPulse(activeStaged, cxBrick, cyBrick, this.bricks, brick);
-      }
-    }
 
     // Archon Solis — Relógio de Coroa (Solar vs Umbra brick phase evaluation!)
     const crownEval = evaluateCrownClockBrickHit(brick, damage, this.boss?.crownClockState, {
@@ -5260,19 +5244,19 @@ export class ArkagodEngine {
     if (meso.urukChains) stepUrukChainsTimers(meso.urukChains, dt);
     if (meso.orbitalWindow) stepVaelenOrbitalWindow(meso.orbitalWindow, dt);
     if (meso.stagedRefraction) {
-      const refractedHits = stepSorynStagedRefraction(meso.stagedRefraction, dt, this.bricks);
-      for (const h of refractedHits) {
-        if (this.isStageEnding) break;
-        if (this.bricks.includes(h.brick)) {
-          SoundDirector.onIrisRefract();
-          this.spawnSparks(h.toX, h.toY, '#7DE8FF', 9);
-          this.damageBrick(h.brick, h.damage, false, true);
-        }
-      }
+      const bossTarget = this.getActiveSorynBossTarget();
+      const refractedHits = stepSorynStagedRefraction(
+        meso.stagedRefraction,
+        dt,
+        this.bricks,
+        bossTarget,
+        meso.fsmState === 'active'
+      );
+      this.applySorynHardeningHits(refractedHits);
     }
     if (meso.magneticRail) stepKaelorMagneticRail(meso.magneticRail, dt);
     if (meso.visibilityEclipse) {
-      meso.visibilityEclipse.targetIntensity = meso.fsmState === 'active' ? 1 : 0.25;
+      meso.visibilityEclipse.targetIntensity = meso.fsmState === 'active' ? 1 : 0;
       stepNyraVisibilityEclipse(meso.visibilityEclipse, dt, this.balls);
     }
     if (!meso.aethelKind && meso.kind === 'tiamat') {
@@ -5357,7 +5341,9 @@ export class ArkagodEngine {
               ? createKaelorMagneticRailRuntime(WORLD_W, WORLD_H, meso.cycleIndex)
               : null;
           meso.visibilityEclipse =
-            meso.aethelKind === 'nyra' ? createNyraVisibilityEclipseRuntime() : null;
+            meso.aethelKind === 'nyra'
+              ? createNyraVisibilityEclipseRuntime(WORLD_W, WORLD_H, meso.cycleIndex)
+              : null;
           meso.fsmState = 'telegraph';
           meso.stateDuration = telegraphSec;
           meso.stateTimer = telegraphSec;
@@ -5427,6 +5413,74 @@ export class ArkagodEngine {
         meso.fsmState = 'idle';
         meso.stateDuration = cadence.cooldownSec;
         meso.stateTimer = cadence.cooldownSec;
+      }
+    }
+  }
+
+  private getActiveSorynBossTarget(): SorynBossTarget | null {
+    const b = this.boss;
+    if (!b || b.hp <= 0 || this.isStageEnding) return null;
+    if (b.mesopotamiaState?.fsmState === 'defeated') return null;
+    return { x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp };
+  }
+
+  private fortifyBossByOneHp(boss: Boss, hitX: number, hitY: number, bonusHp = 1): void {
+    if (this.isStageEnding || boss.hp <= 0) return;
+    const cfg = AETHEL_BOSSES_CONFIG.subBosses.soryn.stagedRefraction;
+    const baseCfgHp = this.level.boss?.hp ?? boss.maxHp;
+    const hardCap = baseCfgHp + cfg.maxBossBonusHp;
+    const add = Math.max(1, Math.round(bonusHp));
+
+    let added = 0;
+    if (boss.mesopotamiaState && boss.mesopotamiaState.segments.length > 0) {
+      const ms = boss.mesopotamiaState;
+      // Prefer regenerating a damaged segment; if all are full, expand active segment up to hardCap
+      let seg =
+        ms.segments.find((s) => s.hp > 0 && s.hp < s.maxHp) ??
+        ms.segments[ms.activeSegmentIndex] ??
+        ms.segments[0];
+      const curTotal = ms.segments.reduce((acc, s) => acc + s.hp, 0);
+      if (seg && curTotal < hardCap) {
+        const allow = Math.min(add, hardCap - curTotal);
+        seg.hp += allow;
+        if (seg.hp > seg.maxHp) seg.maxHp = seg.hp;
+        const totals = getMesopotamiaSubBossTotalHp(ms);
+        boss.hp = totals.hp;
+        boss.maxHp = totals.maxHp;
+        added = allow;
+      }
+    } else if (boss.hp < hardCap) {
+      const allow = Math.min(add, hardCap - boss.hp);
+      boss.hp += allow;
+      if (boss.hp > boss.maxHp) boss.maxHp = boss.hp;
+      added = allow;
+    }
+
+    if (added > 0) {
+      boss.hitFlash = 0.85;
+      SoundDirector.onIrisRefract();
+      this.spawnSparks(hitX, hitY, '#F5B942', 12);
+      this.spawnSparks(hitX, hitY, '#7DE8FF', 10);
+      this.spawnFloatingText(hitX, hitY - 12, `+${added} HP`, '#F5B942', 1.12);
+      this.onBossHpChanged(boss);
+      this.pushHudSnapshot();
+    }
+  }
+
+  private applySorynHardeningHits(hits: SorynHardeningHit[]): void {
+    for (const h of hits) {
+      if (this.isStageEnding) break;
+      if (h.targetKind === 'boss') {
+        if (this.boss && this.boss.hp > 0) {
+          this.fortifyBossByOneHp(this.boss, h.toX, h.toY, h.bonusHp);
+        }
+      } else if (this.bricks.includes(h.brick)) {
+        if (applySorynBrickHardening(h.brick, h.bonusHits)) {
+          SoundDirector.onIrisRefract();
+          this.spawnSparks(h.toX, h.toY, '#7DE8FF', 11);
+          this.spawnSparks(h.toX, h.toY, '#F5B942', 6);
+          this.spawnFloatingText(h.toX, h.toY - 6, `+${h.bonusHits} HIT`, '#7DE8FF', 0.92);
+        }
       }
     }
   }

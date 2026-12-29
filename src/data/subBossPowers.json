@@ -174,11 +174,11 @@
         "pantheonId": "aethel",
         "sourceSubBossStageId": "aet_sub_soryn",
         "unlockAfterBlockIndex": 2,
-        "name": "Refração Escalonada",
+        "name": "Endurecimento Prismático",
         "icon": "◇",
         "accent": "#7DE8FF",
         "secondaryAccent": "#F5B942",
-        "yRatio": 0.68
+        "yRatio": 0.66
       },
       {
         "id": "kaelor_ether_pendulum",
@@ -196,7 +196,7 @@
         "pantheonId": "aethel",
         "sourceSubBossStageId": "aet_sub_nyra",
         "unlockAfterBlockIndex": 4,
-        "name": "Eclipse de Visibilidade",
+        "name": "Zonas de Eclipse",
         "icon": "☾",
         "accent": "#A78BFA",
         "secondaryAccent": "#7DE8FF",
