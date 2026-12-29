@@ -269,15 +269,13 @@ export function createSorynStagedRefractionRuntime(
   const y = Math.round(arenaHeight * cfg.yRatio);
   return {
     prisms: [
-      { x: Math.round(arenaWidth * 0.2), y, radius: cfg.prismRadius, flash: 0 },
-      { x: Math.round(arenaWidth * 0.8), y, radius: cfg.prismRadius, flash: 0 },
+      { x: Math.round(arenaWidth * 0.24), y, radius: cfg.prismRadius, flash: 0 },
+      { x: Math.round(arenaWidth * 0.76), y, radius: cfg.prismRadius, flash: 0 },
     ],
     pendingPulses: [],
     activeBeams: [],
     triggerCooldownByBrick: {},
     bossCooldown: 0,
-    autoFireTimer: cfg.initialFireDelaySec,
-    nextPrismIndex: 0,
     nextPulseId: 1,
     pulse: 0,
   };
@@ -392,21 +390,22 @@ export function queueSorynStagedPulse(
 }
 
 /**
- * Checks if a moving ball or projectile grazed one of Soryn's prisms (without looping!)
- * to trigger a prismatic hardening laser onto a brick or active boss.
+ * Checks if a moving ball touched one of Soryn's prisms (ONLY trigger for Soryn's hardening laser —
+ * NO automatic firing!) to lock a prismatic hardening laser onto a brick (+1 hit) or active boss (+1 HP).
  */
 export function checkSorynPrismPass(
   body: { x: number; y: number; radius: number },
   runtime: StagedRefractionRuntime,
   bricks: Brick[],
-  bossTarget?: SorynBossTarget | null
+  bossTarget?: SorynBossTarget | null,
+  opts?: { forceTargetKind?: 'brick' | 'boss'; rng?: () => number }
 ): boolean {
   for (const prism of runtime.prisms) {
     if (prism.flash > 0.25) continue;
     const d = Math.hypot(body.x - prism.x, body.y - prism.y);
     if (d <= prism.radius + body.radius) {
       prism.flash = 1.0;
-      return queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null, bossTarget);
+      return queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null, bossTarget, opts);
     }
   }
   return false;
@@ -416,8 +415,7 @@ export function stepSorynStagedRefraction(
   runtime: StagedRefractionRuntime,
   dt: number,
   bricks: Brick[],
-  bossTarget?: SorynBossTarget | null,
-  isActivePhase = true
+  bossTarget?: SorynBossTarget | null
 ): SorynHardeningHit[] {
   const cfg = aethelBossesJson.subBosses.soryn.stagedRefraction;
   runtime.pulse += dt;
@@ -425,7 +423,7 @@ export function stepSorynStagedRefraction(
     runtime.bossCooldown = Math.max(0, runtime.bossCooldown - dt);
   }
   for (const p of runtime.prisms) {
-    if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 2.6);
+    if (p.flash > 0) p.flash = Math.max(0, p.flash - dt * 2.2);
   }
   for (const k of Object.keys(runtime.triggerCooldownByBrick)) {
     const id = Number(k);
@@ -438,17 +436,7 @@ export function stepSorynStagedRefraction(
     if (runtime.activeBeams[i].life <= 0) runtime.activeBeams.splice(i, 1);
   }
 
-  // Autonomous rhythmic prism hardening fire while Soryn's power is active!
-  if (isActivePhase && runtime.prisms.length > 0) {
-    runtime.autoFireTimer -= dt;
-    if (runtime.autoFireTimer <= 0) {
-      const prism = runtime.prisms[runtime.nextPrismIndex % runtime.prisms.length];
-      runtime.nextPrismIndex = (runtime.nextPrismIndex + 1) % runtime.prisms.length;
-      queueSorynStagedPulse(runtime, prism.x, prism.y, bricks, null, bossTarget);
-      runtime.autoFireTimer = cfg.autoFireIntervalSec;
-    }
-  }
-
+  // Strictly NO automatic firing — lasers are queued ONLY when the ball touches a prism!
   const hits: SorynHardeningHit[] = [];
   const brickMap = new Map(bricks.map((b) => [b.id, b]));
 

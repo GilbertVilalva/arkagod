@@ -799,8 +799,6 @@ export interface StagedRefractionRuntime {
   activeBeams: StagedRefractionBeam[];
   triggerCooldownByBrick: Record<number, number>;
   bossCooldown: number;
-  autoFireTimer: number;
-  nextPrismIndex: number;
   nextPulseId: number;
   pulse: number;
 }

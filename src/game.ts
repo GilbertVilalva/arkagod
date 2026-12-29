@@ -1969,8 +1969,7 @@ export class ArkagodEngine {
           p.stagedRefraction,
           dt,
           this.bricks,
-          bossTarget,
-          p.phase === 'active'
+          bossTarget
         );
         this.applySorynHardeningHits(refractedHits);
       }
@@ -5249,8 +5248,7 @@ export class ArkagodEngine {
         meso.stagedRefraction,
         dt,
         this.bricks,
-        bossTarget,
-        meso.fsmState === 'active'
+        bossTarget
       );
       this.applySorynHardeningHits(refractedHits);
     }

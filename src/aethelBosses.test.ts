@@ -4,6 +4,7 @@ import {
   applySorynBrickHardening,
   applyVaelenOrbitalWindow,
   assignCrownClockBrickPhases,
+  checkSorynPrismPass,
   computeAethelLayoutZones,
   computeAethelPowerCadence,
   computeBallEclipseVisibility,
@@ -18,7 +19,6 @@ import {
   getAethelOrbParams,
   getAethelSubBossTotalHp,
   getSolisPaddleParams,
-  queueSorynStagedPulse,
   SOLIS_LOADOUT_PRESETS,
   stepNyraVisibilityEclipse,
   stepSorynStagedRefraction,
@@ -200,44 +200,65 @@ export function runAethelBossesTests(): { passed: number; summary: string[] } {
     warpBall.x = 6;
     assert(!applyVaelenOrbitalWindow(warpBall, win, 450).warped, 'Vaelen warp must enforce reentryCooldownSec');
 
-    // 3b) Soryn — Endurecimento Prismático (Hardens struck brick +1 hit OR fortifies Sub-Boss / Boss +1 HP!)
-    assert(AETHEL_BOSSES_CONFIG.subBosses.soryn.stagedRefraction.preventsBallLoop === true, 'Soryn must prevent ball loops');
+    // 3b) Soryn — Endurecimento Prismático (ONLY activates when ball touches a prism — ZERO auto-fire!)
+    assert(
+      AETHEL_BOSSES_CONFIG.subBosses.soryn.stagedRefraction.preventsBallLoop === true &&
+        AETHEL_BOSSES_CONFIG.subBosses.soryn.stagedRefraction.autoFireEnabled === false,
+      'Soryn must prevent ball loops and NEVER auto-fire without ball contact'
+    );
     const sr = createSorynStagedRefractionRuntime(450, 800);
     const b1 = makeBrick(1, 2, 1);
     const b2 = makeBrick(2, 3, 1);
-    const queuedBrick = queueSorynStagedPulse(sr, sr.prisms[0].x, sr.prisms[0].y, [b1, b2], b1, null, {
-      forceTargetKind: 'brick',
-      rng: () => 0,
-    });
-    assert(queuedBrick && sr.pendingPulses.length === 1 && sr.pendingPulses[0].targetKind === 'brick' && sr.pendingPulses[0].toBrickId === 2, 'Soryn must lock hardening laser onto destructible brick');
-    const earlyHits = stepSorynStagedRefraction(sr, 0.2, [b1, b2], null, false);
+    const bossTarget = { x: 225, y: 110, hp: 14, maxHp: 16 };
+
+    // Stepping for 5 seconds with NO ball contact MUST fire ZERO lasers!
+    for (let step = 0; step < 10; step++) {
+      const noTouchHits = stepSorynStagedRefraction(sr, 0.5, [b1, b2], bossTarget);
+      assert(
+        noTouchHits.length === 0 && sr.pendingPulses.length === 0,
+        'Soryn laser MUST NOT activate automatically when ball has not touched any prism'
+      );
+    }
+
+    // Ball touching prism 0 activates hardening laser onto a brick (+1 hit)
+    const touchedBrick = checkSorynPrismPass(
+      { x: sr.prisms[0].x, y: sr.prisms[0].y, radius: 10 },
+      sr,
+      [b1, b2],
+      null,
+      { forceTargetKind: 'brick', rng: () => 0 }
+    );
+    assert(touchedBrick && sr.pendingPulses.length === 1 && sr.pendingPulses[0].targetKind === 'brick', 'Ball touching Soryn prism must lock hardening laser onto brick');
+    const earlyHits = stepSorynStagedRefraction(sr, 0.2, [b1, b2], null);
     assert(earlyHits.length === 0, 'Soryn hardening laser must remain in telegraph before pulseDelaySec');
-    const brickHits = stepSorynStagedRefraction(sr, 0.45, [b1, b2], null, false);
+    const brickHits = stepSorynStagedRefraction(sr, 0.4, [b1, b2], null);
     const firstBrickHit = brickHits[0];
     assert(
       brickHits.length === 1 &&
         firstBrickHit.targetKind === 'brick' &&
-        firstBrickHit.brick.id === 2 &&
         firstBrickHit.bonusHits === 1,
       'Soryn laser must deliver +1 hardening hit to target brick'
     );
-    const hpBefore = b2.hp;
+    const hpBefore = firstBrickHit.targetKind === 'brick' ? firstBrickHit.brick.hp : 0;
     assert(
       firstBrickHit.targetKind === 'brick' &&
-        applySorynBrickHardening(b2, firstBrickHit.bonusHits) &&
-        b2.hp === hpBefore + 1 &&
-        b2.maxHp === hpBefore + 1 &&
-        b2.hardenedCount === 1,
+        applySorynBrickHardening(firstBrickHit.brick, firstBrickHit.bonusHits) &&
+        firstBrickHit.brick.hp === hpBefore + 1 &&
+        firstBrickHit.brick.maxHp === hpBefore + 1 &&
+        firstBrickHit.brick.hardenedCount === 1,
       'Hardening brick must add +1 hit required to destroy it'
     );
 
-    // Boss/Sub-Boss fortification target (+1 HP block!)
-    const bossTarget = { x: 225, y: 110, hp: 14, maxHp: 16 };
-    const queuedBoss = queueSorynStagedPulse(sr, sr.prisms[1].x, sr.prisms[1].y, [b1, b2], null, bossTarget, {
-      forceTargetKind: 'boss',
-    });
-    assert(queuedBoss && sr.pendingPulses[0].targetKind === 'boss', 'Soryn must be able to lock hardening laser onto Sub-Boss/Boss');
-    const bossHits = stepSorynStagedRefraction(sr, 0.65, [b1, b2], bossTarget, false);
+    // Ball touching prism 1 activates hardening laser onto Sub-Boss / Final Boss (+1 HP block!)
+    const touchedBoss = checkSorynPrismPass(
+      { x: sr.prisms[1].x, y: sr.prisms[1].y, radius: 10 },
+      sr,
+      [b1, b2],
+      bossTarget,
+      { forceTargetKind: 'boss' }
+    );
+    assert(touchedBoss && sr.pendingPulses[0].targetKind === 'boss', 'Ball touching prism must lock hardening laser onto Sub-Boss/Boss');
+    const bossHits = stepSorynStagedRefraction(sr, 0.6, [b1, b2], bossTarget);
     assert(bossHits.length === 1 && bossHits[0].targetKind === 'boss' && bossHits[0].bonusHp === 1, 'Soryn laser hitting Sub-Boss/Boss must add +1 HP block');
 
     // 3c) Kaelor — Trilho Magnético (Short-window gentle magnetic nodes on ball & projectiles, ZERO paddle inversion!)
