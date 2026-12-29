@@ -472,7 +472,7 @@ class ArkagodApp {
               aria-label="${canEnter ? `Entrar em ${this.escapeHtml(world.name)}` : this.escapeHtml(world.name)}"
             >
               <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
-              <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" />
+              <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
               ${!canEnter ? '<div class="cr-lock-badge">🔒</div>' : ''}
             </button>
             <button class="cr-arrow-btn" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
@@ -501,17 +501,100 @@ class ArkagodApp {
       </div>
     `;
 
+    const stepCarousel = (dir: number): void => {
+      soundEngine.unlock();
+      soundEngine.playUiClick();
+      this.carouselIndex = (this.carouselIndex + dir + WORLDS.length) % WORLDS.length;
+      this.renderMenu();
+    };
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-carousel-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        soundEngine.unlock();
-        soundEngine.playUiClick();
-        const dir = Number(btn.dataset.carouselDir);
-        this.carouselIndex = (this.carouselIndex + dir + WORLDS.length) % WORLDS.length;
-        this.renderMenu();
+        stepCarousel(Number(btn.dataset.carouselDir));
       });
     });
 
-    this.root.querySelector('[data-action="enter-realm"]')?.addEventListener('click', () => {
+    // Horizontal swipe gesture anywhere on the pantheon showcase (works seamlessly on mobile touch & desktop drag!)
+    const stageEl = this.root.querySelector<HTMLElement>('.cr-arena-stage');
+    const dioramaEl = this.root.querySelector<HTMLElement>('.cr-diorama-wrap');
+    let suppressNextClick = false;
+
+    if (stageEl) {
+      let swipePointerId: number | null = null;
+      let startX = 0;
+      let startY = 0;
+      let lastDx = 0;
+      let lastDy = 0;
+      let isHorizontalDrag = false;
+
+      stageEl.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement | null)?.closest('.cr-arrow-btn')) return;
+        swipePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastDx = 0;
+        lastDy = 0;
+        isHorizontalDrag = false;
+        if (dioramaEl) {
+          dioramaEl.style.transition = 'none';
+        }
+      });
+
+      stageEl.addEventListener('pointermove', (e) => {
+        if (swipePointerId === null || e.pointerId !== swipePointerId) return;
+        lastDx = e.clientX - startX;
+        lastDy = e.clientY - startY;
+        if (!isHorizontalDrag && Math.abs(lastDx) > 12 && Math.abs(lastDx) > Math.abs(lastDy) * 1.1) {
+          isHorizontalDrag = true;
+          suppressNextClick = true;
+          try {
+            stageEl.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic events
+          }
+        }
+        if (isHorizontalDrag && dioramaEl) {
+          const visualShift = Math.max(-72, Math.min(72, lastDx * 0.42));
+          dioramaEl.style.transform = `translateX(${visualShift.toFixed(1)}px)`;
+        }
+      });
+
+      const finishSwipe = (e: PointerEvent) => {
+        if (swipePointerId === null || e.pointerId !== swipePointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        swipePointerId = null;
+
+        if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          suppressNextClick = true;
+          window.setTimeout(() => {
+            suppressNextClick = false;
+          }, 260);
+          stepCarousel(dx < 0 ? 1 : -1);
+          return;
+        }
+
+        if (dioramaEl) {
+          dioramaEl.style.transition = '';
+          dioramaEl.style.transform = '';
+        }
+        if (isHorizontalDrag) {
+          window.setTimeout(() => {
+            suppressNextClick = false;
+          }, 180);
+        }
+      };
+
+      stageEl.addEventListener('pointerup', finishSwipe);
+      stageEl.addEventListener('pointercancel', finishSwipe);
+    }
+
+    this.root.querySelector('[data-action="enter-realm"]')?.addEventListener('click', (e) => {
+      if (suppressNextClick) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       this.activeWorldId = world.id;
       this.navigate('levels');
     });

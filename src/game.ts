@@ -202,7 +202,9 @@ import { getWorld } from './worlds';
 
 const PADDLE_BASE_WIDTH = 94;
 const PADDLE_HEIGHT = FIXED_PADDLE_HEIGHT;
-const PADDLE_Y = WORLD_H - 68;
+// Positioned higher (84.5% of arena height) so mobile thumbs rest below the paddle without ever covering it!
+const PADDLE_Y = WORLD_H - 124;
+const PADDLE_MAX_SPEED_PX = 500;
 const BALL_RADIUS = 10;
 
 const POWERUP_WEIGHTS: Array<{ type: PowerUpType; weight: number }> = [
@@ -2670,8 +2672,14 @@ export class ArkagodEngine {
         this.paddle.width,
         this.paddle.y
       );
-      const followRate = slowActive ? 26 * (0.14 + slowFollow * 0.48) : 26;
-      this.paddle.x += (this.paddle.targetX - this.paddle.x) * Math.min(1, dt * followRate);
+      const maxPaddleSpeed = slowActive
+        ? PADDLE_MAX_SPEED_PX * (0.28 + slowFollow * 0.52)
+        : PADDLE_MAX_SPEED_PX;
+      const maxStep = maxPaddleSpeed * dt;
+      const followRate = slowActive ? 16 * (0.2 + slowFollow * 0.5) : 18;
+      const desiredStep = (this.paddle.targetX - this.paddle.x) * Math.min(1, dt * followRate);
+      const clampedStep = Math.max(-maxStep, Math.min(maxStep, desiredStep));
+      this.paddle.x += clampedStep;
       this.paddle.x = this.arenaBounds.clampPaddleX(
         this.paddle.x,
         this.paddle.width,
@@ -6916,7 +6924,7 @@ export class ArkagodEngine {
             wx >= this.paddle.x - this.paddle.width / 2 - 22 &&
             wx <= this.paddle.x + this.paddle.width / 2 + 22 &&
             wy >= this.paddle.y - 26 &&
-            wy <= this.paddle.y + this.paddle.height + 28;
+            wy <= this.paddle.y + this.paddle.height + 48;
           if (onPaddle) {
             this.triggerThunderBlessing();
           }

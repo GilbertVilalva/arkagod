@@ -263,6 +263,9 @@ body {
   justify-content: center;
   padding: 58px 14px 20px;
   overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .cr-domain-top-title {
@@ -327,6 +330,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: pan-y;
   transition: transform 0.16s ease, filter 0.16s ease;
 }
 
@@ -3038,7 +3042,7 @@ body {
    ========================================================= */
 .paddle-nav-arrow {
   position: absolute;
-  top: 92.75%;
+  top: 85.6%;
   transform: translateY(-50%);
   width: 38px;
   height: 44px;
@@ -3087,7 +3091,7 @@ body {
 .ball-arc-anchor {
   position: absolute;
   left: 50%;
-  top: 90%;
+  top: 83%;
   width: 0;
   height: 0;
 }
