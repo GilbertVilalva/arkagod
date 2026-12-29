@@ -1,0 +1,2549 @@
+import './styles.css';
+import { App } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import {
+  getMaxVideoRevivesForStage,
+  REWARDED_AD_DURATION_SECONDS,
+  showRewardedExtraLifeAd,
+} from './ads';
+import { initAssets } from './assets';
+import { SoundDirector, soundEngine } from './audio';
+import { buildBossHpSquaresMarkup, computeBossHpSquareModel } from './bossHud';
+import { MapCloudGateController, playCloudTransitionOverlay } from './cloudRenderer';
+import { ArkagodEngine } from './game';
+import { setHapticsEnabled } from './haptics';
+import { HomeAtmosphere } from './homeAtmosphere';
+import {
+  BALL_SKINS,
+  getBallSkin,
+  getOrbLevel,
+  getOrbScaledStats,
+  getPaddleLevel,
+  getPaddleScaledStats,
+  getPaddleSkin,
+  isOrbUnlocked,
+  isPaddleUnlocked,
+  MAX_LOADOUT_LEVEL,
+  PADDLE_SKINS,
+  type BallSkinDef,
+  type PaddleSkinDef,
+} from './loadout';
+import { getAethelOrbParams, getSolisPaddleParams } from './aethelBosses';
+import { getMardukOrbParams, getMardukPaddleParams } from './mardukLoadout';
+import {
+  buildPantheonMapModel,
+  getBlockVisibilityState,
+  getMaskedLoadoutUnlockLabel,
+  getSubBossRevealState,
+  isMapNodeInteractive,
+} from './mapProgression';
+import {
+  DIVINE_POWERS,
+  getPowerDef,
+  getPowerLevel,
+  type DivinePowerDef,
+} from './powers';
+import {
+  addTreasuryLoot,
+  buyPowerUpgrade,
+  getStageProgress,
+  getWorldStats,
+  isStageReachableByPath,
+  isWorldUnlocked,
+  loadSaveData,
+  markDomainIntroSeen,
+  recordStageCompletion,
+  resetProgress,
+  spendDrachmas,
+  updateLoadout,
+  updatePantheonPoolHistory,
+  updateSettings,
+  upgradeOrbLevel,
+  upgradePaddleLevel,
+} from './storage';
+import {
+  POWERUP_META,
+  type BallSkinId,
+  type BossCinematicTheme,
+  type BossDialogueLine,
+  type GodThemeId,
+  type HudSnapshot,
+  type MapNodeDef,
+  type PaddleSkinId,
+  type PowerId,
+  type SaveData,
+  type ScreenId,
+} from './types';
+import { getWorld, WORLDS } from './worlds';
+
+class ArkagodApp {
+  private root: HTMLElement;
+  private save: SaveData;
+  private screen: ScreenId = 'menu';
+  private carouselIndex = 0;
+  private activeWorldId: GodThemeId = 'greece';
+  private selectedStageId = 'gre_b1_01';
+  private selectedShopDetailId: string | null = null;
+  private engine: ArkagodEngine | null = null;
+  private homeFx: HomeAtmosphere | null = null;
+  private mapClouds: MapCloudGateController | null = null;
+  private stopCloudTransition: (() => void) | null = null;
+  private pendingCloudTransitionStageId: string | null = null;
+  private lastHud: HudSnapshot | null = null;
+  private lastRenderedBossBarKey = '';
+  private lastRunLoot = 0;
+  private bankedRunLoot = 0;
+  private gameOverVisitsInRun = 0;
+  private videoRevivesUsedInRun = 0;
+  private gameOverStage: 'revive' | 'summary' = 'revive';
+  private reviveNotice: string | null = null;
+  private ballPickerOpen = false;
+  private adActive = false;
+  private adTimerId: number | null = null;
+  private dialogueOpen = false;
+  private dialogueLines: BossDialogueLine[] = [];
+  private dialogueStep = 0;
+  private dialogueActionLabel = 'Aceitar Desafio';
+  private dialoguePortraitImage: string | null = null;
+  private dialogueTheme: BossCinematicTheme = 'zeus';
+  private onDialogueComplete: (() => void) | null = null;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    initAssets();
+    this.save = loadSaveData();
+    this.applySettings();
+    this.setupNativeIntegrations();
+    this.render();
+
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      const devStage = new URLSearchParams(window.location.search).get('devStage');
+      if (devStage) {
+        for (const w of WORLDS) {
+          const target = w.levels.find((l) => l.stageId === devStage);
+          if (target) {
+            this.activeWorldId = w.id;
+            this.selectedStageId = target.stageId;
+            this.startLevel(w.id, target.stageId);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private applySettings(): void {
+    soundEngine.configure(this.save.settings.soundEnabled, this.save.settings.musicEnabled);
+    setHapticsEnabled(this.save.settings.hapticsEnabled);
+    if (this.engine) {
+      this.engine.setControlMode(this.save.settings.controlMode);
+    }
+  }
+
+  private setupNativeIntegrations(): void {
+    StatusBar.setStyle({ style: Style.Dark }).catch(() => undefined);
+    StatusBar.setBackgroundColor({ color: '#060913' }).catch(() => undefined);
+
+    App.addListener('backButton', () => {
+      if (this.adActive) {
+        return;
+      } else if (this.dialogueOpen) {
+        this.finishDialogueOverlay();
+      } else if (this.screen === 'playing' && this.engine) {
+        if (this.lastHud?.status === 'playing') {
+          this.engine.setPaused(true);
+        } else {
+          this.leaveGameTo('levels');
+        }
+      } else if (this.screen !== 'menu') {
+        this.navigate('menu');
+      } else {
+        App.exitApp().catch(() => undefined);
+      }
+    }).catch(() => undefined);
+
+    App.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive && this.screen === 'playing' && this.engine && !this.dialogueOpen) {
+        this.engine.setPaused(true);
+      }
+    }).catch(() => undefined);
+  }
+
+  private stopHomeFx(): void {
+    if (this.homeFx) {
+      this.homeFx.destroy();
+      this.homeFx = null;
+    }
+  }
+
+  private stopMapClouds(): void {
+    if (this.mapClouds) {
+      this.mapClouds.destroy();
+      this.mapClouds = null;
+    }
+    if (this.stopCloudTransition) {
+      this.stopCloudTransition();
+      this.stopCloudTransition = null;
+    }
+  }
+
+  private clearActiveAdTimer(): void {
+    if (this.adTimerId !== null) {
+      window.clearInterval(this.adTimerId);
+      this.adTimerId = null;
+    }
+    this.adActive = false;
+  }
+
+  private getExtraLifeCost(): number {
+    // Escalates every time the player returns to the Game Over menu in this attempt:
+    // 1st visit: 50, 2nd: 100, 3rd: 200, 4th: 400, 5th: 800, 6th+: +400 each
+    const visit = Math.max(1, this.gameOverVisitsInRun);
+    const ladder = [50, 100, 200, 400, 800];
+    if (visit <= ladder.length) {
+      return ladder[visit - 1];
+    }
+    return 800 + (visit - ladder.length) * 400;
+  }
+
+  private bankUnclaimedRunLoot(totalRunLoot: number): void {
+    const delta = Math.max(0, totalRunLoot - this.bankedRunLoot);
+    if (delta > 0) {
+      this.save = addTreasuryLoot(this.save, delta);
+      this.bankedRunLoot = totalRunLoot;
+    }
+  }
+
+  private navigate(next: ScreenId): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    this.stopHomeFx();
+    this.stopMapClouds();
+    this.clearActiveAdTimer();
+    if (this.engine) {
+      this.engine.destroy();
+      this.engine = null;
+    }
+    this.dialogueOpen = false;
+    this.screen = next;
+    this.render();
+  }
+
+  private leaveGameTo(target: ScreenId): void {
+    this.stopHomeFx();
+    this.stopMapClouds();
+    this.clearActiveAdTimer();
+    if (this.engine) {
+      this.engine.destroy();
+      this.engine = null;
+    }
+    this.dialogueOpen = false;
+    this.screen = target;
+    this.render();
+  }
+
+  private startLevel(
+    worldId: GodThemeId,
+    stageId: string,
+    carryScore = 0,
+    carryLives = 3
+  ): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    this.clearActiveAdTimer();
+    this.activeWorldId = worldId;
+    this.selectedStageId = stageId;
+    const world = getWorld(worldId);
+    const targetLevel = world.levels.find((l) => l.stageId === stageId) ?? world.levels[0];
+    if (targetLevel) {
+      this.selectedStageId = targetLevel.stageId;
+    }
+
+    this.lastRunLoot = 0;
+    this.bankedRunLoot = 0;
+    this.gameOverVisitsInRun = 0;
+    this.videoRevivesUsedInRun = 0;
+    this.gameOverStage = 'revive';
+    this.reviveNotice = null;
+    this.ballPickerOpen = false;
+    this.screen = 'playing';
+    this.renderPlayScreen();
+
+    const canvas = this.root.querySelector<HTMLCanvasElement>('#game-canvas');
+    if (!canvas) return;
+
+    if (this.engine) {
+      this.engine.destroy();
+    }
+
+    this.engine = new ArkagodEngine(canvas, {
+      onHudUpdate: (snapshot) => {
+        this.lastHud = snapshot;
+        this.updateHudDom(snapshot);
+      },
+      onLevelComplete: (wId, clearedStageId, clearedId, lootEarned, stars, isFinal) => {
+        this.lastRunLoot = lootEarned;
+        this.bankUnclaimedRunLoot(lootEarned);
+        this.save = recordStageCompletion(
+          this.save,
+          wId,
+          clearedStageId,
+          clearedId,
+          lootEarned,
+          stars,
+          world.levels.length
+        );
+        const curNode = world.mapNodes.find((n) => n.stageId === clearedStageId);
+        const clearedLevel = world.levels.find((l) => l.stageId === clearedStageId);
+        if (curNode && curNode.next.length > 0) {
+          const nextUnbeaten = curNode.next.find(
+            (sId) => !getStageProgress(this.save, sId)?.completed
+          );
+          const nextStageId = nextUnbeaten ?? curNode.next[0];
+          this.selectedStageId = nextStageId;
+          // Defeating a Sub-Boss triggers the 3-layer Cloud Portal transition into the newly unveiled block!
+          if (clearedLevel?.encounterKind === 'sub_boss') {
+            this.pendingCloudTransitionStageId = nextStageId;
+          }
+        } else {
+          this.selectedStageId = clearedStageId;
+        }
+
+        const defeatLines =
+          clearedLevel?.boss?.defeatDialogues && clearedLevel.boss.defeatDialogues.length > 0
+            ? clearedLevel.boss.defeatDialogues
+            : isFinal && world.defeatDialogues.length > 0
+              ? world.defeatDialogues
+              : null;
+
+        if (defeatLines) {
+          const snapshot = this.lastHud;
+          if (this.screen === 'playing') {
+            this.openDialogueOverlay(
+              wId,
+              defeatLines,
+              'Continuar',
+              () => {
+                if (snapshot) this.renderModalOverlay(snapshot);
+              },
+              {
+                portraitImage: clearedLevel?.boss?.portraitImage ?? world.portraitImage,
+                theme: clearedLevel?.boss?.cinematicTheme ?? 'zeus',
+              }
+            );
+          }
+        } else if (this.lastHud) {
+          this.renderModalOverlay(this.lastHud);
+        }
+      },
+      onGameOver: (_wId, _failedStageId, _failedId, lootEarned) => {
+        this.lastRunLoot = lootEarned;
+        this.bankUnclaimedRunLoot(lootEarned);
+        this.gameOverVisitsInRun += 1;
+        this.gameOverStage = 'revive';
+        this.reviveNotice = null;
+        if (this.lastHud) {
+          this.renderModalOverlay(this.lastHud);
+        }
+      },
+      onLoadoutChange: (paddle, ball) => {
+        this.save = updateLoadout(this.save, {
+          selectedPaddle: paddle,
+          selectedBall: ball,
+        });
+      },
+      onBallTapPreLaunch: () => {
+        this.ballPickerOpen = !this.ballPickerOpen;
+        this.engine?.setBallPickerOpen(this.ballPickerOpen);
+        this.renderBallPickerOverlay();
+      },
+      onPoolHistoryUpdate: (pantheonId, recentHistory) => {
+        this.save = updatePantheonPoolHistory(this.save, pantheonId, recentHistory);
+      },
+    });
+
+    const unlockedPaddles = PADDLE_SKINS.filter((p) => isPaddleUnlocked(this.save, p.id)).map(
+      (p) => p.id
+    );
+    const unlockedOrbs = BALL_SKINS.filter((b) => isOrbUnlocked(this.save, b.id)).map((b) => b.id);
+    const activePaddle = unlockedPaddles.includes(this.save.selectedPaddle)
+      ? this.save.selectedPaddle
+      : unlockedPaddles[0] ?? 'classic';
+    const activeBall = unlockedOrbs.includes(this.save.selectedBall)
+      ? this.save.selectedBall
+      : unlockedOrbs[0] ?? 'steel';
+
+    this.engine.setControlMode(this.save.settings.controlMode);
+    this.engine.setPowerLevels(this.save.powerLevels);
+    this.engine.setPantheonPowerPool(this.save.pantheonPowerPools?.[worldId]);
+    this.engine.setLoadout(
+      activePaddle,
+      activeBall,
+      this.save.paddleLevels,
+      this.save.orbLevels,
+      unlockedPaddles,
+      unlockedOrbs
+    );
+    this.engine.startCampaign(worldId, this.selectedStageId, carryScore, carryLives);
+    this.dialogueOpen = false;
+
+    // Trigger animated image + dialogue introduction before Sub-Boss and Final Boss encounters!
+    if (targetLevel?.boss?.introDialogues && targetLevel.boss.introDialogues.length > 0) {
+      this.engine.setPaused(true);
+      this.openDialogueOverlay(
+        worldId,
+        targetLevel.boss.introDialogues,
+        'Enfrentar!',
+        () => {
+          this.engine?.setPaused(false);
+        },
+        {
+          portraitImage: targetLevel.boss.portraitImage ?? world.portraitImage,
+          theme: targetLevel.boss.cinematicTheme ?? 'sub_boss',
+        }
+      );
+    }
+  }
+
+  private render(): void {
+    if (this.screen === 'menu') {
+      this.renderMenu();
+    } else if (this.screen === 'levels') {
+      this.renderLevelsMap();
+    } else if (this.screen === 'shop') {
+      this.renderShop();
+    } else if (this.screen === 'ranking') {
+      this.renderRanking();
+    } else if (this.screen === 'settings') {
+      this.renderSettings();
+    }
+  }
+
+  // Ultra-clean full-screen Domain Showcase Home Screen
+  private renderMenu(): void {
+    this.stopHomeFx();
+    const world = WORLDS[this.carouselIndex] ?? WORLDS[0];
+    const unlockedWorld = isWorldUnlocked(this.save, world, WORLDS);
+    const globalStars = WORLDS.reduce((acc, w) => acc + getWorldStats(this.save, w).totalStars, 0);
+    const canEnter = world.playable && unlockedWorld;
+
+    this.root.innerHTML = `
+      <div
+        class="phone-shell cr-home-shell realm-theme-${world.id}"
+        style="--pantheon-top:${world.theme.bgTop}; --pantheon-mid:${world.theme.bgHex}; --pantheon-bot:${world.theme.bgBottom}; --pantheon-accent:${world.theme.accent};"
+      >
+        <!-- Full-bleed Unified Living Pantheon Background -->
+        ${
+          world.backdropImage
+            ? `<img class="cr-realm-backdrop-img" src="${world.backdropImage}" alt="" />`
+            : ''
+        }
+        <div class="cr-realm-backdrop-grad"></div>
+        <canvas class="cr-home-fx-canvas" id="home-fx-canvas"></canvas>
+
+        <!-- Top Resource / Profile Bar -->
+        <div class="cr-topbar">
+          <div class="cr-brand">
+            <span class="cr-brand-title">ARKAGOD</span>
+            <span class="cr-brand-sub">DESTRUIDOR DE DEUSES</span>
+          </div>
+          <div class="cr-resources">
+            <span class="cr-pill cr-pill-gold" title="Tesouro (Dracmas)">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
+            <span class="cr-pill" title="Estrelas">★ <strong>${globalStars}</strong></span>
+          </div>
+        </div>
+
+        <!-- Clean Pantheon Title at Top + Centered Clickable Temple -->
+        <div class="cr-arena-stage">
+          <div class="cr-domain-top-title">
+            <h2>${this.escapeHtml(world.name)}</h2>
+            ${
+              !world.playable
+                ? `<div class="cr-portal-sub">Portal Selado • Em breve</div>`
+                : ''
+            }
+          </div>
+
+          <div class="cr-arena-showcase">
+            <button class="cr-arrow-btn" data-carousel-dir="-1" aria-label="Panteão anterior">‹</button>
+            <button
+              class="cr-diorama-wrap ${canEnter ? 'clickable-diorama' : ''} ${!canEnter ? 'locked-diorama' : ''}"
+              ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
+              aria-label="${canEnter ? `Entrar em ${this.escapeHtml(world.name)}` : this.escapeHtml(world.name)}"
+            >
+              <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
+              <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" />
+              ${!canEnter ? '<div class="cr-lock-badge">🔒</div>' : ''}
+            </button>
+            <button class="cr-arrow-btn" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
+          </div>
+        </div>
+
+        <!-- Clean 4-Tab Bottom Navigation Bar -->
+        <nav class="cr-bottom-nav">
+          <button class="cr-nav-item active" data-nav="menu">
+            <span class="cr-nav-ico">🏛️</span>
+            <span class="cr-nav-txt">Panteões</span>
+          </button>
+          <button class="cr-nav-item" data-nav="shop">
+            <span class="cr-nav-ico">⚡</span>
+            <span class="cr-nav-txt">Poderes</span>
+          </button>
+          <button class="cr-nav-item" data-nav="ranking">
+            <span class="cr-nav-ico">🏆</span>
+            <span class="cr-nav-txt">Heróis</span>
+          </button>
+          <button class="cr-nav-item" data-nav="settings">
+            <span class="cr-nav-ico">⚙️</span>
+            <span class="cr-nav-txt">Opções</span>
+          </button>
+        </nav>
+      </div>
+    `;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-carousel-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.unlock();
+        soundEngine.playUiClick();
+        const dir = Number(btn.dataset.carouselDir);
+        this.carouselIndex = (this.carouselIndex + dir + WORLDS.length) % WORLDS.length;
+        this.renderMenu();
+      });
+    });
+
+    this.root.querySelector('[data-action="enter-realm"]')?.addEventListener('click', () => {
+      this.activeWorldId = world.id;
+      this.navigate('levels');
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.nav as ScreenId;
+        if (target === 'levels') {
+          this.activeWorldId = 'greece';
+        }
+        if (target !== 'menu') {
+          this.navigate(target);
+        }
+      });
+    });
+
+    const fxCanvas = this.root.querySelector<HTMLCanvasElement>('#home-fx-canvas');
+    if (fxCanvas) {
+      this.homeFx = new HomeAtmosphere(fxCanvas, world.id);
+    }
+  }
+
+  // Continuous Linear Numbered Saga Map with Progressive Sub-Boss Veils, Hidden Identities & 3-Layer Canvas Clouds
+  private renderLevelsMap(): void {
+    this.stopMapClouds();
+    const world = getWorld(this.activeWorldId);
+    const stats = getWorldStats(this.save, world);
+    const mapModel = buildPantheonMapModel(this.save, world);
+    const allNodes = world.mapNodes;
+
+    let selectedLevel = world.levels.find((l) => l.stageId === this.selectedStageId);
+    const selectedNodeCheck = selectedLevel
+      ? allNodes.find((n) => n.stageId === selectedLevel!.stageId)
+      : undefined;
+    if (!selectedLevel || (selectedNodeCheck && !isMapNodeInteractive(this.save, world, selectedNodeCheck))) {
+      // Fallback to highest interactive node if selected node is currently veiled
+      selectedLevel = world.levels[0];
+      this.selectedStageId = selectedLevel.stageId;
+    }
+
+    const selectedNodeObj = allNodes.find((n) => n.stageId === selectedLevel!.stageId);
+    const selectedProg = getStageProgress(this.save, selectedLevel.stageId);
+    const selectedPlayable = selectedNodeObj
+      ? isMapNodeInteractive(this.save, world, selectedNodeObj)
+      : false;
+    const selectedByPath = isStageReachableByPath(this.save, world, selectedLevel.stageId);
+
+    const svgW = 400;
+    const mapH = world.mapHeight;
+    const pathElements = this.buildMapSvgPaths(allNodes, svgW);
+
+    const nodesHtml = allNodes
+      .map((node) => {
+        const lvl = world.levels.find((l) => l.stageId === node.stageId);
+        const prog = getStageProgress(this.save, node.stageId);
+        const completed = Boolean(prog?.completed);
+        const byPath = isStageReachableByPath(this.save, world, node.stageId);
+        const playable = isMapNodeInteractive(this.save, world, node);
+        const isSelected = node.stageId === this.selectedStageId;
+        const blockVis =
+          node.encounterKind === 'final_boss'
+            ? mapModel.finalEncounterVisibility
+            : getBlockVisibilityState(this.save, world, node.blockIndex);
+        const isVeiled = blockVis === 'veiled';
+
+        const stateClass = completed
+          ? 'completed'
+          : byPath && playable
+            ? 'frontier'
+            : playable
+              ? 'open-test'
+              : 'locked';
+
+        // Final Boss Progression Reveal:
+        // - Locked ('classified'): stays hidden ("CUME OCULTO" / "???")
+        // - Ready to challenge ('revealed'): reveals real name (ZEUS / MARDUK)
+        // - Defeated ('defeated'): displays real name + circular portrait thumbnail just like sub-bosses!
+        if (node.encounterKind === 'final_boss') {
+          const finalState = mapModel.finalBossRevealState;
+          const bossDisplayName = lvl?.boss?.name ?? world.finalBossName ?? 'CHEFE FINAL';
+          const portraitSrc = lvl?.boss?.portraitImage ?? world.portraitImage;
+          const bossAccent = lvl?.boss?.accentColor ?? world.accentColor ?? '#F5C542';
+
+          if (finalState === 'defeated') {
+            return `
+              <button
+                class="map-boss-node has-portrait completed ${isSelected ? 'selected' : ''}"
+                style="left:${node.x}%; top:${node.y}px; --boss-accent:${bossAccent}"
+                data-map-stage="${node.stageId}"
+              >
+                <div class="map-boss-halo"></div>
+                ${
+                  portraitSrc
+                    ? `
+                      <div class="map-boss-portrait-ring">
+                        <img src="${portraitSrc}" alt="${this.escapeHtml(bossDisplayName)}" />
+                      </div>
+                    `
+                    : `
+                      <div class="map-boss-crest">
+                        <span class="classified-sigil">✦</span>
+                      </div>
+                    `
+                }
+                <div class="map-boss-label">${this.escapeHtml(bossDisplayName)}</div>
+                <div class="map-boss-sub">DERROTADO</div>
+              </button>
+            `;
+          }
+
+          if (finalState === 'revealed') {
+            return `
+              <button
+                class="map-boss-node revealed ${stateClass} ${isSelected ? 'selected' : ''}"
+                style="left:${node.x}%; top:${node.y}px; --boss-accent:${bossAccent}"
+                data-map-stage="${node.stageId}"
+                ${playable ? '' : 'disabled'}
+              >
+                <div class="map-boss-halo"></div>
+                <div class="map-boss-crest">
+                  <span class="classified-sigil">⚡</span>
+                </div>
+                <div class="map-boss-label">${this.escapeHtml(bossDisplayName)}</div>
+                <div class="map-boss-sub">CHEFE FINAL • DESAFIAR</div>
+              </button>
+            `;
+          }
+
+          return `
+            <button
+              class="map-boss-node classified ${isVeiled ? 'veiled-node' : ''} ${stateClass} ${isSelected ? 'selected' : ''}"
+              style="left:${node.x}%; top:${node.y}px"
+              data-map-stage="${node.stageId}"
+              ${playable ? '' : 'disabled'}
+            >
+              <div class="map-boss-halo classified-halo"></div>
+              <div class="map-boss-crest classified-crest">
+                <span class="classified-sigil">?</span>
+              </div>
+              <div class="map-boss-label">CUME OCULTO</div>
+              <div class="map-boss-sub">${playable ? '??? • DESAFIAR' : '??? • CLASSIFICADO'}</div>
+            </button>
+          `;
+        }
+
+        // Hidden Sub-Boss Identity Rule: mask name, portrait, silhouette & title until previous Sub-Boss is defeated!
+        if (node.encounterKind === 'sub_boss') {
+          const subReveal = getSubBossRevealState(this.save, world, node.blockIndex);
+          if (subReveal === 'hidden') {
+            return `
+              <button
+                class="map-subboss-node shrouded-boss ${isVeiled ? 'veiled-node' : ''} locked"
+                style="left:${node.x}%; top:${node.y}px"
+                data-map-stage="${node.stageId}"
+                disabled
+              >
+                <div class="map-subboss-shroud-ring">
+                  <span class="map-subboss-shroud-q">?</span>
+                </div>
+                <div class="map-subboss-label">Subchefe Desconhecido</div>
+                <div class="map-subboss-sub">???</div>
+              </button>
+            `;
+          }
+
+          const subAccent = lvl?.boss?.accentColor ?? '#F5C542';
+          const portraitSrc = lvl?.boss?.portraitImage;
+          return `
+            <button
+              class="map-subboss-node ${portraitSrc ? 'has-portrait' : ''} ${stateClass} ${isSelected ? 'selected' : ''}"
+              style="left:${node.x}%; top:${node.y}px; --sub-accent:${subAccent}"
+              data-map-stage="${node.stageId}"
+              ${playable ? '' : 'disabled'}
+            >
+              ${
+                portraitSrc
+                  ? `
+                    <div class="map-subboss-portrait-ring ${lvl?.boss?.cinematicTheme === 'hades' ? 'theme-hades' : lvl?.boss?.cinematicTheme === 'poseidon' ? 'theme-poseidon' : lvl?.boss?.cinematicTheme === 'athena' ? 'theme-athena' : ''}">
+                      <img src="${portraitSrc}" alt="${this.escapeHtml(lvl?.boss?.name ?? 'Subchefe')}" />
+                    </div>
+                  `
+                  : `
+                    <div class="map-subboss-crest">
+                      <span class="map-subboss-icon">${completed ? '✓' : '⚔'}</span>
+                    </div>
+                  `
+              }
+              <div class="map-subboss-label">${this.escapeHtml(lvl?.boss?.name ?? 'SUBCHEFE')}</div>
+              <div class="map-subboss-sub">${completed ? 'DERROTADO' : 'SUBCHEFE'}</div>
+            </button>
+          `;
+        }
+
+        const phaseNum = lvl?.phaseNumber ?? node.tier;
+
+        return `
+          <button
+            class="saga-node main-path ${isVeiled ? 'veiled-node' : ''} ${stateClass} ${isSelected ? 'selected' : ''}"
+            style="left:${node.x}%; top:${node.y}px"
+            data-map-stage="${node.stageId}"
+            title="${isVeiled ? 'Bloco encoberto' : this.escapeHtml(lvl?.name ?? '')}"
+            ${playable ? '' : 'disabled'}
+          >
+            <span class="saga-node-base"></span>
+            <span class="saga-node-cap">
+              <span class="saga-node-num">${isVeiled ? '🔒' : playable ? phaseNum : '🔒'}</span>
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+
+    // Translucent progressive mist veil partially covering all locked blocks above the first unbeaten Sub-Boss!
+    const sealedGates = mapModel.cloudGates.filter((g) => !g.parted);
+    const lowestSealedGateY =
+      sealedGates.length > 0 ? Math.max(...sealedGates.map((g) => g.y)) : 0;
+    const veiledZoneHtml =
+      lowestSealedGateY > 0
+        ? `<div class="map-veiled-zone" style="top:0; height:${lowestSealedGateY}px; --veil-tint:${mapModel.cloudTransitionConfig.palette.veilTint}" aria-hidden="true"></div>`
+        : '';
+
+    // 3-Layer High-Contrast Canvas Cloud Gates bridging every Sub-Boss to the next block / Summit!
+    const cloudGatesHtml = mapModel.cloudGates
+      .map((gate) => {
+        return `
+          <div
+            class="map-cloud-gate ${gate.parted ? 'cloud-gate-parted' : 'cloud-gate-sealed'}"
+            style="top:${gate.y}px"
+            aria-hidden="true"
+          >
+            <canvas
+              class="map-cloud-canvas"
+              data-cloud-parted="${gate.parted ? 'true' : 'false'}"
+            ></canvas>
+            <div class="cloud-gate-label">
+              <span>${this.escapeHtml(gate.label)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    // Bottom dock copy: stays masked while locked/classified; reveals real name when facing or after defeating the Final Boss!
+    const isFinalSelected = selectedLevel.encounterKind === 'final_boss';
+    const finalRevealState = mapModel.finalBossRevealState;
+    const finalRevealed = finalRevealState === 'revealed' || finalRevealState === 'defeated';
+    const selectedSubReveal =
+      selectedLevel.encounterKind === 'sub_boss'
+        ? getSubBossRevealState(this.save, world, selectedLevel.blockIndex)
+        : 'revealed';
+    const dockEyebrow = isFinalSelected
+      ? finalRevealState === 'defeated'
+        ? 'CHEFE FINAL • DERROTADO'
+        : finalRevealed
+          ? 'CHEFE FINAL'
+          : 'ENCONTRO FINAL • CLASSIFICADO'
+      : selectedLevel.encounterKind === 'sub_boss'
+        ? selectedSubReveal === 'hidden'
+          ? 'SUBCHEFE DESCONHECIDO'
+          : 'SUBCHEFE GUARDIÃO'
+        : `FASE ${selectedLevel.phaseNumber ?? selectedLevel.id}`;
+    const dockName = isFinalSelected
+      ? finalRevealed
+        ? selectedLevel.boss?.name ?? world.finalBossName
+        : '???'
+      : selectedLevel.encounterKind === 'sub_boss' && selectedSubReveal === 'hidden'
+        ? 'Subchefe Desconhecido'
+        : selectedLevel.name;
+    const dockSub = isFinalSelected
+      ? finalRevealed
+        ? selectedLevel.boss?.subtitle ?? world.finalBossTitle
+        : 'Identidade oculta até atravessar a última nuvem.'
+      : selectedLevel.encounterKind === 'sub_boss' && selectedSubReveal === 'hidden'
+        ? '??? • Derrote o subchefe anterior para revelar.'
+        : selectedLevel.subtitle;
+
+    // Build seamless overlapping feathered background tiles (300px crossfade overlap -> ZERO hard seams!)
+    const tileH = 940;
+    const tileStep = 640;
+    const tileCount = Math.max(2, Math.ceil((mapH - tileH) / tileStep) + 1);
+    const altBg = world.backdropImage || world.mapBgImage;
+    const bgTilesHtml = Array.from({ length: tileCount }, (_, i) => {
+      const isFirst = i === 0;
+      const isLast = i === tileCount - 1;
+      const src = i % 2 === 0 ? world.mapBgImage : altBg;
+      const flipClass = Math.floor(i / 2) % 2 === 1 ? 'tile-flipped' : '';
+      const edgeClass = isFirst ? 'tile-first' : isLast ? 'tile-last' : 'tile-mid';
+      const posStyle = isLast ? 'bottom:0' : `top:${i * tileStep}px`;
+      return `<div class="map-bg-tile ${edgeClass} ${flipClass}" style="${posStyle}; height:${tileH}px; background-image:url('${src}')"></div>`;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="phone-shell map-shell" id="map-shell">
+        <div class="map-topbar">
+          <button class="icon-btn" data-action="back">← Panteões</button>
+          <div class="map-topbar-center">
+            <div class="map-topbar-title">${this.escapeHtml(world.name)}</div>
+            <div class="map-topbar-sub">
+              ${stats.phasesCompleted}/100 Fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} Subchefes
+            </div>
+          </div>
+          <button class="icon-btn" data-action="jump-summit" title="Ver o Cume">▲ Cume</button>
+        </div>
+
+        <div class="map-scroll-viewport" id="map-viewport">
+          <div
+            class="map-canvas saga-map-canvas"
+            style="height:${mapH}px"
+          >
+            ${bgTilesHtml}
+            <div class="map-bg-tint"></div>
+            <div class="saga-frame-left"></div>
+            <div class="saga-frame-right"></div>
+
+            <svg class="map-paths-svg" viewBox="0 0 ${svgW} ${mapH}" preserveAspectRatio="none">
+              ${pathElements}
+            </svg>
+
+            ${nodesHtml}
+            ${veiledZoneHtml}
+            ${cloudGatesHtml}
+
+            <div class="map-base-caption">
+              ${world.id === 'mesopotamia' ? 'ASCENSÃO DA BABILÔNIA' : 'ASCENSÃO DO OLIMPO'} • FASE 1 AO CUME OCULTO
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Selected Stage Action Dock -->
+        <div class="map-dock">
+          <div class="map-dock-info">
+            <div class="map-dock-eyebrow">
+              ${dockEyebrow}
+              ${
+                selectedProg?.completed
+                  ? ' • CONCLUÍDA'
+                  : !selectedByPath && selectedPlayable && this.save.settings.unlockAllLevels
+                    ? ' • MODO TESTE'
+                    : ''
+              }
+            </div>
+            <div class="map-dock-name">${this.escapeHtml(dockName)}</div>
+            <div class="map-dock-sub">${this.escapeHtml(dockSub)}</div>
+          </div>
+          <button class="map-play-btn" data-action="play-selected" ${selectedPlayable ? '' : 'disabled'}>
+            ${selectedPlayable ? 'JOGAR' : '🔒'}
+          </button>
+        </div>
+
+        <div id="modal-slot"></div>
+      </div>
+    `;
+
+    // Initialize 3-layer Canvas cloud gate renderer (single RAF loop + IntersectionObserver)
+    const cloudCanvases = Array.from(
+      this.root.querySelectorAll<HTMLCanvasElement>('.map-cloud-canvas')
+    );
+    if (cloudCanvases.length > 0) {
+      this.mapClouds = new MapCloudGateController(cloudCanvases, mapModel.cloudTransitionConfig);
+    }
+
+    // Scroll map smoothly to focus on the selected node
+    const viewport = this.root.querySelector<HTMLElement>('#map-viewport');
+    const selectedNode = allNodes.find((n) => n.stageId === this.selectedStageId);
+    if (viewport && selectedNode) {
+      const targetScroll = Math.max(0, selectedNode.y - viewport.clientHeight * 0.56);
+      viewport.scrollTop = targetScroll;
+    }
+
+    // Play full-screen 3-layer Cloud Portal transition when returning after defeating a Sub-Boss!
+    if (this.pendingCloudTransitionStageId) {
+      const targetStageId = this.pendingCloudTransitionStageId;
+      this.pendingCloudTransitionStageId = null;
+      const mapShell = this.root.querySelector<HTMLElement>('#map-shell');
+      const targetNode = allNodes.find((n) => n.stageId === targetStageId);
+      if (mapShell && viewport && targetNode) {
+        // Start slightly below the parted cloud, then glide smoothly up through the dissipating mist!
+        viewport.scrollTop = Math.min(mapH, targetNode.y + 180 - viewport.clientHeight * 0.56);
+        this.stopCloudTransition = playCloudTransitionOverlay(
+          mapShell,
+          mapModel.cloudTransitionConfig,
+          {
+            subtitle: 'As nuvens se dissipam...',
+            onMidpoint: () => {
+              const dest = Math.max(0, targetNode.y - viewport.clientHeight * 0.56);
+              viewport.scrollTo({ top: dest, behavior: 'smooth' });
+            },
+            onComplete: () => {
+              this.stopCloudTransition = null;
+            },
+          }
+        );
+      }
+    }
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.navigate('menu');
+    });
+
+    this.root.querySelector('[data-action="jump-summit"]')?.addEventListener('click', () => {
+      soundEngine.playUiClick();
+      const vp = this.root.querySelector<HTMLElement>('#map-viewport');
+      if (vp) vp.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-map-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const stageId = btn.dataset.mapStage;
+        if (!stageId) return;
+        const clickedNode = allNodes.find((n) => n.stageId === stageId);
+        if (!clickedNode || !isMapNodeInteractive(this.save, world, clickedNode)) return;
+
+        soundEngine.unlock();
+        soundEngine.playUiClick();
+        if (this.selectedStageId === stageId) {
+          this.startLevel(world.id, stageId, 0, 3);
+        } else {
+          this.selectedStageId = stageId;
+          const currentScroll = viewport?.scrollTop ?? 0;
+          this.renderLevelsMap();
+          const newVp = this.root.querySelector<HTMLElement>('#map-viewport');
+          if (newVp) newVp.scrollTop = currentScroll;
+        }
+      });
+    });
+
+    this.root.querySelector('[data-action="play-selected"]')?.addEventListener('click', () => {
+      if (selectedPlayable) {
+        this.startLevel(world.id, selectedLevel.stageId, 0, 3);
+      }
+    });
+
+    if (!this.save.seenDomainIntros[world.id] && world.introDialogues.length > 0) {
+      this.openDialogueOverlay(world.id, world.introDialogues, 'Aceitar Desafio', () => {
+        this.save = markDomainIntroSeen(this.save, world.id);
+      });
+    }
+  }
+
+  private buildMapSvgPaths(blockNodes: MapNodeDef[], svgW: number): string {
+    const nodeById = new Map<string, MapNodeDef>();
+    for (const n of blockNodes) nodeById.set(n.stageId, n);
+
+    const underglows: string[] = [];
+    const strokes: string[] = [];
+
+    for (const from of blockNodes) {
+      const fromDone = Boolean(getStageProgress(this.save, from.stageId)?.completed);
+      const x1 = (from.x / 100) * svgW;
+      const y1 = from.y;
+
+      for (const toId of from.next) {
+        const to = nodeById.get(toId);
+        if (!to) continue;
+        const toDone = Boolean(getStageProgress(this.save, toId)?.completed);
+        const x2 = (to.x / 100) * svgW;
+        const y2 = to.y;
+
+        const isHorizontalBranch = Math.abs(y1 - y2) < 35;
+        let d: string;
+        if (isHorizontalBranch) {
+          const dirX = x2 >= x1 ? 1 : -1;
+          const sx = x1 + dirX * 28;
+          const ex = x2 - dirX * 28;
+          const midX = (sx + ex) / 2;
+          d = `M ${sx.toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${(y1 - 20).toFixed(1)}, ${ex.toFixed(1)} ${y2.toFixed(1)}`;
+        } else {
+          const startPad = from.branch === 'boss' ? 56 : from.branch === 'sub_boss' ? 42 : 28;
+          const endPad = to.branch === 'boss' ? 66 : to.branch === 'sub_boss' ? 44 : 30;
+          const sy = y1 - startPad;
+          const ey = y2 + endPad;
+          const midY = (sy + ey) / 2;
+          d = `M ${x1.toFixed(1)} ${sy.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${midY.toFixed(1)}, ${x2.toFixed(1)} ${ey.toFixed(1)}`;
+        }
+
+        const isSide = to.branch === 'side';
+        const trailClass =
+          fromDone && toDone
+            ? 'saga-trail-conquered'
+            : fromDone
+              ? 'saga-trail-unlocked'
+              : isSide
+                ? 'saga-trail-side'
+                : 'saga-trail-main';
+
+        underglows.push(`<path d="${d}" class="saga-trail-shadow" />`);
+        strokes.push(`<path d="${d}" class="${trailClass}" />`);
+      }
+    }
+
+    return [...underglows, ...strokes].join('');
+  }
+
+  private renderShop(): void {
+    const renderPaddleTile = (def: PaddleSkinDef): string => {
+      const lvl = getPaddleLevel(this.save, def.id);
+      const unlocked = isPaddleUnlocked(this.save, def.id);
+      const equipped = this.save.selectedPaddle === def.id;
+      const stats = getPaddleScaledStats(def.id, lvl);
+      const isMax = stats.nextUpgradeCost === null;
+      const canAfford =
+        def.upgradeable &&
+        unlocked &&
+        stats.nextUpgradeCost !== null &&
+        this.save.drachmas >= stats.nextUpgradeCost;
+      const starLit = Math.max(0, Math.min(5, lvl));
+      const starsHtml = def.upgradeable
+        ? `<div class="ab-card-stars">${[1, 2, 3, 4, 5]
+            .map((n) => `<span class="${n <= starLit ? 'lit' : ''}">★</span>`)
+            .join('')}</div>`
+        : '';
+
+      const tagHtml = !def.upgradeable
+        ? `<div class="ab-price-tag base-item">${equipped ? 'EQUIPADO' : 'INICIAL'}</div>`
+        : !unlocked
+          ? `<div class="ab-price-tag locked">🔒 Chefe</div>`
+          : isMax
+            ? `<div class="ab-price-tag maxed">★ MAX</div>`
+            : `<div class="ab-price-tag ${canAfford ? 'affordable' : 'expensive'}">💰 ${stats.nextUpgradeCost!.toLocaleString('pt-BR')}</div>`;
+
+      return `
+        <button class="ab-shop-card ${unlocked ? '' : 'locked-tile'} ${equipped ? 'equipped-tile' : ''} ${def.upgradeable ? '' : 'base-tile'}" data-shop-detail="paddle:${def.id}">
+          ${def.upgradeable && unlocked ? `<div class="ab-level-pill">N${lvl}</div>` : ''}
+          <div class="ab-equip-medallion ${equipped ? 'is-equipped' : ''}" aria-hidden="true">${equipped ? '✓' : unlocked ? '' : '🔒'}</div>
+          <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+          <div class="ab-card-art paddle-art">
+            <img src="${def.image}" alt="${this.escapeHtml(def.name)}" />
+          </div>
+          ${starsHtml}
+          ${tagHtml}
+        </button>
+      `;
+    };
+
+    const renderOrbTile = (def: BallSkinDef): string => {
+      const lvl = getOrbLevel(this.save, def.id);
+      const unlocked = isOrbUnlocked(this.save, def.id);
+      const equipped = this.save.selectedBall === def.id;
+      const stats = getOrbScaledStats(def.id, lvl);
+      const isMax = stats.nextUpgradeCost === null;
+      const canAfford =
+        def.upgradeable &&
+        unlocked &&
+        stats.nextUpgradeCost !== null &&
+        this.save.drachmas >= stats.nextUpgradeCost;
+      const starLit = Math.max(0, Math.min(5, lvl));
+      const starsHtml = def.upgradeable
+        ? `<div class="ab-card-stars">${[1, 2, 3, 4, 5]
+            .map((n) => `<span class="${n <= starLit ? 'lit' : ''}">★</span>`)
+            .join('')}</div>`
+        : '';
+
+      const tagHtml = !def.upgradeable
+        ? `<div class="ab-price-tag base-item">${equipped ? 'EQUIPADO' : 'INICIAL'}</div>`
+        : !unlocked
+          ? `<div class="ab-price-tag locked">🔒 Chefe</div>`
+          : isMax
+            ? `<div class="ab-price-tag maxed">★ MAX</div>`
+            : `<div class="ab-price-tag ${canAfford ? 'affordable' : 'expensive'}">💰 ${stats.nextUpgradeCost!.toLocaleString('pt-BR')}</div>`;
+
+      return `
+        <button class="ab-shop-card ${unlocked ? '' : 'locked-tile'} ${equipped ? 'equipped-tile' : ''} ${def.upgradeable ? '' : 'base-tile'}" data-shop-detail="orb:${def.id}">
+          ${def.upgradeable && unlocked ? `<div class="ab-level-pill">N${lvl}</div>` : ''}
+          <div class="ab-equip-medallion ${equipped ? 'is-equipped' : ''}" aria-hidden="true">${equipped ? '✓' : unlocked ? '' : '🔒'}</div>
+          <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+          <div class="ab-card-art orb-art">
+            ${this.buildOrbPreviewSvg(def.id)}
+          </div>
+          ${starsHtml}
+          ${tagHtml}
+        </button>
+      `;
+    };
+
+    const renderCasualTile = (def: DivinePowerDef): string => {
+      const curLvl = getPowerLevel(this.save, def.id);
+      const isMax = curLvl >= def.levels.length;
+      const nextSpec = !isMax ? def.levels[curLvl] : null;
+      const canAfford = nextSpec ? this.save.drachmas >= nextSpec.cost : false;
+      const starsHtml = [1, 2, 3, 4, 5]
+        .map((n) => `<span class="${n <= curLvl ? 'lit' : ''}">★</span>`)
+        .join('');
+
+      const priceTagHtml = isMax
+        ? `<div class="ab-price-tag maxed">★ MAX</div>`
+        : nextSpec
+          ? `<div class="ab-price-tag ${canAfford ? 'affordable' : 'expensive'}">💰 ${nextSpec.cost.toLocaleString('pt-BR')}</div>`
+          : '';
+
+      return `
+        <button class="ab-shop-card ab-upgrade-card ${def.isNegativeDrop ? 'is-negative-drop' : ''}" data-shop-detail="power:${def.id}">
+          <div class="ab-level-pill upgrade-lvl ${def.isNegativeDrop ? 'neg-lvl' : ''}">N${curLvl}</div>
+          <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+          <div class="ab-card-art upgrade-art">
+            <img src="${def.image}" alt="${this.escapeHtml(def.name)}" />
+          </div>
+          <div class="ab-card-stars">${starsHtml}</div>
+          ${priceTagHtml}
+        </button>
+      `;
+    };
+
+    const casual = DIVINE_POWERS.filter((p) => Boolean(p.dropType));
+    const detailModalHtml = this.buildShopDetailModalHtml();
+
+    this.root.innerHTML = `
+      <div class="phone-shell ab-shop-shell" style="--shop-bg: url('./assets/shop/shop-slate-bg.jpg')">
+        <div class="ab-shop-scroll">
+          <!-- Shelf 1: Paddles -->
+          <section class="ab-shelf ab-shelf-loadout">
+            <div class="ab-shelf-header">
+              <div class="ab-shelf-tab"><span>Paddles</span></div>
+              <div class="ab-shelf-rule" aria-hidden="true"></div>
+            </div>
+            <div class="ab-shelf-row">
+              ${PADDLE_SKINS.map(renderPaddleTile).join('')}
+            </div>
+          </section>
+
+          <!-- Shelf 2: Balls -->
+          <section class="ab-shelf ab-shelf-loadout">
+            <div class="ab-shelf-header">
+              <div class="ab-shelf-tab"><span>Balls</span></div>
+              <div class="ab-shelf-rule" aria-hidden="true"></div>
+            </div>
+            <div class="ab-shelf-row">
+              ${BALL_SKINS.map(renderOrbTile).join('')}
+            </div>
+          </section>
+
+          <!-- Shelf 3: Upgrades (visually separated passive support section) -->
+          <section class="ab-shelf ab-shelf-upgrades">
+            <div class="ab-shelf-header ab-shelf-header-upgrades">
+              <div class="ab-shelf-tab ab-shelf-tab-upgrades"><span>Upgrades</span></div>
+              <div class="ab-shelf-rule ab-shelf-rule-upgrades" aria-hidden="true"></div>
+            </div>
+            <div class="ab-shelf-row ab-shelf-row-upgrades">
+              ${casual.map(renderCasualTile).join('')}
+            </div>
+          </section>
+        </div>
+
+        <div class="ab-shop-footer">
+          <button class="ab-back-square" data-action="back" aria-label="Voltar">❮</button>
+          <div class="ab-treasury-pill">
+            <span>💰</span>
+            <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong>
+          </div>
+        </div>
+
+        ${detailModalHtml}
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.selectedShopDetailId = null;
+      this.navigate('menu');
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-shop-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundEngine.unlock();
+        soundEngine.playUiClick();
+        this.selectedShopDetailId = btn.dataset.shopDetail ?? null;
+        this.renderShop();
+      });
+    });
+
+    this.root.querySelector('[data-detail-close]')?.addEventListener('click', () => {
+      soundEngine.playUiClick();
+      this.selectedShopDetailId = null;
+      this.renderShop();
+    });
+
+    this.root.querySelector('[data-detail-backdrop]')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) {
+        soundEngine.playUiClick();
+        this.selectedShopDetailId = null;
+        this.renderShop();
+      }
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-equip-paddle]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLButtonElement).dataset.equipPaddle as PaddleSkinId;
+      if (isPaddleUnlocked(this.save, id)) {
+        this.save = updateLoadout(this.save, { selectedPaddle: id });
+        soundEngine.playPowerUp(false);
+        this.renderShop();
+      }
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-upgrade-paddle]')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const id = btn.dataset.upgradePaddle as PaddleSkinId;
+      const cost = Number(btn.dataset.buyCost);
+      if (this.save.drachmas >= cost) {
+        this.save = upgradePaddleLevel(this.save, id, cost);
+        soundEngine.playPowerUp(false);
+        this.renderShop();
+      }
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-equip-orb]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLButtonElement).dataset.equipOrb as BallSkinId;
+      if (isOrbUnlocked(this.save, id)) {
+        this.save = updateLoadout(this.save, { selectedBall: id });
+        soundEngine.playPowerUp(false);
+        this.renderShop();
+      }
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-upgrade-orb]')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const id = btn.dataset.upgradeOrb as BallSkinId;
+      const cost = Number(btn.dataset.buyCost);
+      if (this.save.drachmas >= cost) {
+        this.save = upgradeOrbLevel(this.save, id, cost);
+        soundEngine.playPowerUp(false);
+        this.renderShop();
+      }
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-buy-power]')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const powerId = btn.dataset.buyPower as PowerId;
+      const cost = Number(btn.dataset.buyCost);
+      if (this.save.drachmas >= cost) {
+        this.save = buyPowerUpgrade(this.save, powerId, cost);
+        soundEngine.unlock();
+        soundEngine.playPowerUp(false);
+        this.renderShop();
+      }
+    });
+  }
+
+  private buildShopDetailModalHtml(): string {
+    if (!this.selectedShopDetailId) return '';
+
+    if (this.selectedShopDetailId.startsWith('paddle:')) {
+      const id = this.selectedShopDetailId.slice(7) as PaddleSkinId;
+      const def = getPaddleSkin(id);
+      const lvl = getPaddleLevel(this.save, id);
+      const unlocked = isPaddleUnlocked(this.save, id);
+      const equipped = this.save.selectedPaddle === id;
+      const cur = getPaddleScaledStats(id, lvl);
+      const nxt = lvl < MAX_LOADOUT_LEVEL ? getPaddleScaledStats(id, lvl + 1) : null;
+      const canAfford = unlocked && cur.nextUpgradeCost !== null && this.save.drachmas >= cur.nextUpgradeCost;
+
+      const isMardukPaddle = id === 'marduk';
+      const isSolisPaddle = id === 'solis';
+      const curMardukP = isMardukPaddle ? getMardukPaddleParams(lvl) : null;
+      const nxtMardukP = isMardukPaddle && def.upgradeable && nxt ? getMardukPaddleParams(lvl + 1) : null;
+      const curSolisP = isSolisPaddle ? getSolisPaddleParams(lvl) : null;
+      const nxtSolisP = isSolisPaddle && def.upgradeable && nxt ? getSolisPaddleParams(lvl + 1) : null;
+      const curSummary = !def.upgradeable
+        ? `Equipamento inicial sempre pronto para jogar.`
+        : isSolisPaddle && curSolisP
+          ? `Carrega em ${cur.chargeRequired} batidas • Puxa os blocos em ${Math.round(curSolisP.convergencePull * 100)}%`
+          : isMardukPaddle && curMardukP
+            ? `Carrega em ${cur.chargeRequired} batidas • Aproxima os blocos em ${Math.round(curMardukP.convergencePull * 100)}%`
+            : `Carrega em ${cur.chargeRequired} batidas • Atinge até ${cur.targets} blocos${cur.damage > 1 ? ' (golpe duplo)' : ''}`;
+      const nxtSummary =
+        def.upgradeable && nxt
+          ? isSolisPaddle && nxtSolisP
+            ? `Carrega em ${nxt.chargeRequired} batidas • Puxa os blocos em ${Math.round(nxtSolisP.convergencePull * 100)}%`
+            : isMardukPaddle && nxtMardukP
+              ? `Carrega em ${nxt.chargeRequired} batidas • Aproxima os blocos em ${Math.round(nxtMardukP.convergencePull * 100)}%`
+              : `Carrega em ${nxt.chargeRequired} batidas • Atinge até ${nxt.targets} blocos${nxt.damage > 1 ? ' (golpe duplo)' : ''}`
+          : null;
+      const unlockWorld = def.unlockBossStageId?.startsWith('aet_')
+        ? getWorld('aethel')
+        : def.unlockBossStageId?.startsWith('mes_')
+          ? getWorld('mesopotamia')
+          : getWorld('greece');
+
+      return `
+        <div class="ab-detail-backdrop" data-detail-backdrop>
+          <div class="ab-detail-panel">
+            <div class="ab-detail-banner">${def.upgradeable ? `Paddle • Nv.${lvl}/${MAX_LOADOUT_LEVEL}` : 'Paddle • Inicial'}</div>
+            <div class="ab-detail-body">
+              <div class="ab-detail-card-preview">
+                <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+                <div class="ab-card-art paddle-art"><img src="${def.image}" alt="${this.escapeHtml(def.name)}" /></div>
+                <div class="ab-detail-lvl-tag">${equipped ? '✓ EQUIPADO' : def.upgradeable ? `NÍVEL ${lvl}` : 'INICIAL'}</div>
+              </div>
+              <div class="ab-detail-text">
+                <h4>${this.escapeHtml(def.name)}</h4>
+                <p class="ab-detail-sub">${this.escapeHtml(def.powerName)}</p>
+                <p class="ab-detail-desc">${this.escapeHtml(def.description)}</p>
+                <div class="ab-detail-stat cur"><strong>Atual:</strong> ${curSummary}</div>
+                ${nxtSummary ? `<div class="ab-detail-stat nxt"><strong>Próximo nível (Nv.${lvl + 1}):</strong> ${nxtSummary}</div>` : ''}
+                ${!unlocked && def.unlockBossStageId ? `<div class="ab-detail-lock-note">🔒 Derrote ${this.escapeHtml(getMaskedLoadoutUnlockLabel(this.save, unlockWorld, def.unlockBossStageId))} para liberar.</div>` : ''}
+              </div>
+            </div>
+            <div class="ab-detail-actions">
+              ${
+                unlocked
+                  ? `<button class="ab-equip-btn ${equipped ? 'is-equipped' : ''}" data-equip-paddle="${id}" ${equipped ? 'disabled' : ''}>${equipped ? '✓ EQUIPADO' : 'EQUIPAR'}</button>`
+                  : ''
+              }
+              ${
+                def.upgradeable
+                  ? `<div style="flex:1">${
+                      cur.nextUpgradeCost !== null && unlocked
+                        ? `<button class="ab-detail-buy ${canAfford ? 'can-buy' : 'no-funds'}" data-upgrade-paddle="${id}" data-buy-cost="${cur.nextUpgradeCost}" ${canAfford ? '' : 'disabled'}>EVOLUIR • 💰 ${cur.nextUpgradeCost.toLocaleString('pt-BR')}</button>`
+                        : unlocked
+                          ? `<button class="ab-detail-buy maxed" disabled>★ NÍVEL MÁXIMO</button>`
+                          : ''
+                    }</div>`
+                  : '<div style="flex:1"></div>'
+              }
+              <button class="ab-close-x" data-detail-close aria-label="Fechar">✕</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.selectedShopDetailId.startsWith('orb:')) {
+      const id = this.selectedShopDetailId.slice(4) as BallSkinId;
+      const def = getBallSkin(id);
+      const lvl = getOrbLevel(this.save, id);
+      const unlocked = isOrbUnlocked(this.save, id);
+      const equipped = this.save.selectedBall === id;
+      const cur = getOrbScaledStats(id, lvl);
+      const nxt = def.upgradeable && lvl < MAX_LOADOUT_LEVEL ? getOrbScaledStats(id, lvl + 1) : null;
+      const canAfford =
+        def.upgradeable &&
+        unlocked &&
+        cur.nextUpgradeCost !== null &&
+        this.save.drachmas >= cur.nextUpgradeCost;
+
+      const isMardukOrb = id === 'marduk';
+      const isAethelOrb = id === 'aethel';
+      const curMardukO = isMardukOrb ? getMardukOrbParams(lvl) : null;
+      const nxtMardukO = isMardukOrb && nxt ? getMardukOrbParams(lvl + 1) : null;
+      const curAethelO = isAethelOrb ? getAethelOrbParams(lvl) : null;
+      const nxtAethelO = isAethelOrb && nxt ? getAethelOrbParams(lvl + 1) : null;
+      const curSummary = !def.upgradeable
+        ? `${Math.round(cur.critChance * 100)}% de chance de bater com força dobrada.`
+        : isAethelOrb && curAethelO
+          ? `${Math.round(curAethelO.orbitEchoChance * 100)}% de chance de golpe extra (+${curAethelO.orbitEchoBonusDamage}) em blocos duros (espera ${(curAethelO.cooldownMs / 1000).toFixed(1).replace('.', ',')}s)`
+          : isMardukOrb && curMardukO
+            ? `${Math.round(curMardukO.saveBounceChance * 100)}% de chance de voltar e salvar sua vida • ${Math.round(cur.critChance * 100)}% de batida forte`
+            : `${Math.round(cur.abilityChance * 100)}% de chance ao bater na barra • Solta ${cur.bolts} ${cur.bolts === 1 ? 'raio' : 'raios'} (espera ${cur.cooldown.toFixed(1).replace('.', ',')}s)`;
+      const nxtSummary =
+        def.upgradeable && nxt
+          ? isAethelOrb && nxtAethelO
+            ? `${Math.round(nxtAethelO.orbitEchoChance * 100)}% de chance de golpe extra (+${nxtAethelO.orbitEchoBonusDamage}) em blocos duros (espera ${(nxtAethelO.cooldownMs / 1000).toFixed(1).replace('.', ',')}s)`
+            : isMardukOrb && nxtMardukO
+              ? `${Math.round(nxtMardukO.saveBounceChance * 100)}% de chance de voltar e salvar sua vida • ${Math.round(nxt.critChance * 100)}% de batida forte`
+              : `${Math.round(nxt.abilityChance * 100)}% de chance ao bater na barra • Solta ${nxt.bolts} ${nxt.bolts === 1 ? 'raio' : 'raios'} (espera ${nxt.cooldown.toFixed(1).replace('.', ',')}s)`
+          : null;
+      const orbUnlockWorld = def.unlockBossStageId?.startsWith('aet_')
+        ? getWorld('aethel')
+        : def.unlockBossStageId?.startsWith('mes_')
+          ? getWorld('mesopotamia')
+          : getWorld('greece');
+
+      return `
+        <div class="ab-detail-backdrop" data-detail-backdrop>
+          <div class="ab-detail-panel">
+            <div class="ab-detail-banner">${def.upgradeable ? `Ball • Nv.${lvl}/${MAX_LOADOUT_LEVEL}` : 'Ball • Inicial'}</div>
+            <div class="ab-detail-body">
+              <div class="ab-detail-card-preview">
+                <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+                <div class="ab-card-art orb-art">${this.buildOrbPreviewSvg(id)}</div>
+                <div class="ab-detail-lvl-tag">${equipped ? '✓ EQUIPADO' : def.upgradeable ? `NÍVEL ${lvl}` : 'INICIAL'}</div>
+              </div>
+              <div class="ab-detail-text">
+                <h4>${this.escapeHtml(def.name)}</h4>
+                <p class="ab-detail-sub">${this.escapeHtml(def.abilityName)}</p>
+                <p class="ab-detail-desc">${this.escapeHtml(def.description)}</p>
+                <div class="ab-detail-stat cur"><strong>Atual:</strong> ${curSummary}</div>
+                ${nxtSummary ? `<div class="ab-detail-stat nxt"><strong>Próximo nível (Nv.${lvl + 1}):</strong> ${nxtSummary}</div>` : ''}
+                ${!unlocked && def.unlockBossStageId ? `<div class="ab-detail-lock-note">🔒 Derrote ${this.escapeHtml(getMaskedLoadoutUnlockLabel(this.save, orbUnlockWorld, def.unlockBossStageId))} para liberar.</div>` : ''}
+              </div>
+            </div>
+            <div class="ab-detail-actions">
+              ${
+                unlocked
+                  ? `<button class="ab-equip-btn ${equipped ? 'is-equipped' : ''}" data-equip-orb="${id}" ${equipped ? 'disabled' : ''}>${equipped ? '✓ EQUIPADO' : 'EQUIPAR'}</button>`
+                  : ''
+              }
+              ${
+                def.upgradeable
+                  ? `<div style="flex:1">${
+                      cur.nextUpgradeCost !== null && unlocked
+                        ? `<button class="ab-detail-buy ${canAfford ? 'can-buy' : 'no-funds'}" data-upgrade-orb="${id}" data-buy-cost="${cur.nextUpgradeCost}" ${canAfford ? '' : 'disabled'}>EVOLUIR • 💰 ${cur.nextUpgradeCost.toLocaleString('pt-BR')}</button>`
+                        : unlocked
+                          ? `<button class="ab-detail-buy maxed" disabled>★ NÍVEL MÁXIMO</button>`
+                          : ''
+                    }</div>`
+                  : '<div style="flex:1"></div>'
+              }
+              <button class="ab-close-x" data-detail-close aria-label="Fechar">✕</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const powerId = this.selectedShopDetailId.replace(/^power:/, '') as PowerId;
+    const def = getPowerDef(powerId);
+    const curLvl = getPowerLevel(this.save, def.id);
+    const isMax = curLvl >= def.levels.length;
+    const curSpec = curLvl > 0 ? def.levels[curLvl - 1] : null;
+    const nextSpec = !isMax ? def.levels[curLvl] : null;
+    const canAfford = nextSpec ? this.save.drachmas >= nextSpec.cost : false;
+
+    const starsHtml = [1, 2, 3, 4, 5]
+      .map((n) => `<span class="${n <= curLvl ? 'lit' : ''}">★</span>`)
+      .join('');
+
+    const actionBtn = isMax
+      ? `<button class="ab-detail-buy maxed" disabled>★ NÍVEL MÁXIMO</button>`
+      : nextSpec
+        ? `<button class="ab-detail-buy ${canAfford ? 'can-buy' : 'no-funds'}" data-buy-power="${def.id}" data-buy-cost="${nextSpec.cost}" ${canAfford ? '' : 'disabled'}>${curLvl === 0 ? 'MELHORAR' : `EVOLUIR P/ NV.${curLvl + 1}`} • 💰 ${nextSpec.cost.toLocaleString('pt-BR')}</button>`
+        : '';
+
+    return `
+      <div class="ab-detail-backdrop" data-detail-backdrop>
+        <div class="ab-detail-panel">
+          <div class="ab-detail-banner">Upgrade • Nv.${curLvl}/5</div>
+          <div class="ab-detail-body">
+            <div class="ab-detail-card-preview">
+              <div class="ab-card-title">${this.escapeHtml(def.shortName)}</div>
+              <div class="ab-card-art upgrade-art">
+                <img src="${def.image}" alt="${this.escapeHtml(def.name)}" />
+              </div>
+              <div class="ab-card-stars">${starsHtml}</div>
+            </div>
+            <div class="ab-detail-text">
+              <h4>${this.escapeHtml(def.name)}</h4>
+              <p class="ab-detail-sub">${this.escapeHtml(def.subtitle)}</p>
+              <p class="ab-detail-desc">${this.escapeHtml(def.description)}</p>
+              <div class="ab-detail-stat cur"><strong>Atual:</strong> ${curSpec ? this.escapeHtml(curSpec.summary) : 'Efeito padrão da fase (sem melhoria ainda).'}</div>
+              ${nextSpec ? `<div class="ab-detail-stat nxt"><strong>Próximo nível (Nv.${curLvl + 1}):</strong> ${this.escapeHtml(nextSpec.summary)}</div>` : ''}
+            </div>
+          </div>
+          <div class="ab-detail-actions">
+            <div style="flex:1">${actionBtn}</div>
+            <button class="ab-close-x" data-detail-close aria-label="Fechar">✕</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderRanking(): void {
+    const medals = ['🥇', '🥈', '🥉'];
+    this.root.innerHTML = `
+      <div class="phone-shell">
+        <div class="screen">
+          <div class="screen-header">
+            <button class="icon-btn" data-action="back">← Domínios</button>
+            <h2 class="screen-title">Hall dos Heróis</h2>
+            <span style="width:68px"></span>
+          </div>
+
+          <div class="ranking-list">
+            ${this.save.highScores
+              .map(
+                (entry, idx) => `
+                <div class="ranking-row ${idx === 0 ? 'top-1' : ''}">
+                  <div class="rank-pos">${medals[idx] ?? `#${idx + 1}`}</div>
+                  <div class="rank-info">
+                    <div class="rank-name">${this.escapeHtml(entry.name)}</div>
+                    <div class="rank-sub">${this.escapeHtml(entry.worldName)} • Fase ${entry.levelReached} • ${this.escapeHtml(entry.date)}</div>
+                  </div>
+                  <div class="rank-score">${entry.score.toLocaleString('pt-BR')}</div>
+                </div>
+              `
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.navigate('menu');
+    });
+  }
+
+  private renderSettings(): void {
+    const s = this.save.settings;
+    this.root.innerHTML = `
+      <div class="phone-shell">
+        <div class="screen">
+          <div class="screen-header">
+            <button class="icon-btn" data-action="back">← Domínios</button>
+            <h2 class="screen-title">Opções</h2>
+            <span style="width:68px"></span>
+          </div>
+
+          <div class="settings-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Efeitos Sonoros</div>
+                <div class="setting-desc">Raios, trovões, lira e colisões</div>
+              </div>
+              <button class="toggle-btn ${s.soundEnabled ? 'active' : ''}" data-toggle="sound">
+                ${s.soundEnabled ? 'LIGADO' : 'MUDO'}
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Harpa do Olimpo</div>
+                <div class="setting-desc">Trilha ambiente sintetizada</div>
+              </div>
+              <button class="toggle-btn ${s.musicEnabled ? 'active' : ''}" data-toggle="music">
+                ${s.musicEnabled ? 'LIGADO' : 'DESLIG.'}
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Vibração Tátil</div>
+                <div class="setting-desc">Resposta háptica no Android</div>
+              </div>
+              <button class="toggle-btn ${s.hapticsEnabled ? 'active' : ''}" data-toggle="haptics">
+                ${s.hapticsEnabled ? 'LIGADO' : 'DESLIG.'}
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Controle por Toque</div>
+                <div class="setting-desc">${
+                  s.controlMode === 'direct'
+                    ? 'Direto: barra segue seu dedo'
+                    : 'Relativo: deslize como trackpad'
+                }</div>
+              </div>
+              <button class="toggle-btn active" data-toggle="control">
+                ${s.controlMode === 'direct' ? 'DIRETO' : 'RELATIVO'}
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Todas Fases Liberadas</div>
+                <div class="setting-desc">${
+                  s.unlockAllLevels
+                    ? 'Modo teste: acesso livre dentro dos blocos revelados'
+                    : 'Modo campanha: avance fase a fase até cada subchefe'
+                }</div>
+              </div>
+              <button class="toggle-btn ${s.unlockAllLevels ? 'active' : ''}" data-toggle="unlock-all">
+                ${s.unlockAllLevels ? 'LIVRE' : 'TRILHA'}
+              </button>
+            </div>
+
+            <div style="margin-top: 14px">
+              <button class="btn btn-danger" data-action="reset">
+                Resetar Progresso e Recordes
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.navigate('menu');
+    });
+
+    this.root.querySelector('[data-toggle="sound"]')?.addEventListener('click', () => {
+      this.save = updateSettings(this.save, { soundEnabled: !this.save.settings.soundEnabled });
+      this.applySettings();
+      soundEngine.playUiClick();
+      this.renderSettings();
+    });
+
+    this.root.querySelector('[data-toggle="music"]')?.addEventListener('click', () => {
+      this.save = updateSettings(this.save, { musicEnabled: !this.save.settings.musicEnabled });
+      this.applySettings();
+      soundEngine.playUiClick();
+      this.renderSettings();
+    });
+
+    this.root.querySelector('[data-toggle="haptics"]')?.addEventListener('click', () => {
+      this.save = updateSettings(this.save, { hapticsEnabled: !this.save.settings.hapticsEnabled });
+      this.applySettings();
+      soundEngine.playUiClick();
+      this.renderSettings();
+    });
+
+    this.root.querySelector('[data-toggle="control"]')?.addEventListener('click', () => {
+      const nextMode = this.save.settings.controlMode === 'direct' ? 'relative' : 'direct';
+      this.save = updateSettings(this.save, { controlMode: nextMode });
+      this.applySettings();
+      soundEngine.playUiClick();
+      this.renderSettings();
+    });
+
+    this.root.querySelector('[data-toggle="unlock-all"]')?.addEventListener('click', () => {
+      this.save = updateSettings(this.save, {
+        unlockAllLevels: !this.save.settings.unlockAllLevels,
+      });
+      soundEngine.playUiClick();
+      this.renderSettings();
+    });
+
+    this.root.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
+      if (window.confirm('Deseja apagar todo o progresso no mapa e os recordes locais?')) {
+        this.save = resetProgress(this.save);
+        this.selectedStageId = 'gre_b1_01';
+        soundEngine.playUiClick();
+        this.renderSettings();
+      }
+    });
+  }
+
+  private renderPlayScreen(): void {
+    this.lastRenderedBossBarKey = '';
+    this.root.innerHTML = `
+      <div class="phone-shell">
+        <div class="play-screen">
+          <div class="hud-top">
+            <div class="hud-col" style="flex:1">
+              <span class="hud-label" id="hud-level">OLIMPO • FASE 1</span>
+              <div class="hud-score-row">
+                <span class="hud-value" id="hud-pouch">💰 0</span>
+              </div>
+            </div>
+            <div class="hud-badges" id="hud-badges"></div>
+            <div class="hud-col" style="align-items:flex-end">
+              <span class="hud-label">VIDAS</span>
+              <span class="hud-lives" id="hud-lives">♥♥♥</span>
+            </div>
+            <button class="icon-btn" id="btn-pause" aria-label="Pausar">❚❚</button>
+          </div>
+
+          <div class="boss-bar-wrap" id="boss-bar" style="display:none">
+            <div class="boss-bar-crest">
+              <span class="boss-bar-name" id="boss-name"></span>
+            </div>
+            <div class="boss-bar-frame">
+              <div class="boss-bar-track">
+                <div class="boss-bar-squares" id="boss-hp-squares" aria-label="Vida restante do chefe"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-stage">
+            <canvas id="game-canvas"></canvas>
+            <div class="effects-strip" id="effects-strip"></div>
+
+            <!-- Pre-launch Paddle Selector Arrows (aligned on the paddle line, hidden once phase starts) -->
+            <button
+              class="paddle-nav-arrow left"
+              id="paddle-prev-btn"
+              aria-label="Paddle anterior"
+              title="Trocar Paddle"
+            >‹</button>
+            <button
+              class="paddle-nav-arrow right"
+              id="paddle-next-btn"
+              aria-label="Próximo paddle"
+              title="Trocar Paddle"
+            >›</button>
+
+            <!-- Pre-launch All-Orbs Visual Picker (opens when tapping the resting orb) -->
+            <div id="ball-picker-slot"></div>
+          </div>
+
+          <div id="modal-slot"></div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-pause')?.addEventListener('click', () => {
+      soundEngine.playUiClick();
+      this.engine?.togglePause();
+    });
+
+    const prevPaddleBtn = this.root.querySelector('#paddle-prev-btn');
+    const nextPaddleBtn = this.root.querySelector('#paddle-next-btn');
+    prevPaddleBtn?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    nextPaddleBtn?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    prevPaddleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.ballPickerOpen) {
+        this.ballPickerOpen = false;
+        this.engine?.setBallPickerOpen(false);
+        this.renderBallPickerOverlay();
+      }
+      this.engine?.cyclePaddle(-1);
+    });
+    nextPaddleBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.ballPickerOpen) {
+        this.ballPickerOpen = false;
+        this.engine?.setBallPickerOpen(false);
+        this.renderBallPickerOverlay();
+      }
+      this.engine?.cyclePaddle(1);
+    });
+  }
+
+  private updateHudDom(hud: HudSnapshot): void {
+    const levelEl = this.root.querySelector('#hud-level');
+    const pouchEl = this.root.querySelector('#hud-pouch');
+    const livesEl = this.root.querySelector('#hud-lives');
+    const badgesEl = this.root.querySelector('#hud-badges');
+    const bossBar = this.root.querySelector<HTMLElement>('#boss-bar');
+    const bossName = this.root.querySelector('#boss-name');
+    const bossHpSquares = this.root.querySelector<HTMLElement>('#boss-hp-squares');
+    const effectsStrip = this.root.querySelector('#effects-strip');
+
+    if (levelEl) {
+      levelEl.textContent =
+        hud.encounterKind === 'final_boss'
+          ? `FASE 100 • ${hud.levelName.toUpperCase()}`
+          : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
+    }
+    if (pouchEl) pouchEl.textContent = `💰 ${hud.runLoot.toLocaleString('pt-BR')}`;
+    if (livesEl) livesEl.textContent = '♥'.repeat(Math.max(0, hud.lives));
+
+    // Pre-launch Paddle Selector Arrows: visible ONLY before launch AND when 2+ paddles are unlocked!
+    const prevPaddleBtn = this.root.querySelector<HTMLButtonElement>('#paddle-prev-btn');
+    const nextPaddleBtn = this.root.querySelector<HTMLButtonElement>('#paddle-next-btn');
+    const unlockedPaddleCount = PADDLE_SKINS.filter((p) => isPaddleUnlocked(this.save, p.id)).length;
+    const showPreLaunchArrows =
+      hud.preLaunch && hud.status === 'playing' && unlockedPaddleCount > 1;
+    if (prevPaddleBtn) prevPaddleBtn.style.display = showPreLaunchArrows ? 'flex' : 'none';
+    if (nextPaddleBtn) nextPaddleBtn.style.display = showPreLaunchArrows ? 'flex' : 'none';
+
+    if ((!hud.preLaunch || hud.status !== 'playing') && this.ballPickerOpen) {
+      this.ballPickerOpen = false;
+      this.engine?.setBallPickerOpen(false);
+      this.renderBallPickerOverlay();
+    }
+
+    if (badgesEl) {
+      badgesEl.innerHTML = '';
+    }
+
+    if (bossBar && bossName && bossHpSquares) {
+      if (hud.bossName && hud.bossMaxHp > 0) {
+        bossBar.style.display = 'flex';
+        const barKey = `${hud.bossName}|${hud.bossHp}|${hud.bossMaxHp}`;
+        if (this.lastRenderedBossBarKey !== barKey) {
+          this.lastRenderedBossBarKey = barKey;
+          const model = computeBossHpSquareModel(hud.bossHp, hud.bossMaxHp);
+          bossName.textContent = hud.bossName.toUpperCase();
+          bossHpSquares.style.setProperty('--boss-max-hp', String(model.maxHits));
+          bossHpSquares.classList.toggle('compact', model.compact);
+          bossHpSquares.dataset.remainingHits = String(model.remainingHits);
+          bossHpSquares.dataset.maxHits = String(model.maxHits);
+          bossHpSquares.innerHTML = buildBossHpSquaresMarkup(hud.bossHp, hud.bossMaxHp);
+        }
+      } else {
+        bossBar.style.display = 'none';
+        this.lastRenderedBossBarKey = '';
+      }
+    }
+
+    if (effectsStrip) {
+      effectsStrip.innerHTML = hud.activeEffects
+        .map((eff) => {
+          const meta = POWERUP_META[eff.type];
+          return `
+            <span class="effect-pill" style="color:${meta.color}">
+              ${meta.short} ${Math.ceil(eff.remaining)}s
+            </span>
+          `;
+        })
+        .join('');
+    }
+
+    const modalSlot = this.root.querySelector('#modal-slot');
+    if (!modalSlot || this.dialogueOpen) return;
+
+    if (hud.status === 'playing') {
+      modalSlot.innerHTML = '';
+    } else if (hud.status === 'paused' && !modalSlot.querySelector('[data-modal="paused"]')) {
+      this.renderModalOverlay(hud);
+    }
+  }
+
+  private buildOrbPreviewSvg(ballId: BallSkinId): string {
+    // Unified 3D metallic sphere + cohesive studio specular/halo across Aço, Trovão, and Marduk (zero dashed rings!)
+    if (ballId === 'storm') {
+      return `
+        <svg viewBox="0 0 56 56" class="orb-preview-svg" aria-hidden="true">
+          <defs>
+            <radialGradient id="orb-halo-storm" cx="50%" cy="50%" r="50%">
+              <stop offset="48%" stop-color="rgba(0, 212, 255, 0.42)" />
+              <stop offset="78%" stop-color="rgba(29, 108, 224, 0.16)" />
+              <stop offset="100%" stop-color="rgba(11, 19, 43, 0)" />
+            </radialGradient>
+            <radialGradient id="orb-core-storm" cx="34%" cy="28%" r="68%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="28%" stop-color="#b6f6ff" />
+              <stop offset="62%" stop-color="#2286e8" />
+              <stop offset="88%" stop-color="#0f3478" />
+              <stop offset="100%" stop-color="#071535" />
+            </radialGradient>
+            <linearGradient id="orb-rim-storm" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#e8fcff" />
+              <stop offset="50%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#1e40af" />
+            </linearGradient>
+          </defs>
+          <circle cx="28" cy="28" r="25" fill="url(#orb-halo-storm)" />
+          <circle cx="28" cy="28" r="17" fill="url(#orb-core-storm)" stroke="url(#orb-rim-storm)" stroke-width="1.6" />
+          <ellipse cx="22.5" cy="20.5" rx="5.2" ry="3.2" transform="rotate(-26 22.5 20.5)" fill="rgba(255,255,255,0.58)" />
+          <path d="M29.5 18.5 L25 27.5 L30.2 27.5 L26 37" fill="none" stroke="rgba(230,252,255,0.9)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M16.5 34.5 A14 14 0 0 0 38.5 35.5" fill="none" stroke="rgba(125,232,255,0.42)" stroke-width="1.3" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+    if (ballId === 'marduk') {
+      return `
+        <svg viewBox="0 0 56 56" class="orb-preview-svg" aria-hidden="true">
+          <defs>
+            <radialGradient id="orb-halo-marduk" cx="50%" cy="50%" r="50%">
+              <stop offset="48%" stop-color="rgba(245, 166, 35, 0.42)" />
+              <stop offset="78%" stop-color="rgba(180, 83, 9, 0.16)" />
+              <stop offset="100%" stop-color="rgba(11, 19, 43, 0)" />
+            </radialGradient>
+            <radialGradient id="orb-core-marduk" cx="34%" cy="28%" r="68%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="28%" stop-color="#ffefba" />
+              <stop offset="62%" stop-color="#d98719" />
+              <stop offset="88%" stop-color="#6e3210" />
+              <stop offset="100%" stop-color="#2b1205" />
+            </radialGradient>
+            <linearGradient id="orb-rim-marduk" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff4cc" />
+              <stop offset="50%" stop-color="#f5b942" />
+              <stop offset="100%" stop-color="#7c3a12" />
+            </linearGradient>
+          </defs>
+          <circle cx="28" cy="28" r="25" fill="url(#orb-halo-marduk)" />
+          <circle cx="28" cy="28" r="17" fill="url(#orb-core-marduk)" stroke="url(#orb-rim-marduk)" stroke-width="1.6" />
+          <ellipse cx="22.5" cy="20.5" rx="5.2" ry="3.2" transform="rotate(-26 22.5 20.5)" fill="rgba(255,252,235,0.58)" />
+          <path d="M21 25.5 L35 25.5 M23.5 29.8 L32.5 29.8 M28 20.5 L28 34.5" fill="none" stroke="rgba(105,40,8,0.48)" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M16.5 34.5 A14 14 0 0 0 38.5 35.5" fill="none" stroke="rgba(255,222,130,0.45)" stroke-width="1.3" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+    if (ballId === 'aethel') {
+      return `
+        <svg viewBox="0 0 56 56" class="orb-preview-svg" aria-hidden="true">
+          <defs>
+            <radialGradient id="orb-halo-aethel" cx="50%" cy="50%" r="50%">
+              <stop offset="48%" stop-color="rgba(125, 232, 255, 0.34)" />
+              <stop offset="78%" stop-color="rgba(139, 92, 246, 0.16)" />
+              <stop offset="100%" stop-color="rgba(11, 19, 43, 0)" />
+            </radialGradient>
+            <radialGradient id="orb-core-aethel" cx="34%" cy="28%" r="68%">
+              <stop offset="0%" stop-color="#ffffff" />
+              <stop offset="28%" stop-color="#c6f5ff" />
+              <stop offset="60%" stop-color="#3b5b9e" />
+              <stop offset="86%" stop-color="#19234d" />
+              <stop offset="100%" stop-color="#090e24" />
+            </radialGradient>
+            <linearGradient id="orb-rim-aethel" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fff2b8" />
+              <stop offset="50%" stop-color="#7de8ff" />
+              <stop offset="100%" stop-color="#6d28d9" />
+            </linearGradient>
+          </defs>
+          <circle cx="28" cy="28" r="25" fill="url(#orb-halo-aethel)" />
+          <circle cx="28" cy="28" r="17" fill="url(#orb-core-aethel)" stroke="url(#orb-rim-aethel)" stroke-width="1.6" />
+          <ellipse cx="22.5" cy="20.5" rx="5.2" ry="3.2" transform="rotate(-26 22.5 20.5)" fill="rgba(255,255,255,0.58)" />
+          <circle cx="28" cy="28" r="6.2" fill="none" stroke="rgba(245,185,66,0.78)" stroke-width="1.4" />
+          <circle cx="28" cy="28" r="2.2" fill="#e6fcff" />
+        </svg>
+      `;
+    }
+    // steel (Clássica)
+    return `
+      <svg viewBox="0 0 56 56" class="orb-preview-svg" aria-hidden="true">
+        <defs>
+          <radialGradient id="orb-halo-steel" cx="50%" cy="50%" r="50%">
+            <stop offset="48%" stop-color="rgba(196, 214, 238, 0.34)" />
+            <stop offset="78%" stop-color="rgba(100, 122, 152, 0.14)" />
+            <stop offset="100%" stop-color="rgba(11, 19, 43, 0)" />
+          </radialGradient>
+          <radialGradient id="orb-core-steel" cx="34%" cy="28%" r="68%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="28%" stop-color="#dce5f2" />
+            <stop offset="62%" stop-color="#7c8ea6" />
+            <stop offset="88%" stop-color="#334155" />
+            <stop offset="100%" stop-color="#141c29" />
+          </radialGradient>
+          <linearGradient id="orb-rim-steel" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f8fbff" />
+            <stop offset="50%" stop-color="#9fb1c7" />
+            <stop offset="100%" stop-color="#334155" />
+          </linearGradient>
+        </defs>
+        <circle cx="28" cy="28" r="25" fill="url(#orb-halo-steel)" />
+        <circle cx="28" cy="28" r="17" fill="url(#orb-core-steel)" stroke="url(#orb-rim-steel)" stroke-width="1.6" />
+        <ellipse cx="22.5" cy="20.5" rx="5.2" ry="3.2" transform="rotate(-26 22.5 20.5)" fill="rgba(255,255,255,0.62)" />
+        <path d="M16.5 34.5 A14 14 0 0 0 38.5 35.5" fill="none" stroke="rgba(220,235,255,0.38)" stroke-width="1.3" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+
+  private getOrbStarCount(ballId: BallSkinId): number {
+    return Math.max(0, Math.min(5, getOrbLevel(this.save, ballId)));
+  }
+
+  private renderBallPickerOverlay(): void {
+    const slot = this.root.querySelector('#ball-picker-slot');
+    if (!slot) return;
+
+    if (!this.ballPickerOpen || !this.lastHud?.preLaunch) {
+      slot.innerHTML = '';
+      return;
+    }
+
+    const activeBall = this.save.selectedBall;
+    const count = BALL_SKINS.length;
+    const arcOffsets: Array<{ dx: number; dy: number }> = BALL_SKINS.map((_, idx) => {
+      if (count <= 1) return { dx: 0, dy: -88 };
+      const t = idx / (count - 1); // 0..1
+      const angle = -Math.PI * 0.78 + t * Math.PI * 0.56; // clean upward fan
+      const radiusX = count <= 3 ? 84 : 112;
+      const radiusY = count <= 3 ? 92 : 96;
+      return {
+        dx: Math.round(Math.cos(angle) * radiusX),
+        dy: Math.round(Math.sin(angle) * radiusY),
+      };
+    });
+
+    const orbsHtml = BALL_SKINS.map((b, idx) => {
+      const pos = arcOffsets[idx] ?? { dx: 0, dy: -80 };
+      const unlocked = isOrbUnlocked(this.save, b.id);
+      const starCount = Math.min(5, Math.max(1, this.getOrbStarCount(b.id)));
+      const starsHtml = !unlocked
+        ? '<span class="orb-arc-lock">🔒</span>'
+        : b.upgradeable
+          ? Array.from({ length: starCount }, (_, si) => {
+              const mid = (starCount - 1) / 2;
+              const distFromMid = Math.abs(si - mid);
+              const dropPx = Math.round((mid > 0 ? 1 - distFromMid / mid : 0) * 3.5);
+              return `<span class="orb-arc-star" style="transform:translateY(${dropPx}px)">★</span>`;
+            }).join('')
+          : '';
+
+      return `
+        <button
+          class="ball-arc-item ${b.id === activeBall ? 'selected' : ''} ${unlocked ? '' : 'locked-orb'}"
+          data-pick-ball="${b.id}"
+          style="--orb-dx:${pos.dx}px; --orb-dy:${pos.dy}px; --orb-accent:${b.accent}"
+          aria-label="${this.escapeHtml(b.name)}${unlocked ? '' : ' (Bloqueado)'}"
+          ${unlocked ? '' : 'disabled'}
+        >
+          <span class="ball-arc-sphere">${this.buildOrbPreviewSvg(b.id)}</span>
+          <span class="ball-arc-stars">${starsHtml}</span>
+        </button>
+      `;
+    }).join('');
+
+    slot.innerHTML = `
+      <div class="ball-picker-backdrop" data-ball-picker-close>
+        <div class="ball-arc-anchor" data-ball-picker-tray>
+          ${orbsHtml}
+        </div>
+      </div>
+    `;
+
+    slot.querySelector('[data-ball-picker-close]')?.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    slot.querySelector('[data-ball-picker-close]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if ((e.target as HTMLElement).hasAttribute('data-ball-picker-close')) {
+        this.ballPickerOpen = false;
+        this.engine?.setBallPickerOpen(false);
+        this.renderBallPickerOverlay();
+      }
+    });
+
+    slot.querySelectorAll<HTMLButtonElement>('[data-pick-ball]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const chosen = btn.dataset.pickBall as BallSkinId | undefined;
+        if (chosen) {
+          this.ballPickerOpen = false;
+          this.engine?.setBallPickerOpen(false);
+          this.engine?.selectBall(chosen);
+          this.renderBallPickerOverlay();
+        }
+      });
+    });
+  }
+
+  private openDialogueOverlay(
+    worldId: GodThemeId,
+    lines: BossDialogueLine[],
+    finalActionLabel: string,
+    onDone: () => void,
+    options?: {
+      portraitImage?: string;
+      theme?: BossCinematicTheme;
+    }
+  ): void {
+    this.dialogueOpen = true;
+    this.dialogueLines = lines;
+    this.dialogueStep = 0;
+    this.dialogueActionLabel = finalActionLabel;
+    this.dialoguePortraitImage = options?.portraitImage ?? null;
+    this.dialogueTheme = options?.theme ?? 'zeus';
+    this.onDialogueComplete = onDone;
+    SoundDirector.onBossEntrance(this.dialogueTheme);
+    this.renderDialogueOverlay(worldId);
+  }
+
+  private renderDialogueOverlay(worldId: GodThemeId): void {
+    const modalSlot = this.root.querySelector('#modal-slot');
+    if (!modalSlot) return;
+
+    const world = getWorld(worldId);
+    const lines = this.dialogueLines;
+    const current = lines[this.dialogueStep];
+    if (!current) {
+      this.finishDialogueOverlay();
+      return;
+    }
+
+    const portraitSrc = this.dialoguePortraitImage ?? world.portraitImage;
+    const themeClass = `theme-${this.dialogueTheme}`;
+    const isLast = this.dialogueStep >= lines.length - 1;
+    const dotsHtml = lines
+      .map((_, i) => `<span class="intro-dot ${i === this.dialogueStep ? 'active' : ''}"></span>`)
+      .join('');
+
+    modalSlot.innerHTML = `
+      <div class="intro-backdrop ${themeClass}" data-modal="intro">
+        <img class="intro-full-art" src="${portraitSrc}" alt="${this.escapeHtml(current.speaker)}" />
+        ${
+          this.dialogueTheme === 'iris'
+            ? '<div class="intro-iris-prism"></div><div class="intro-iris-sparkles"></div>'
+            : this.dialogueTheme === 'hades'
+              ? '<div class="intro-hades-mist"></div>'
+              : this.dialogueTheme === 'poseidon'
+                ? '<div class="intro-poseidon-mist"></div>'
+                : this.dialogueTheme === 'athena'
+                  ? '<div class="intro-athena-aura"></div>'
+                  : ''
+        }
+        <div class="intro-art-vignette"></div>
+
+        <div class="intro-dialogue-box">
+          <div class="intro-speaker-row">
+            <span class="intro-speaker-name">${this.escapeHtml(current.speaker)}</span>
+            <span class="intro-speaker-title">${this.escapeHtml(current.title)}</span>
+          </div>
+          <p class="intro-dialogue-text">“${this.escapeHtml(current.text)}”</p>
+          <div class="intro-footer">
+            <div class="intro-dots">${dotsHtml}</div>
+            <div class="intro-btns">
+              <button class="intro-skip-btn" data-intro="skip">Pular</button>
+              <button class="intro-next-btn" data-intro="next">
+                ${isLast ? this.escapeHtml(this.dialogueActionLabel) : 'Próximo ▸'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    modalSlot.querySelector('[data-intro="skip"]')?.addEventListener('click', () => {
+      soundEngine.playUiClick();
+      this.finishDialogueOverlay();
+    });
+
+    modalSlot.querySelector('[data-intro="next"]')?.addEventListener('click', () => {
+      if (isLast) {
+        soundEngine.playLightningStrike();
+        this.finishDialogueOverlay();
+      } else {
+        this.dialogueStep++;
+        soundEngine.playBossVoice();
+        this.renderDialogueOverlay(worldId);
+      }
+    });
+  }
+
+  private finishDialogueOverlay(): void {
+    this.dialogueOpen = false;
+    const modalSlot = this.root.querySelector('#modal-slot');
+    if (modalSlot) modalSlot.innerHTML = '';
+    const cb = this.onDialogueComplete;
+    this.onDialogueComplete = null;
+    if (cb) cb();
+  }
+
+  private renderModalOverlay(hud: HudSnapshot): void {
+    const modalSlot = this.root.querySelector('#modal-slot');
+    if (!modalSlot) return;
+
+    const world = getWorld(hud.worldId);
+    const stats = getWorldStats(this.save, world);
+
+    if (hud.status === 'paused') {
+      modalSlot.innerHTML = `
+        <div class="modal-backdrop" data-modal="paused">
+          <div class="modal-card">
+            <h3 class="modal-title">Jogo Pausado</h3>
+            <p class="modal-sub">${this.escapeHtml(world.name)} — ${this.escapeHtml(hud.levelName)}</p>
+            <div class="modal-actions">
+              <button class="btn btn-primary" data-m="resume">Continuar</button>
+              <button class="btn btn-secondary" data-m="restart">Reiniciar Fase</button>
+              <button class="btn btn-secondary" data-m="levels">Voltar ao Mapa</button>
+              <button class="btn btn-secondary" data-m="menu">Tela Inicial</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modalSlot.querySelector('[data-m="resume"]')?.addEventListener('click', () => {
+        soundEngine.playUiClick();
+        this.engine?.setPaused(false);
+      });
+      modalSlot.querySelector('[data-m="restart"]')?.addEventListener('click', () => {
+        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+      });
+      modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
+        this.leaveGameTo('levels');
+      });
+      modalSlot.querySelector('[data-m="menu"]')?.addEventListener('click', () => {
+        this.leaveGameTo('menu');
+      });
+      return;
+    }
+
+    if (hud.status === 'level_complete' || hud.status === 'campaign_victory') {
+      const starsHtml = [1, 2, 3]
+        .map((n) => `<span style="opacity:${n <= hud.earnedStars ? 1 : 0.22}">★</span>`)
+        .join('');
+
+      const isBossCleared = hud.status === 'campaign_victory';
+      const remainingTo100 = Math.max(0, stats.totalLevels - stats.completedCount);
+
+      let title = 'Fase Concluída!';
+      let sub = `${this.escapeHtml(hud.levelName)} • ${stats.phasesCompleted}/100 fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} subchefes`;
+      if (stats.fullyCompleted) {
+        title = '👑 Panteão 100% Concluído!';
+        sub = 'Você venceu todas as 100 fases, os 5 subchefes e o Encontro Final!';
+      } else if (isBossCleared) {
+        title = '👑 Cume Conquistado!';
+        sub = `Panteão vencido! Restam ${remainingTo100} encontros no mapa para 100%.`;
+      } else if (hud.encounterKind === 'sub_boss') {
+        title = `⚔ ${this.escapeHtml(hud.levelName)} Vencido!`;
+        sub = `As nuvens acima se dissipam! O próximo bloco de 20 fases foi revelado.`;
+      }
+
+      modalSlot.innerHTML = `
+        <div class="modal-backdrop" data-modal="complete">
+          <div class="modal-card">
+            <h3 class="modal-title">${title}</h3>
+            <p class="modal-sub">${sub}</p>
+            <div class="modal-stars">${starsHtml}</div>
+            <div class="modal-loot-row">
+              <span class="modal-loot-chip gold">💰 +${this.lastRunLoot.toLocaleString('pt-BR')} Dracmas na Sacola</span>
+            </div>
+
+            <div class="modal-actions">
+              <button class="btn btn-primary" data-m="levels">Voltar ao Mapa de Fases</button>
+              <button class="btn btn-secondary" data-m="replay">Jogar Fase Novamente</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
+        this.leaveGameTo('levels');
+      });
+      modalSlot.querySelector('[data-m="replay"]')?.addEventListener('click', () => {
+        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+      });
+      return;
+    }
+
+    if (hud.status === 'game_over') {
+      const clapperSvg = `
+        <svg class="ab-inline-clapper" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="9" width="19" height="12" rx="2" stroke="currentColor" stroke-width="1.8" fill="rgba(16,12,9,0.7)" />
+          <path d="M2.5 9L21.5 9L20.5 4.8C20.3 4 19.5 3.5 18.7 3.6L3.6 5.6C2.8 5.7 2.2 6.5 2.4 7.3L2.5 9Z" stroke="currentColor" stroke-width="1.7" fill="rgba(227,182,141,0.22)" />
+          <path d="M7 5.2L9 8.8M12.5 4.5L14.5 8.8M17.5 3.9L19.2 8.8" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10.2 12.4L15.2 15L10.2 17.6V12.4Z" fill="currentColor" />
+        </svg>
+      `;
+
+      const coinsSvg = `
+        <svg class="ab-inline-coins" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <ellipse cx="12" cy="18.2" rx="7.2" ry="2.7" fill="#c9851e" stroke="#633a08" stroke-width="1.1" />
+          <path d="M4.8 15.2V18.2C4.8 19.7 8 20.9 12 20.9C16 20.9 19.2 19.7 19.2 18.2V15.2" fill="#d99726" stroke="#633a08" stroke-width="1.1" />
+          <ellipse cx="12" cy="14.9" rx="7.2" ry="2.7" fill="#f0ba46" stroke="#75460c" stroke-width="1.1" />
+          <path d="M4.8 11.7V14.9C4.8 16.4 8 17.6 12 17.6C16 17.6 19.2 16.4 19.2 14.9V11.7" fill="#e6a732" stroke="#75460c" stroke-width="1.1" />
+          <ellipse cx="12" cy="11.4" rx="7.2" ry="2.7" fill="#f7ca59" stroke="#7a4c10" stroke-width="1.1" />
+          <path d="M4.8 8.3V11.4C4.8 12.9 8 14.1 12 14.1C16 14.1 19.2 12.9 19.2 11.4V8.3" fill="#edb23b" stroke="#7a4c10" stroke-width="1.1" />
+          <ellipse cx="12" cy="8.1" rx="7.2" ry="2.7" fill="#ffe184" stroke="#855514" stroke-width="1.1" />
+        </svg>
+      `;
+
+      const checkSvg = `
+        <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path
+            d="M7.5 18.8L14.8 26.2L28.8 10.2"
+            stroke="currentColor"
+            stroke-width="4.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      `;
+
+      const crossSvg = `
+        <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path
+            d="M9.5 9.5L26.5 26.5M26.5 9.5L9.5 26.5"
+            stroke="currentColor"
+            stroke-width="4.8"
+            stroke-linecap="round"
+          />
+        </svg>
+      `;
+
+      if (this.gameOverStage === 'revive') {
+        const reviveCost = this.getExtraLifeCost();
+        const canBuyLife = this.save.drachmas >= reviveCost;
+        const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
+        const videoLeft = Math.max(0, maxVideoRevives - this.videoRevivesUsedInRun);
+        const canWatchVideo = videoLeft > 0;
+
+        modalSlot.innerHTML = `
+          <div class="ab-band-backdrop" data-modal="end">
+            <div class="ab-band-panel">
+              <div class="ab-band-banner">Mais Vidas</div>
+
+              <div class="ab-band-body">
+                <div class="ab-revive-lead">Ganhe uma</div>
+
+                <div class="ab-life-orb" aria-hidden="true">
+                  <span class="ab-life-orb-core">♥</span>
+                </div>
+
+                <div class="ab-revive-formula">
+                  <span>por um</span>
+                  ${clapperSvg}
+                  <span class="ab-revive-or">(${REWARDED_AD_DURATION_SECONDS}s • ${videoLeft}/${maxVideoRevives}) ou</span>
+                  ${coinsSvg}
+                  <span class="ab-revive-price">${reviveCost.toLocaleString('pt-BR')}.</span>
+                </div>
+
+                <div class="ab-treasury-bar" title="Seu saldo de Dracmas">
+                  <span class="ab-treasury-val">${this.save.drachmas.toLocaleString('pt-BR')}</span>
+                  <span class="ab-treasury-coin">${coinsSvg}</span>
+                </div>
+
+                ${
+                  this.reviveNotice
+                    ? `<div class="revive-notice">${this.escapeHtml(this.reviveNotice)}</div>`
+                    : ''
+                }
+              </div>
+
+              <div class="ab-band-actions">
+                <button
+                  class="ab-sq-btn decline"
+                  data-m="decline-life"
+                  aria-label="Recusar vida extra"
+                  title="Recusar"
+                >
+                  ${crossSvg}
+                </button>
+
+                <button
+                  class="ab-sq-btn accept-video ${canWatchVideo ? '' : 'disabled-sq'}"
+                  data-m="watch-ad-life"
+                  ${canWatchVideo ? '' : 'disabled'}
+                  aria-label="Assistir anúncio de ${REWARDED_AD_DURATION_SECONDS}s para ganhar 1 vida (${videoLeft} restantes)"
+                  title="Vídeo ${REWARDED_AD_DURATION_SECONDS}s (+1 Vida • ${videoLeft}/${maxVideoRevives})"
+                >
+                  ${checkSvg}
+                  <span class="ab-sq-corner">${clapperSvg}</span>
+                </button>
+
+                <button
+                  class="ab-sq-btn accept-coins ${canBuyLife ? '' : 'disabled-sq'}"
+                  data-m="buy-life"
+                  ${canBuyLife ? '' : 'disabled'}
+                  aria-label="Comprar 1 vida por ${reviveCost} Dracmas"
+                  title="Comprar +1 Vida (${reviveCost} Dracmas)"
+                >
+                  ${checkSvg}
+                  <span class="ab-sq-corner">${coinsSvg}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        modalSlot.querySelector('[data-m="decline-life"]')?.addEventListener('click', () => {
+          soundEngine.playUiClick();
+          this.gameOverStage = 'summary';
+          this.reviveNotice = null;
+          this.renderModalOverlay(hud);
+        });
+
+        modalSlot.querySelector('[data-m="watch-ad-life"]')?.addEventListener('click', () => {
+          if (this.adActive) return;
+          soundEngine.playUiClick();
+          this.handleWatchVideoForExtraLife(hud);
+        });
+
+        modalSlot.querySelector('[data-m="buy-life"]')?.addEventListener('click', () => {
+          const cost = this.getExtraLifeCost();
+          const nextSave = spendDrachmas(this.save, cost);
+          if (!nextSave) {
+            this.reviveNotice = 'Dracmas insuficientes para comprar +1 vida.';
+            this.renderModalOverlay(hud);
+            return;
+          }
+          this.save = nextSave;
+          this.reviveNotice = null;
+          if (this.engine?.reviveWithExtraLife()) {
+            modalSlot.innerHTML = '';
+          }
+        });
+        return;
+      }
+
+      // Stage 2: Clean Fim de Jogo band (after clicking ✕) with symbol-only Retry & Map buttons
+      modalSlot.innerHTML = `
+        <div class="ab-band-backdrop" data-modal="end">
+          <div class="ab-band-panel">
+            <div class="ab-band-banner">Fim de Jogo</div>
+
+            <div class="ab-band-body ab-summary-body">
+              <div class="ab-summary-sub">${this.escapeHtml(hud.levelName)}</div>
+              <div class="ab-treasury-bar" title="Dracmas coletadas na fase">
+                <span class="ab-treasury-val">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+                <span class="ab-treasury-coin">${coinsSvg}</span>
+              </div>
+            </div>
+
+            <div class="ab-band-actions ab-band-actions-two">
+              <button
+                class="ab-sq-btn retry-sq"
+                data-m="retry"
+                aria-label="Tentar Novamente"
+                title="Tentar Novamente"
+              >
+                <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                  <path
+                    d="M7.5 18a10.5 10.5 0 1 1 3.1 7.4"
+                    stroke="currentColor"
+                    stroke-width="3.6"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M7.5 11.2V18.6H14.9"
+                    stroke="currentColor"
+                    stroke-width="3.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+
+              <button
+                class="ab-sq-btn map-sq"
+                data-m="levels"
+                aria-label="Voltar ao Mapa"
+                title="Voltar ao Mapa"
+              >
+                <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                  <path
+                    d="M6.5 10.2L14 7L22 10.2L29.5 7V25.8L22 29L14 25.8L6.5 29V10.2Z"
+                    stroke="currentColor"
+                    stroke-width="2.8"
+                    stroke-linejoin="round"
+                  />
+                  <path d="M14 7V25.8" stroke="currentColor" stroke-width="2.6" />
+                  <path d="M22 10.2V29" stroke="currentColor" stroke-width="2.6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modalSlot.querySelector('[data-m="retry"]')?.addEventListener('click', () => {
+        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+      });
+      modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
+        this.leaveGameTo('levels');
+      });
+    }
+  }
+
+  private async handleWatchVideoForExtraLife(hud: HudSnapshot): Promise<void> {
+    this.adActive = true;
+    const prevSound = this.save.settings.soundEnabled;
+    const prevMusic = this.save.settings.musicEnabled;
+    const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
+
+    const result = await showRewardedExtraLifeAd(
+      {
+        onBeforeAd: () => {
+          soundEngine.configure(false, false);
+        },
+        onAfterAd: () => {
+          this.clearActiveAdTimer();
+          soundEngine.configure(prevSound, prevMusic);
+        },
+        mountSimulatedOverlay: ({ durationSeconds, onComplete, onCancel }) => {
+          this.renderSimulatedVideoAd(durationSeconds, maxVideoRevives, onComplete, onCancel);
+        },
+      },
+      this.videoRevivesUsedInRun,
+      maxVideoRevives
+    );
+
+    if (this.screen !== 'playing' || !this.engine) return;
+
+    if (result.rewarded) {
+      this.videoRevivesUsedInRun += 1;
+      this.reviveNotice = null;
+      const modalSlot = this.root.querySelector('#modal-slot');
+      if (this.engine.reviveWithExtraLife() && modalSlot) {
+        modalSlot.innerHTML = '';
+      }
+    } else {
+      this.reviveNotice =
+        result.reason === 'limit_reached'
+          ? `Limite de ${maxVideoRevives} vídeo(s) por partida atingido.`
+          : result.reason === 'dismissed'
+            ? 'Assista o anúncio de 30s até o final para ganhar +1 vida.'
+            : 'Anúncio indisponível no momento. Tente novamente.';
+      if (this.lastHud) {
+        this.renderModalOverlay(this.lastHud);
+      } else {
+        this.renderModalOverlay(hud);
+      }
+    }
+  }
+
+  private renderSimulatedVideoAd(
+    durationSeconds: number,
+    maxVideoRevives: number,
+    onComplete: () => void,
+    onCancel: () => void
+  ): void {
+    const modalSlot = this.root.querySelector('#modal-slot');
+    if (!modalSlot) {
+      onCancel();
+      return;
+    }
+
+    let remaining = durationSeconds;
+    const renderTick = () => {
+      const pct = Math.min(100, Math.round(((durationSeconds - remaining) / durationSeconds) * 100));
+      const countEl = modalSlot.querySelector('#ad-countdown-text');
+      const fillEl = modalSlot.querySelector<HTMLElement>('#ad-progress-fill');
+      if (countEl) {
+        countEl.textContent =
+          remaining > 0 ? `Recompensa em ${remaining}s...` : 'Recompensa liberada! ♥ +1 Vida';
+      }
+      if (fillEl) {
+        fillEl.style.width = `${pct}%`;
+      }
+    };
+
+    modalSlot.innerHTML = `
+      <div class="ad-overlay" data-modal="rewarded-ad">
+        <div class="ad-topbar">
+          <span class="ad-badge">ANÚNCIO PREMIADO • ${durationSeconds}s</span>
+          <button class="ad-close-btn" data-ad="cancel" aria-label="Fechar vídeo">✕</button>
+        </div>
+
+        <div class="ad-stage">
+          <div class="ad-stage-glow"></div>
+          <div class="ad-play-pulse">▶</div>
+          <h4 class="ad-stage-title">Vídeo Premiado (30s) • +1 Vida</h4>
+          <p class="ad-stage-sub">Gancho pronto para Google AdSense H5 Games Ads / AdMob (limite ${maxVideoRevives} por partida).</p>
+          <div class="ad-countdown" id="ad-countdown-text">Recompensa em ${remaining}s...</div>
+          <div class="ad-progress-track">
+            <div class="ad-progress-fill" id="ad-progress-fill" style="width:0%"></div>
+          </div>
+          <button class="ad-dev-skip-btn" data-ad="dev-complete">⏩ Concluir Simulação (Teste)</button>
+        </div>
+
+        <div class="ad-footer-note">
+          Fechar antes dos ${durationSeconds}s cancela a vida extra.
+        </div>
+      </div>
+    `;
+
+    modalSlot.querySelector('[data-ad="cancel"]')?.addEventListener('click', () => {
+      this.clearActiveAdTimer();
+      onCancel();
+    });
+
+    modalSlot.querySelector('[data-ad="dev-complete"]')?.addEventListener('click', () => {
+      this.clearActiveAdTimer();
+      onComplete();
+    });
+
+    this.adTimerId = window.setInterval(() => {
+      remaining -= 1;
+      renderTick();
+      if (remaining <= 0) {
+        this.clearActiveAdTimer();
+        window.setTimeout(() => onComplete(), 250);
+      }
+    }, 1000);
+  }
+
+  private escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+}
+
+const appRoot = document.getElementById('app');
+if (appRoot) {
+  new ArkagodApp(appRoot);
+}

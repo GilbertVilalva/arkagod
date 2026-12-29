@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="hAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f0b64a" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldFrame" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8a5a18"/>
+      <stop offset="50%" stop-color="#fae6b1"/>
+      <stop offset="100%" stop-color="#784b11"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="54" fill="url(#hAura)"/>
+  <!-- Glass bulbs -->
+  <path d="M36 26 L84 26 Q82 52 60 60 Q38 52 36 26 Z" fill="rgba(165,220,255,0.22)" stroke="#e6c88a" stroke-width="2"/>
+  <path d="M36 94 L84 94 Q82 68 60 60 Q38 68 36 94 Z" fill="rgba(165,220,255,0.22)" stroke="#e6c88a" stroke-width="2"/>
+  <!-- Glowing amber sand -->
+  <path d="M44 38 L76 38 Q72 52 60 58 Q48 52 44 38 Z" fill="#ffca57"/>
+  <line x1="60" y1="58" x2="60" y2="86" stroke="#ffe494" stroke-width="2.2"/>
+  <path d="M42 92 Q60 76 78 92 Z" fill="#f0a830"/>
+  <!-- Bronze pillars & caps -->
+  <rect x="28" y="18" width="64" height="9" rx="3" fill="url(#goldFrame)"/>
+  <rect x="28" y="93" width="64" height="9" rx="3" fill="url(#goldFrame)"/>
+  <rect x="33" y="27" width="4" height="66" fill="url(#goldFrame)"/>
+  <rect x="83" y="27" width="4" height="66" fill="url(#goldFrame)"/>
+</svg>

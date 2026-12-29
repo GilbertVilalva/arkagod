@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 140" width="512" height="140">
+  <defs>
+    <linearGradient id="solis-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF2B8"/>
+      <stop offset="28%" stop-color="#E5B24A"/>
+      <stop offset="68%" stop-color="#9A6B1C"/>
+      <stop offset="100%" stop-color="#4A2E07"/>
+    </linearGradient>
+    <linearGradient id="solis-cap" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF6CC"/>
+      <stop offset="35%" stop-color="#DFAC3C"/>
+      <stop offset="72%" stop-color="#8A5C16"/>
+      <stop offset="100%" stop-color="#3E2506"/>
+    </linearGradient>
+    <linearGradient id="solis-enamel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#223561"/>
+      <stop offset="45%" stop-color="#0E1833"/>
+      <stop offset="100%" stop-color="#060B1A"/>
+    </linearGradient>
+    <linearGradient id="solis-cyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7DE8FF" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#7DE8FF" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#7DE8FF" stop-opacity="0.15"/>
+    </linearGradient>
+    <radialGradient id="eclipse-core" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#040712"/>
+      <stop offset="68%" stop-color="#0B132B"/>
+      <stop offset="86%" stop-color="#F5B942"/>
+      <stop offset="100%" stop-color="#FFF4C2"/>
+    </radialGradient>
+  </defs>
+  <!-- Main Classical Obsidian-Navy Body -->
+  <rect x="66" y="24" width="380" height="74" rx="12" fill="url(#solis-enamel)" stroke="url(#solis-gold)" stroke-width="5"/>
+  <!-- Upper Specular Metallic Sheen -->
+  <rect x="76" y="30" width="360" height="14" rx="6" fill="rgba(190,224,255,0.18)"/>
+  <!-- Subtle Ice-Cyan Orbital Hairlines -->
+  <line x1="88" y1="54" x2="196" y2="54" stroke="url(#solis-cyan)" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="316" y1="54" x2="424" y2="54" stroke="url(#solis-cyan)" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="132" cy="68" r="5" fill="none" stroke="#F5B942" stroke-width="1.8" opacity="0.72"/>
+  <circle cx="132" cy="68" r="1.8" fill="#7DE8FF"/>
+  <circle cx="380" cy="68" r="5" fill="none" stroke="#F5B942" stroke-width="1.8" opacity="0.72"/>
+  <circle cx="380" cy="68" r="1.8" fill="#7DE8FF"/>
+  <!-- Left & Right Sculpted Cylindrical End-Caps (Exact Classical Silhouette) -->
+  <path d="M56 20 C24 20 12 40 12 61 C12 82 24 102 56 102 L72 102 L72 20 Z" fill="url(#solis-cap)" stroke="#4A2E07" stroke-width="3"/>
+  <rect x="52" y="18" width="22" height="86" rx="5" fill="url(#solis-gold)" stroke="#523308" stroke-width="2.5"/>
+  <path d="M456 20 C488 20 500 40 500 61 C500 82 488 102 456 102 L440 102 L440 20 Z" fill="url(#solis-cap)" stroke="#4A2E07" stroke-width="3"/>
+  <rect x="438" y="18" width="22" height="86" rx="5" fill="url(#solis-gold)" stroke="#523308" stroke-width="2.5"/>
+  <!-- Horizontal Bronze-Gold Classical Belt + Central Downward V-Notch Crest -->
+  <path d="M72 52 L202 52 L256 106 L310 52 L440 52 L440 70 L318 70 L256 130 L194 70 L72 70 Z" fill="url(#solis-gold)" stroke="#4A2E07" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Inner V-Notch Fracture & Eclipse Core Emblem -->
+  <path d="M214 48 L256 90 L298 48 L286 48 L256 78 L226 48 Z" fill="#0B132B" stroke="#7DE8FF" stroke-width="1.6"/>
+  <circle cx="256" cy="52" r="16" fill="url(#eclipse-core)" stroke="#FFF2B8" stroke-width="2"/>
+  <circle cx="256" cy="52" r="10.5" fill="#060B1A"/>
+  <path d="M242 52 A14 14 0 0 1 270 52" fill="none" stroke="#7DE8FF" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

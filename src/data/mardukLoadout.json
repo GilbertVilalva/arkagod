@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "1.0.0",
+  "bossLoadoutPresets": {
+    "classic_paddle_ref": {
+      "skinId": "classic",
+      "spritePath": "./assets/classic-paddle-ref.jpg",
+      "silhouette": "classical_v_notch",
+      "primaryMetal": "#DFAC3C",
+      "enamel": "#14274D",
+      "accent": "#F5C542",
+      "topBounceGlow": "#F5C542"
+    },
+    "zeus_paddle_ref": {
+      "skinId": "thunder",
+      "spritePath": "./assets/zeus-paddle-ref.jpg",
+      "silhouette": "classical_v_notch",
+      "primaryMetal": "#F5C542",
+      "enamel": "#0E2244",
+      "accent": "#00D4FF",
+      "topBounceGlow": "#00D4FF"
+    },
+    "marduk_paddle_theme": {
+      "skinId": "marduk",
+      "spritePath": "./assets/marduk-paddle-ref.jpg",
+      "silhouette": "classical_v_notch",
+      "primaryMetal": "#D99B26",
+      "enamel": "#0B1E3D",
+      "accent": "#F59E0B",
+      "secondaryAccent": "#14B8A6",
+      "topBounceGlow": "#F5C542"
+    },
+    "marduk_orb_theme": {
+      "skinId": "marduk",
+      "coreColor": "#FFFFFF",
+      "rimColor": "#F59E0B",
+      "secondaryRim": "#14B8A6",
+      "trailColor": "#F59E0B",
+      "sparkColor": "#FDE68A"
+    }
+  },
+  "mardukPaddle": {
+    "unlockBossStageId": "mes_boss_final",
+    "baseChargeMax": 15,
+    "minChargeMax": 10,
+    "convergencePullBase": 0.55,
+    "convergencePullMax": 0.95,
+    "cooldownMs": 900,
+    "transitionDurationSec": 0.52,
+    "flashDurationSec": 0.72,
+    "extraWidthBase": 0,
+    "allowExpand": false
+  },
+  "mardukOrb": {
+    "unlockBossStageId": "mes_boss_final",
+    "saveBounceChanceBase": 0.10,
+    "saveBounceChanceMax": 0.25,
+    "reviveBounceChanceBase": 0.10,
+    "reviveBounceChanceMax": 0.25,
+    "cooldownMs": 1200,
+    "minVerticalVelocityRatio": 0.44,
+    "flashDurationSec": 0.95
+  }
+}

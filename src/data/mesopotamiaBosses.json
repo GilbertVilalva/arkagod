@@ -1,0 +1,192 @@
+{
+  "schemaVersion": "2.0.0",
+  "pantheonId": "mesopotamia",
+  "layoutZones": {
+    "bossZone": { "topRatio": 0.0, "bottomRatio": 0.24 },
+    "gapZone": { "topRatio": 0.24, "bottomRatio": 0.30 },
+    "blocksZone": { "topRatio": 0.30, "bottomRatio": 0.64 },
+    "paddleZone": { "topRatio": 0.84, "bottomRatio": 0.92 },
+    "minGapRatio": 0.06
+  },
+  "subBosses": {
+    "pazuzu": {
+      "stageId": "mes_sub_pazuzu",
+      "blockIndex": 1,
+      "name": "PAZUZU",
+      "subtitle": "Subchefe I • Vento do Deserto",
+      "accentColor": "#F59E0B",
+      "secondaryColor": "#FDE68A",
+      "segments": [
+        { "index": 1, "label": "Sopro do Sudoeste", "hp": 4, "color": "#F59E0B" },
+        { "index": 2, "label": "Tempestade de Areia", "hp": 4, "color": "#FBBF24" },
+        { "index": 3, "label": "Fúria de Pazuzu", "hp": 4, "color": "#FDE68A" }
+      ],
+      "desertGale": {
+        "yRatio": 0.68,
+        "thickness": 220,
+        "accelX": 540,
+        "accelYBias": 62,
+        "carryDurationSec": 0.55,
+        "maxSpeedScale": 1.14,
+        "minVerticalVelocityRatio": 0.36,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 6.4
+      },
+      "vanguardLayout": [
+        "..G..AA..G..",
+        ".AW.G..G.WA.",
+        "..G.BWWB.G..",
+        ".O..A..A..O.",
+        "....G..G...."
+      ],
+      "rewards": {
+        "drachmasBonus": 70,
+        "unlockPoolPowerId": "pazuzu_desert_gale"
+      }
+    },
+    "ishtar": {
+      "stageId": "mes_sub_ishtar",
+      "blockIndex": 2,
+      "name": "ISHTAR",
+      "subtitle": "Subchefe II • Estrela da Guerra",
+      "accentColor": "#14B8A6",
+      "secondaryColor": "#F5C542",
+      "segments": [
+        { "index": 1, "label": "Estrela da Manhã", "hp": 5, "color": "#14B8A6" },
+        { "index": 2, "label": "Lança de Lápis", "hp": 5, "color": "#2DD4BF" },
+        { "index": 3, "label": "Coroa de Vênus", "hp": 4, "color": "#F5C542" }
+      ],
+      "starGravity": {
+        "yRatio": 0.72,
+        "xPositionsRatio": [0.5, 0.34, 0.66],
+        "gravityRadius": 136,
+        "influenceRadius": 136,
+        "slingshotCoreRadius": 24,
+        "coreRadius": 24,
+        "rigidCollision": false,
+        "pullStrength": 620,
+        "swirlStrength": 215,
+        "slingshotBoostScale": 1.14,
+        "slingshotCooldownSec": 0.28,
+        "minVerticalVelocityRatio": 0.36,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 5.8
+      },
+      "vanguardLayout": [
+        "..A..GG..A..",
+        ".GB.W..W.BG.",
+        "..A.GWWG.A..",
+        ".O..B..B..O.",
+        "....A..A...."
+      ],
+      "rewards": {
+        "drachmasBonus": 95,
+        "unlockPoolPowerId": "ishtar_star_gravity"
+      }
+    },
+    "gilgamesh": {
+      "stageId": "mes_sub_gilgamesh",
+      "blockIndex": 3,
+      "name": "GILGAMESH",
+      "subtitle": "Subchefe III • Rei Herói de Uruk",
+      "accentColor": "#F5C542",
+      "secondaryColor": "#F97316",
+      "segments": [
+        { "index": 1, "label": "Muralha de Uruk", "hp": 6, "color": "#F5C542" },
+        { "index": 2, "label": "Correntes Reais", "hp": 5, "color": "#F97316" },
+        { "index": 3, "label": "Sangue Divino", "hp": 5, "color": "#FFF3C4" }
+      ],
+      "urukChains": {
+        "yRatio": 0.715,
+        "xPositionsRatio": [0.5, 0.36, 0.64],
+        "captureRadius": 36,
+        "chainSagPx": 26,
+        "chainHitThickness": 11,
+        "contactDebounceSec": 0.1,
+        "holdDurationSec": 0.5,
+        "launchBoostScale": 1.12,
+        "reentryCooldownSec": 0.65,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 5.8
+      },
+      "vanguardLayout": [
+        ".G.B.AA.B.G.",
+        "A.WW....WW.A",
+        ".B.G.WW.G.B.",
+        ".O..A..A..O.",
+        "....G..G...."
+      ],
+      "rewards": {
+        "drachmasBonus": 120,
+        "unlockPoolPowerId": "gilgamesh_uruk_chains"
+      }
+    },
+    "tiamat": {
+      "stageId": "mes_sub_tiamat",
+      "blockIndex": 4,
+      "name": "TIAMAT",
+      "subtitle": "Subchefe IV • Mãe do Caos",
+      "accentColor": "#FF3B30",
+      "secondaryColor": "#F59E0B",
+      "segments": [
+        { "index": 1, "label": "Escamas do Abismo", "hp": 6, "color": "#FF3B30" },
+        { "index": 2, "label": "Fúria Primordial", "hp": 6, "color": "#F97316" },
+        { "index": 3, "label": "Coração do Caos", "hp": 6, "color": "#F5C542" }
+      ],
+      "chaosWalls": {
+        "globalFullHeight": true,
+        "topYRatio": 0.0,
+        "bottomYRatio": 1.0,
+        "maxInsetPx": 68,
+        "minPlayableWidthPx": 260,
+        "brickSafePaddingPx": 4,
+        "smoothTimeSec": 0.36,
+        "maxSlideSpeed": 220,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 6.2
+      },
+      "vanguardLayout": [
+        "..B.GHHG.B..",
+        "..AW.BB.WA..",
+        "..G.OAAO.G..",
+        "...B.GG.B...",
+        "....A..A...."
+      ],
+      "rewards": {
+        "drachmasBonus": 145,
+        "unlockPoolPowerId": "tiamat_chaos_walls"
+      }
+    }
+  },
+  "finalBoss": {
+    "stageId": "mes_boss_final",
+    "classification": "classified",
+    "classifiedName": "???",
+    "classifiedSubtitle": "SOBERANO DAS TÁBUAS DO DESTINO",
+    "name": "MARDUK",
+    "subtitle": "REI DA BABILÔNIA",
+    "hp": 36,
+    "accentColor": "#F5C542",
+    "secondaryColor": "#00D4FF",
+    "isolateFromSubBossPowers": false,
+    "reorganization": {
+      "idleMinSec": 5.6,
+      "idleMaxSec": 8.4,
+      "telegraphDurationSec": 1.15,
+      "transitionDurationSec": 0.78,
+      "modes": ["column_shift", "mirror_swap", "formation_reconfigure"]
+    },
+    "destinyTablet": {
+      "cooldownPhase1Sec": 3.9,
+      "cooldownPhase2Sec": 3.1,
+      "telegraphDurationSec": 0.72,
+      "speedPhase1": 232,
+      "speedPhase2": 265,
+      "radius": 13,
+      "flashDurationSec": 1.25
+    },
+    "rewards": {
+      "drachmasBonus": 180
+    }
+  }
+}

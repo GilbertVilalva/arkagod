@@ -1,0 +1,101 @@
+{
+  "stageId": "gre_sub_athena",
+  "pantheonId": "greece",
+  "blockIndex": 4,
+  "name": "Subchefe: Atena",
+  "subtitle": "Subchefe IV • Deusa da Sabedoria",
+  "layoutZones": {
+    "athenaZone": { "topRatio": 0.0, "bottomRatio": 0.24 },
+    "gapZone": { "topRatio": 0.24, "bottomRatio": 0.30 },
+    "blocksZone": { "topRatio": 0.30, "bottomRatio": 0.64 },
+    "paddleZone": { "topRatio": 0.84, "bottomRatio": 0.92 },
+    "minGapRatio": 0.06
+  },
+  "segments": [
+    {
+      "index": 1,
+      "label": "Égide de Bronze",
+      "hp": 6,
+      "color": "#F5C542"
+    },
+    {
+      "index": 2,
+      "label": "Coruja de Prata",
+      "hp": 6,
+      "color": "#E2E8F0"
+    },
+    {
+      "index": 3,
+      "label": "Sabedoria Imutável",
+      "hp": 6,
+      "color": "#00D4FF"
+    }
+  ],
+  "refAssetsSlot": {
+    "slotId": "athena_ref_assets",
+    "battleSpritePath": "./assets/athena-boss.jpg",
+    "portraitImagePath": "./assets/athena-portrait.jpg",
+    "shieldAssetId": "athena_shield_ref",
+    "shieldSpritePath": "./assets/athena-shield-ref.jpg",
+    "classicPaddleAssetId": "classic_paddle_ref",
+    "classicPaddleSpritePath": "./assets/classic-paddle-ref.jpg",
+    "fallbackMode": "procedural_aegis_crest",
+    "referenceAssetCount": 3
+  },
+  "shieldConfig": {
+    "name": "Escudo de Atena",
+    "assetId": "athena_shield_ref",
+    "spritePath": "./assets/athena-shield-ref.jpg",
+    "shape": "domed_aegis_ellipse",
+    "yRatio": 0.6775,
+    "widthRatio": 0.66,
+    "minWidthRatio": 0.60,
+    "maxWidthRatio": 0.78,
+    "width": 296,
+    "height": 84,
+    "thickness": 84,
+    "bellyDepth": 0,
+    "archHeight": 24,
+    "horizontalMargin": 36,
+    "horizontalPositionsRatio": [0.5, 0.45, 0.55],
+    "driftAmplitudePx": 16,
+    "driftSpeedRad": 0.95,
+    "idleDurationSec": 1.75,
+    "telegraphDurationSec": 0.65,
+    "activeDurationSec": 5.4,
+    "unbreakable": true,
+    "fullRepulsion": true,
+    "contactDebounceSec": 0.08,
+    "minVerticalVelocityRatio": 0.28,
+    "rimColor": "#E5B94C",
+    "coreColor": "#0F1C38",
+    "crestColor": "#F7E6B5",
+    "accentColor": "#00D4FF"
+  },
+  "poolEntry": {
+    "powerId": "athena_shield",
+    "name": "Escudo de Atena",
+    "sourceSubBossStageId": "gre_sub_athena",
+    "unlockAfterBlockIndex": 4,
+    "scaleByPhaseNumber": false,
+    "unbreakable": true,
+    "fullRepulsion": true
+  },
+  "vanguardLayout": [
+    ".G.B.GG.B.G.",
+    "A.WW....WW.A",
+    ".B.O.GG.O.B.",
+    "..A.B..B.A..",
+    "....G..G...."
+  ],
+  "rewards": {
+    "drachmasBonus": 130,
+    "unlockLoadoutIds": ["gold"],
+    "unlockPoolPowerId": "athena_shield",
+    "nextStageId": "gre_b5_01"
+  },
+  "monetization": {
+    "rewardedAdDurationSeconds": 30,
+    "maxVideoRevivesPerMatch": 1
+  }
+}

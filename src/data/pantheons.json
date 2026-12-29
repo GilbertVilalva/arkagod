@@ -1,0 +1,367 @@
+{
+  "schemaVersion": "2.0.0",
+  "progressionRule": {
+    "phasesPerBlock": 20,
+    "blocksPerPantheon": 5,
+    "subBossAfterEachBlock": true,
+    "subBossBeforeFinalBoss": false,
+    "finalBossAfterPhase": 100,
+    "finalBossHpMultiplier": 2.0,
+    "finalBossPowerFrequencyScale": 0.52,
+    "loadoutRule": {
+      "maxEquippedPaddles": 1,
+      "maxEquippedOrbs": 1
+    },
+    "monetization": {
+      "rewardedAdDurationSeconds": 30,
+      "maxVideoRevivesPerMatch": 2,
+      "drachmaReviveLadder": [50, 100, 200, 400, 800]
+    }
+  },
+  "pantheons": [
+    {
+      "id": "greece",
+      "order": 1,
+      "waveType": "high_fame",
+      "fameTier": "Muito Alto",
+      "role": "Soft launch, conversão imediata e tutorial natural",
+      "name": "Grécia — Olimpo",
+      "shortName": "Grécia",
+      "godName": "ZEUS",
+      "finalBossId": "gre_boss_final",
+      "finalBossClassification": "revealed",
+      "finalBossStatus": "active",
+      "finalBossName": "ZEUS",
+      "finalBossTitle": "DEUS DO TROVÃO",
+      "finalBossConfig": {
+        "stageId": "gre_boss_final",
+        "displayLabel": "ZEUS — DEUS DO TROVÃO",
+        "subBossHpReference": 18,
+        "hpMultiplier": 2.0,
+        "hp": 36,
+        "finalBossPowerFrequencyScale": 0.85,
+        "finalBossCooldownRangeSec": [14, 18],
+        "subBossMechanicsEnabled": true,
+        "hasPrecedingSubBoss": false
+      },
+      "playable": true,
+      "arenaImage": "./assets/arena-zeus.png",
+      "portraitImage": "./assets/arena-zeus.png",
+      "mapBgImage": "./assets/zeus-map-bg.jpg",
+      "backdropImage": "./assets/zeus-bg.jpg",
+      "theme": {
+        "bgHex": "#0B132B",
+        "bgTop": "#070D1F",
+        "bgBottom": "#111D3D",
+        "accent": "#F5C542",
+        "secondary": "#00D4FF",
+        "danger": "#FF3B30",
+        "brickGold": "#F5C542",
+        "brickCyan": "#00D4FF",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "olympus_storm"
+      },
+      "blocks": [
+        {
+          "blockIndex": 1,
+          "blockId": "gre_b1",
+          "name": "Portões do Olimpo",
+          "phaseRange": [1, 20],
+          "subBoss": {
+            "stageId": "gre_sub_iris",
+            "name": "ÍRIS",
+            "title": "Subchefe I • Mensageira do Arco-Íris",
+            "hp": 12,
+            "accent": "#00D4FF",
+            "unlockReward": "fiery"
+          }
+        },
+        {
+          "blockIndex": 2,
+          "blockId": "gre_b2",
+          "name": "Bosques de Prata",
+          "phaseRange": [21, 40],
+          "subBoss": {
+            "stageId": "gre_sub_hades",
+            "name": "HADES",
+            "title": "Subchefe II • Senhor do Submundo",
+            "hp": 14,
+            "accent": "#A855F7",
+            "unlockReward": "frost"
+          }
+        },
+        {
+          "blockIndex": 3,
+          "blockId": "gre_b3",
+          "name": "Cidadela Abissal",
+          "phaseRange": [41, 60],
+          "subBoss": {
+            "stageId": "gre_sub_poseidon",
+            "name": "POSEIDON",
+            "title": "Subchefe III • Senhor dos Mares",
+            "hp": 16,
+            "accent": "#00D4FF",
+            "unlockReward": "solar"
+          }
+        },
+        {
+          "blockIndex": 4,
+          "blockId": "gre_b4",
+          "name": "Bastião da Sabedoria",
+          "phaseRange": [61, 80],
+          "subBoss": {
+            "stageId": "gre_sub_athena",
+            "name": "ATENA",
+            "title": "Subchefe IV • Deusa da Sabedoria",
+            "hp": 18,
+            "accent": "#F5C542",
+            "unlockReward": "gold"
+          }
+        },
+        {
+          "blockIndex": 5,
+          "blockId": "gre_b5",
+          "name": "Cume das Tempestades",
+          "phaseRange": [81, 100],
+          "subBoss": null
+        }
+      ]
+    },
+    {
+      "id": "mesopotamia",
+      "order": 2,
+      "waveType": "niche_discovery",
+      "fameTier": "Menos Conhecido",
+      "role": "Surpresa histórica e estética rara em brick breaker",
+      "name": "Mesopotâmia — Babilônia",
+      "shortName": "Mesopotâmia",
+      "godName": "???",
+      "finalBossId": "mes_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "???",
+      "finalBossTitle": "Encontro Final • Classificado",
+      "playable": true,
+      "unlockAfterPantheonId": "greece",
+      "arenaImage": "./assets/arena-mesopotamia.png",
+      "portraitImage": "./assets/marduk-boss.jpg",
+      "mapBgImage": "./assets/mesopotamia-bg.jpg",
+      "backdropImage": "./assets/mesopotamia-bg.jpg",
+      "theme": {
+        "bgHex": "#140F0A",
+        "bgTop": "#0D0906",
+        "bgBottom": "#21160C",
+        "accent": "#F59E0B",
+        "secondary": "#14B8A6",
+        "danger": "#FF3B30",
+        "brickGold": "#F59E0B",
+        "brickCyan": "#14B8A6",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "ziggurat_embers"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "mes_b1", "name": "Portas de Ishtar", "phaseRange": [1, 20], "subBoss": { "stageId": "mes_sub_pazuzu", "name": "PAZUZU", "title": "Subchefe I • Vento do Deserto", "hp": 12, "accent": "#F59E0B" } },
+        { "blockIndex": 2, "blockId": "mes_b2", "name": "Jardins Suspensos", "phaseRange": [21, 40], "subBoss": { "stageId": "mes_sub_ishtar", "name": "ISHTAR", "title": "Subchefe II • Estrela da Guerra", "hp": 14, "accent": "#14B8A6" } },
+        { "blockIndex": 3, "blockId": "mes_b3", "name": "Muralhas de Uruk", "phaseRange": [41, 60], "subBoss": { "stageId": "mes_sub_gilgamesh", "name": "GILGAMESH", "title": "Subchefe III • Rei Herói de Uruk", "hp": 16, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "mes_b4", "name": "Abismo Primordial", "phaseRange": [61, 80], "subBoss": { "stageId": "mes_sub_tiamat", "name": "TIAMAT", "title": "Subchefe IV • Mãe do Caos", "hp": 18, "accent": "#FF3B30" } },
+        { "blockIndex": 5, "blockId": "mes_b5", "name": "Zigurate Supremo", "phaseRange": [81, 100], "subBoss": null }
+      ]
+    },
+    {
+      "id": "aethel",
+      "order": 3,
+      "waveType": "niche_discovery",
+      "fameTier": "Original ArkaGod",
+      "role": "Domínio cósmico autoral de arquitetos estelares, órbitas e eclipses",
+      "name": "Aethel — O Panteão Astral",
+      "shortName": "Aethel",
+      "godName": "ARCHON SOLIS",
+      "finalBossId": "aet_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "ARCHON SOLIS",
+      "finalBossTitle": "O Soberano do Eclipse",
+      "playable": true,
+      "unlockAfterPantheonId": "mesopotamia",
+      "arenaImage": "./assets/arena-aethel.png",
+      "portraitImage": "./assets/archon-solis-boss.jpg",
+      "mapBgImage": "./assets/aethel-map-bg.jpg",
+      "backdropImage": "./assets/aethel-map-bg.jpg",
+      "theme": {
+        "bgHex": "#0B132B",
+        "bgTop": "#070C1D",
+        "bgBottom": "#131D3E",
+        "accent": "#F5B942",
+        "secondary": "#7DE8FF",
+        "danger": "#FF3B30",
+        "brickGold": "#F5B942",
+        "brickCyan": "#7DE8FF",
+        "brickDanger": "#8B5CF6",
+        "atmosphere": "astral_eclipse"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "aet_b1", "name": "Anéis do Horizonte", "phaseRange": [1, 20], "subBoss": { "stageId": "aet_sub_vaelen", "name": "VAELEN", "title": "Subchefe I • O Compasso do Horizonte", "hp": 14, "accent": "#F5B942" } },
+        { "blockIndex": 2, "blockId": "aet_b2", "name": "Poço de Prisma", "phaseRange": [21, 40], "subBoss": { "stageId": "aet_sub_soryn", "name": "SORYN", "title": "Subchefe II • O Poço de Prisma", "hp": 16, "accent": "#7DE8FF" } },
+        { "blockIndex": 3, "blockId": "aet_b3", "name": "Pêndulos de Éter", "phaseRange": [41, 60], "subBoss": { "stageId": "aet_sub_kaelor", "name": "KAELOR", "title": "Subchefe III • A Corrente de Éter", "hp": 18, "accent": "#8B5CF6" } },
+        { "blockIndex": 4, "blockId": "aet_b4", "name": "Maré de Cinzas", "phaseRange": [61, 80], "subBoss": { "stageId": "aet_sub_nyra", "name": "NYRA", "title": "Subchefe IV • A Maré de Cinzas", "hp": 20, "accent": "#A78BFA" } },
+        { "blockIndex": 5, "blockId": "aet_b5", "name": "Coroa do Eclipse", "phaseRange": [81, 100], "subBoss": null }
+      ]
+    },
+    {
+      "id": "egypt",
+      "order": 4,
+      "waveType": "high_fame",
+      "fameTier": "Muito Alto",
+      "role": "Reconhecimento massivo e apelo global",
+      "name": "Egito — Vale dos Reis",
+      "shortName": "Egito",
+      "godName": "???",
+      "finalBossId": "egy_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "???",
+      "finalBossTitle": "Encontro Final • Classificado",
+      "playable": false,
+      "unlockAfterPantheonId": "aethel",
+      "arenaImage": "./assets/arena-zeus.png",
+      "portraitImage": "./assets/arena-zeus.png",
+      "mapBgImage": "./assets/arena-zeus.png",
+      "theme": {
+        "bgHex": "#141008",
+        "bgTop": "#0B0804",
+        "bgBottom": "#241B0B",
+        "accent": "#FFD700",
+        "secondary": "#F59E0B",
+        "danger": "#FF3B30",
+        "brickGold": "#FFD700",
+        "brickCyan": "#38BDF8",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "solar_sands"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "egy_b1", "name": "Dunas de Gizé", "phaseRange": [1, 20], "subBoss": { "stageId": "egy_sub_01", "name": "SOBEK", "title": "Subchefe I • Presa do Nilo", "hp": 38, "accent": "#F59E0B" } },
+        { "blockIndex": 2, "blockId": "egy_b2", "name": "Templo de Karnak", "phaseRange": [21, 40], "subBoss": { "stageId": "egy_sub_02", "name": "SEKHMET", "title": "Subchefe II • Chama Escarlate", "hp": 44, "accent": "#FF3B30" } },
+        { "blockIndex": 3, "blockId": "egy_b3", "name": "Câmara da Balança", "phaseRange": [41, 60], "subBoss": { "stageId": "egy_sub_03", "name": "ANÚBIS", "title": "Subchefe III • Guardião das Almas", "hp": 50, "accent": "#FFD700" } },
+        { "blockIndex": 4, "blockId": "egy_b4", "name": "Céus de Hórus", "phaseRange": [61, 80], "subBoss": { "stageId": "egy_sub_04", "name": "HÓRUS", "title": "Subchefe IV • Olho Dourado", "hp": 56, "accent": "#38BDF8" } },
+        { "blockIndex": 5, "blockId": "egy_b5", "name": "Barca Solar de Duat", "phaseRange": [81, 100], "subBoss": { "stageId": "egy_sub_05", "name": "APÓFIS", "title": "Subchefe V • Serpente da Noite", "hp": 62, "accent": "#FF3B30" } }
+      ]
+    },
+    {
+      "id": "mesoamerica",
+      "order": 5,
+      "waveType": "niche_discovery",
+      "fameTier": "Menos Conhecido",
+      "role": "Ritmo agressivo, geometria forte e blocos de jade",
+      "name": "Mesoamérica — Tenochtitlán",
+      "shortName": "Mesoamérica",
+      "godName": "???",
+      "finalBossId": "mao_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "???",
+      "finalBossTitle": "Encontro Final • Classificado",
+      "playable": false,
+      "unlockAfterPantheonId": "egypt",
+      "arenaImage": "./assets/arena-poseidon.png",
+      "portraitImage": "./assets/arena-poseidon.png",
+      "mapBgImage": "./assets/arena-poseidon.png",
+      "theme": {
+        "bgHex": "#081410",
+        "bgTop": "#040B09",
+        "bgBottom": "#0F241C",
+        "accent": "#10F5A0",
+        "secondary": "#F5C542",
+        "danger": "#FF3B30",
+        "brickGold": "#F5C542",
+        "brickCyan": "#10F5A0",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "jade_jungle_fire"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "mao_b1", "name": "Selva de Jade", "phaseRange": [1, 20], "subBoss": { "stageId": "mao_sub_01", "name": "TLÁLOC", "title": "Subchefe I • Chuva de Obsidiana", "hp": 42, "accent": "#10F5A0" } },
+        { "blockIndex": 2, "blockId": "mao_b2", "name": "Pirâmide da Lua", "phaseRange": [21, 40], "subBoss": { "stageId": "mao_sub_02", "name": "CAMAZOTZ", "title": "Subchefe II • Sombra da Caverna", "hp": 48, "accent": "#FF3B30" } },
+        { "blockIndex": 3, "blockId": "mao_b3", "name": "Altar de Xibalbá", "phaseRange": [41, 60], "subBoss": { "stageId": "mao_sub_03", "name": "TEZCATLIPOCA", "title": "Subchefe III • Espelho Fumegante", "hp": 54, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "mao_b4", "name": "Forja do Quinto Sol", "phaseRange": [61, 80], "subBoss": { "stageId": "mao_sub_04", "name": "HUITZILOPOCHTLI", "title": "Subchefe IV • Sol de Guerra", "hp": 60, "accent": "#FF3B30" } },
+        { "blockIndex": 5, "blockId": "mao_b5", "name": "Cume da Serpente", "phaseRange": [81, 100], "subBoss": { "stageId": "mao_sub_05", "name": "KUKULKÁN", "title": "Subchefe V • Vento Esmeralda", "hp": 66, "accent": "#10F5A0" } }
+      ]
+    },
+    {
+      "id": "norse",
+      "order": 6,
+      "waveType": "high_fame",
+      "fameTier": "Muito Alto",
+      "role": "Retenção de mid/late game e loadouts pesados",
+      "name": "Nórdica — Asgard",
+      "shortName": "Nórdica",
+      "godName": "???",
+      "finalBossId": "nor_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "???",
+      "finalBossTitle": "Encontro Final • Classificado",
+      "playable": false,
+      "unlockAfterPantheonId": "mesoamerica",
+      "arenaImage": "./assets/arena-poseidon.png",
+      "portraitImage": "./assets/arena-poseidon.png",
+      "mapBgImage": "./assets/arena-poseidon.png",
+      "theme": {
+        "bgHex": "#07131E",
+        "bgTop": "#040A12",
+        "bgBottom": "#0E2236",
+        "accent": "#38F2C0",
+        "secondary": "#CBD5E1",
+        "danger": "#FF3B30",
+        "brickGold": "#CBD5E1",
+        "brickCyan": "#38F2C0",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "aurora_frost"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "nor_b1", "name": "Fiordes de Midgard", "phaseRange": [1, 20], "subBoss": { "stageId": "nor_sub_01", "name": "FENRIR", "title": "Subchefe I • Lobo das Correntes", "hp": 46, "accent": "#CBD5E1" } },
+        { "blockIndex": 2, "blockId": "nor_b2", "name": "Gelo de Jotunheim", "phaseRange": [21, 40], "subBoss": { "stageId": "nor_sub_02", "name": "LOKI", "title": "Subchefe II • Tecelão de Enganos", "hp": 52, "accent": "#38F2C0" } },
+        { "blockIndex": 3, "blockId": "nor_b3", "name": "Ponte de Bifrost", "phaseRange": [41, 60], "subBoss": { "stageId": "nor_sub_03", "name": "HEIMDALL", "title": "Subchefe III • Sentinela da Aurora", "hp": 58, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "nor_b4", "name": "Salão de Valhalla", "phaseRange": [61, 80], "subBoss": { "stageId": "nor_sub_04", "name": "FREYA", "title": "Subchefe IV • Rainha das Valquírias", "hp": 64, "accent": "#38F2C0" } },
+        { "blockIndex": 5, "blockId": "nor_b5", "name": "Tempestade de Mjölnir", "phaseRange": [81, 100], "subBoss": { "stageId": "nor_sub_05", "name": "THOR", "title": "Subchefe V • Martelo do Trovão", "hp": 70, "accent": "#00D4FF" } }
+      ]
+    },
+    {
+      "id": "yoruba",
+      "order": 7,
+      "waveType": "niche_discovery",
+      "fameTier": "Menos Conhecido",
+      "role": "Identidade marcante e alta diferenciação cultural",
+      "name": "Yorubá — Ilê-Ifé",
+      "shortName": "Yorubá",
+      "godName": "???",
+      "finalBossId": "yor_boss_final",
+      "finalBossClassification": "classified",
+      "finalBossStatus": "locked",
+      "finalBossName": "???",
+      "finalBossTitle": "Encontro Final • Classificado",
+      "playable": false,
+      "unlockAfterPantheonId": "norse",
+      "arenaImage": "./assets/arena-hades.png",
+      "portraitImage": "./assets/arena-hades.png",
+      "mapBgImage": "./assets/arena-hades.png",
+      "theme": {
+        "bgHex": "#0E0A1C",
+        "bgTop": "#080512",
+        "bgBottom": "#1B1233",
+        "accent": "#D97706",
+        "secondary": "#FF3B30",
+        "danger": "#FF3B30",
+        "brickGold": "#D97706",
+        "brickCyan": "#F5C542",
+        "brickDanger": "#FF3B30",
+        "atmosphere": "crimson_thunder"
+      },
+      "blocks": [
+        { "blockIndex": 1, "blockId": "yor_b1", "name": "Encruzilhadas de Ferro", "phaseRange": [1, 20], "subBoss": { "stageId": "yor_sub_01", "name": "EXU", "title": "Subchefe I • Guardião dos Caminhos", "hp": 50, "accent": "#FF3B30" } },
+        { "blockIndex": 2, "blockId": "yor_b2", "name": "Forjas de Ogum", "phaseRange": [21, 40], "subBoss": { "stageId": "yor_sub_02", "name": "OGUM", "title": "Subchefe II • Senhor do Ferro", "hp": 56, "accent": "#D97706" } },
+        { "blockIndex": 3, "blockId": "yor_b3", "name": "Ventos de Iansã", "phaseRange": [41, 60], "subBoss": { "stageId": "yor_sub_03", "name": "IANSÃ", "title": "Subchefe III • Fúria das Tempestades", "hp": 62, "accent": "#FF3B30" } },
+        { "blockIndex": 4, "blockId": "yor_b4", "name": "Águas de Oxum", "phaseRange": [61, 80], "subBoss": { "stageId": "yor_sub_04", "name": "OXUM", "title": "Subchefe IV • Espelho de Bronze", "hp": 68, "accent": "#F5C542" } },
+        { "blockIndex": 5, "blockId": "yor_b5", "name": "Pedreira Sagrada", "phaseRange": [81, 100], "subBoss": { "stageId": "yor_sub_05", "name": "OXÓSSI", "title": "Subchefe V • Flecha Certeira", "hp": 74, "accent": "#D97706" } }
+      ]
+    }
+  ]
+}

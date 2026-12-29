@@ -1,0 +1,41 @@
+# Dependencies & caches
+node_modules/
+.npm/
+.cache/
+*.tsbuildinfo
+
+# Vite & web build outputs
+dist/
+dist-ssr/
+*.local
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+google-services.json
+
+# Android / Gradle / Capacitor generated outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/res/xml/config.xml
+android/.idea/
+android/*.iml
+android/app/*.iml
+
+# Logs & OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,273 @@
+import { SoundDirector, SoundDirectorCore } from './audio';
+import { computeDestinyProximityState } from './destinyProximity';
+import { buildLevelBricks } from './levels';
+import { getFinalBossRevealState } from './mapProgression';
+import {
+  ArenaReorganizationDirector,
+  computePaddleTargetWithInversion,
+  computePhaseReorganizationIdleSec,
+  createInitialPaddleInversionState,
+  MESO_FINAL_BOSS_CONFIG,
+  resolveBallsDuringReorganization,
+  shouldRunArenaReorganization,
+  stepPaddleInversionFlash,
+  togglePaddleInversion,
+} from './mardukBoss';
+import {
+  createEmptyPantheonPowerPool,
+  getEligibleSubBossPowersForStage,
+} from './subBossPowerPool';
+import type { Ball, SaveData } from './types';
+import { MESOPOTAMIA_WORLD } from './worlds/mesopotamia';
+import { ZEUS_WORLD } from './worlds/zeus';
+
+function assert(cond: boolean, message: string): void {
+  if (!cond) {
+    throw new Error(`ASSERTION FAILED: ${message}`);
+  }
+}
+
+export function runMardukFinalBossTests(): { passed: number; summary: string[] } {
+  const summary: string[] = [];
+
+  // 1) Final Boss Secrecy, HP >= 2x Sub-Boss, Isolation from Sub-Boss Powers, & N-1 without Sub-Boss
+  {
+    const finalStage = MESOPOTAMIA_WORLD.levels.find((l) => l.stageId === 'mes_boss_final');
+    assert(Boolean(finalStage && finalStage.boss), 'Mesopotamia final boss stage must exist');
+    assert(MESO_FINAL_BOSS_CONFIG.hp >= 36, `Final boss HP must be >= 2x max sub-boss (36), got ${MESO_FINAL_BOSS_CONFIG.hp}`);
+    assert(
+      MESO_FINAL_BOSS_CONFIG.isolateFromSubBossPowers === false,
+      'Marduk must inherit Mesopotamia sub-boss powers just like Zeus in Greece'
+    );
+    const mardukPowers = getEligibleSubBossPowersForStage(
+      createEmptyPantheonPowerPool('mesopotamia'),
+      5,
+      'final_boss'
+    );
+    assert(
+      mardukPowers.length === 4,
+      `Marduk final battle must summon all 4 Mesopotamia sub-boss powers, got ${mardukPowers.length}`
+    );
+
+    const block5 = MESOPOTAMIA_WORLD.blocks.find((b) => b.blockIndex === 5);
+    assert(Boolean(block5 && !block5.subBoss), 'Level N-1 (Block 5) must NOT have a sub-boss');
+
+    // Final Boss reveal progression: classified while locked -> revealed when facing him -> defeated with name + thumbnail!
+    assert(
+      finalStage!.boss!.name === 'MARDUK' && Boolean(finalStage!.boss!.portraitImage),
+      'Final boss battle must display MARDUK and carry portrait thumbnail'
+    );
+    const makeSave = (completedStageIds: string[]): SaveData => {
+      const stages: SaveData['stages'] = {};
+      for (const id of completedStageIds) {
+        stages[id] = { completed: true, stars: 3, bestScore: 5000 };
+      }
+      return {
+        schemaVersion: '3.0.0',
+        unlockedByWorld: {},
+        stages,
+        levels: {},
+        pantheonPowerPools: {},
+        seenDomainIntros: {},
+        drachmas: 0,
+        powerLevels: {} as SaveData['powerLevels'],
+        paddleLevels: {} as SaveData['paddleLevels'],
+        orbLevels: {} as SaveData['orbLevels'],
+        selectedPaddle: 'classic',
+        selectedBall: 'steel',
+        highScores: [],
+        settings: {
+          soundEnabled: true,
+          musicEnabled: true,
+          hapticsEnabled: true,
+          controlMode: 'direct',
+          unlockAllLevels: false,
+        },
+      };
+    };
+    const lockedSave = makeSave(['mes_b1_01']);
+    assert(
+      getFinalBossRevealState(lockedSave, MESOPOTAMIA_WORLD) === 'classified',
+      'Locked final boss must stay classified on the map'
+    );
+    const readySave = makeSave([
+      'mes_sub_pazuzu',
+      'mes_sub_ishtar',
+      'mes_sub_gilgamesh',
+      'mes_sub_tiamat',
+      'mes_b5_20',
+    ]);
+    assert(
+      getFinalBossRevealState(readySave, MESOPOTAMIA_WORLD) === 'revealed',
+      'Final boss must become revealed when it is time to face him'
+    );
+    const defeatedSave = makeSave([
+      'mes_sub_pazuzu',
+      'mes_sub_ishtar',
+      'mes_sub_gilgamesh',
+      'mes_sub_tiamat',
+      'mes_b5_20',
+      'mes_boss_final',
+      'gre_boss_final',
+    ]);
+    assert(
+      getFinalBossRevealState(defeatedSave, MESOPOTAMIA_WORLD) === 'defeated' &&
+        getFinalBossRevealState(defeatedSave, ZEUS_WORLD) === 'defeated',
+      'Defeated final bosses must enter defeated state showing name + thumbnail'
+    );
+
+    // Scope rule: Reorganization ONLY in Mesopotamia regular phases — NEVER on Final Boss or Sub-Bosses!
+    assert(shouldRunArenaReorganization('mesopotamia', 'phase') === true, 'Reorganization MUST run on Mesopotamia regular phases');
+    assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === false, 'Reorganization MUST NOT run on the Final Boss');
+    assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === false, 'Reorganization MUST NOT run on Sub-Bosses');
+    assert(shouldRunArenaReorganization('greece', 'phase') === false, 'Reorganization MUST NOT run on Greece');
+    assert(
+      computePhaseReorganizationIdleSec(0.05) > computePhaseReorganizationIdleSec(0.95),
+      'Regular-phase reorganization cadence must scale smoothly with proximity to the final boss'
+    );
+    summary.push('1. Revelação progressiva do Chefe Final (oculto → nome na luta → nome+thumbnail após derrota), HP 36, N-1 sem subchefe e Reorganização exclusiva das fases: OK');
+  }
+
+  // 2) ArenaReorganizationDirector — Regular-Phase Grid (topOffset=76), 3 Modes, Smooth Glide, Zero Overlap
+  {
+    const regularStage = MESOPOTAMIA_WORLD.levels.find((l) => l.stageId === 'mes_b5_19')!;
+    const director = new ArenaReorganizationDirector(450, 800);
+    director.configureForStage(76, 11, computePhaseReorganizationIdleSec(0.95));
+    const bricks = buildLevelBricks(regularStage, 450, 76);
+    assert(bricks.length >= 16, `Expected full regular-phase brick grid, got ${bricks.length}`);
+
+    for (const mode of ['column_shift', 'mirror_swap', 'formation_reconfigure'] as const) {
+      const triggered = director.triggerTelegraph(bricks, mode);
+      assert(triggered && director.getState() === 'telegraph', `Failed to enter telegraph for mode=${mode}`);
+      const renderTel = director.getRenderState();
+      assert(renderTel !== null && renderTel.phase === 'telegraph', 'Telegraph render state must expose destination previews');
+
+      let sawTransition = false;
+      let completed = false;
+      for (let f = 0; f < 180; f++) {
+        const ev = director.step(1 / 60, bricks, [], 0.95);
+        if (ev === 'transition_started') sawTransition = true;
+        if (ev === 'transition_completed') {
+          completed = true;
+          break;
+        }
+      }
+      assert(sawTransition && completed && director.getState() === 'idle', `Reorganization mode=${mode} must complete cleanly`);
+
+      // Verify ZERO overlapping cells and strict regular-phase vertical bounds (`76..512`)
+      const seenCells = new Set<string>();
+      for (const b of bricks) {
+        const cellKey = `${b.col},${b.row}`;
+        assert(!seenCells.has(cellKey), `Duplicate brick cell detected after ${mode}: ${cellKey}`);
+        seenCells.add(cellKey);
+        assert(
+          b.y >= 76 && b.y + b.height <= director.zones.blocksBottom,
+          `Brick escaped regular-phase grid bounds [76..${director.zones.blocksBottom}] after ${mode}: y=${b.y}`
+        );
+      }
+    }
+    summary.push('2. ArenaReorganizationDirector nas fases do panteão (topOffset=76, 3 modos, transição suave, zero overlap): OK');
+  }
+
+  // 3) Anti-Stuck-Ball Depenetration during Brick Glide
+  {
+    const finalStage = MESOPOTAMIA_WORLD.levels.find((l) => l.stageId === 'mes_boss_final')!;
+    const director = new ArenaReorganizationDirector(450, 800);
+    const bricks = buildLevelBricks(finalStage, 450, director.spec.topOffset, director.spec.maxRows);
+    const targetBrick = bricks[0];
+    const stuckBall: Ball = {
+      id: 99,
+      x: targetBrick.x + targetBrick.width * 0.5,
+      y: targetBrick.y + targetBrick.height * 0.5,
+      vx: 200,
+      vy: -390,
+      radius: 10,
+      speed: 440,
+      stuckToPaddle: false,
+      stuckOffset: 0,
+      fireball: false,
+      trail: [],
+    };
+    const fixes = resolveBallsDuringReorganization([stuckBall], [targetBrick], 450, 800);
+    assert(fixes >= 1, 'Ball overlapping a reorganizing brick must be ejected immediately');
+    const closestX = Math.max(targetBrick.x, Math.min(stuckBall.x, targetBrick.x + targetBrick.width));
+    const closestY = Math.max(targetBrick.y, Math.min(stuckBall.y, targetBrick.y + targetBrick.height));
+    const dist = Math.hypot(stuckBall.x - closestX, stuckBall.y - closestY);
+    assert(dist >= stuckBall.radius, `Ejected ball must not remain inside brick (dist=${dist.toFixed(2)})`);
+    assert(Math.abs(stuckBall.vy) >= stuckBall.speed * 0.33, 'Ejected ball must maintain safe vertical velocity floor');
+    summary.push('3. Proteção anti-stuck ball na reorganização de blocos (ejeção limpa sem aprisionamento): OK');
+  }
+
+  // 4) Tábuas do Destino — Alternating Toggle (`NORMAL <-> INVERTIDO`), Clamped Inverted Drag & Audio Cues
+  {
+    let inv = createInitialPaddleInversionState();
+    assert(!inv.inverted && inv.lastToggleLabel === 'NORMAL', 'Initial paddle state must be NORMAL');
+
+    // 1st hit -> INVERTIDO
+    inv = togglePaddleInversion(inv);
+    assert(inv.inverted && inv.toggleCount === 1 && inv.lastToggleLabel === 'INVERTIDO' && inv.flashTimer > 0, '1st tablet hit must invert paddle');
+    // Drag right (+40) moves paddle LEFT (-40)
+    const movedLeft = computePaddleTargetWithInversion(225, 40, inv.inverted, 52, 398);
+    assert(movedLeft === 185, `Inverted drag right (+40) must move paddle left to 185, got ${movedLeft}`);
+    // Clamp safety prevents escaping arena bounds
+    const clampedLeft = computePaddleTargetWithInversion(60, 120, inv.inverted, 52, 398);
+    assert(clampedLeft === 52, `Inverted paddle must clamp strictly at left edge 52, got ${clampedLeft}`);
+
+    // 2nd hit -> NORMAL
+    stepPaddleInversionFlash(inv, 0.5);
+    inv = togglePaddleInversion(inv);
+    assert(!inv.inverted && inv.toggleCount === 2 && inv.lastToggleLabel === 'NORMAL', '2nd tablet hit must restore NORMAL');
+    const movedRight = computePaddleTargetWithInversion(225, 40, inv.inverted, 52, 398);
+    assert(movedRight === 265, `Normal drag right (+40) must move paddle right to 265, got ${movedRight}`);
+
+    // 3rd hit -> INVERTIDO again
+    inv = togglePaddleInversion(inv);
+    assert(inv.inverted && inv.toggleCount === 3, '3rd tablet hit must invert again');
+
+    // Audio registry & ducking check
+    const audioCore = new SoundDirectorCore();
+    const tCue = audioCore.acquireCue('destiny_tablet_toggle', 1000);
+    const rCue = audioCore.acquireCue('arena_reorganize', 1200);
+    assert(tCue.allowed && Boolean(tCue.ducking), 'SoundDirector destiny_tablet_toggle cue must exist with ducking');
+    assert(rCue.allowed && Boolean(rCue.ducking), 'SoundDirector arena_reorganize cue must exist with ducking');
+    assert(typeof SoundDirector.onDestinyTabletToggle === 'function', 'SoundDirector.onDestinyTabletToggle must be exposed');
+    summary.push('4. Tábuas do Destino (toggle 1º/2º/3º acerto, inversão com clamp seguro e cues SoundDirector): OK');
+  }
+
+  // 5) DestinyProximityIndicator — Gradual Scaling Toward Final Boss (Purely Visual, Zero Boss Name Leaks)
+  {
+    const greece = computeDestinyProximityState('greece', 'phase', 50, 104);
+    assert(!greece.visible, 'DestinyProximityIndicator must stay hidden on Greece');
+    const onSubBoss = computeDestinyProximityState('mesopotamia', 'sub_boss', 21, 104);
+    assert(!onSubBoss.visible, 'DestinyProximityIndicator must stay hidden on Mesopotamia Sub-Bosses');
+    const onFinal = computeDestinyProximityState('mesopotamia', 'final_boss', 105, 104);
+    assert(!onFinal.visible, 'DestinyProximityIndicator must hide once inside final boss stage');
+    const regularMeso = MESOPOTAMIA_WORLD.levels.find((l) => l.stageId === 'mes_b5_19')!;
+    assert(regularMeso.zeusHazard === null, 'Mesopotamia regular phases must use Arena Reorganization exclusively (no duplicate falling ember hazard)');
+
+    const s1 = computeDestinyProximityState('mesopotamia', 'phase', 1, 104);
+    const s25 = computeDestinyProximityState('mesopotamia', 'phase', 25, 104);
+    const s50 = computeDestinyProximityState('mesopotamia', 'phase', 50, 104);
+    const s75 = computeDestinyProximityState('mesopotamia', 'phase', 75, 104);
+    const s100 = computeDestinyProximityState('mesopotamia', 'phase', 100, 104);
+
+    assert(s1.visible && s100.visible, 'Indicator must be visible across pre-climax Mesopotamia stages');
+    assert(
+      s1.progress < s25.progress &&
+        s25.progress < s50.progress &&
+        s50.progress < s75.progress &&
+        s75.progress < s100.progress,
+      'Proximity progress must scale monotonically toward the final boss'
+    );
+    assert(
+      s1.glowAlpha < s50.glowAlpha && s50.glowAlpha < s100.glowAlpha && s1.activeRunes < s100.activeRunes,
+      'Visual glowAlpha and active cuneiform runes must intensify progressively'
+    );
+    assert(s100.tier === 'imminent' && s100.microTremorPx > 0, 'Near-climax stages must reach imminent tier with subtle border tremor');
+    const allLabels = [s1.label, s25.label, s50.label, s75.label, s100.label].join(' ');
+    assert(!/marduk/i.test(allLabels), 'DestinyProximityIndicator labels must NEVER leak boss name');
+    summary.push('5. DestinyProximityIndicator (escala progressiva F1→F100, runas/pulso/tremor de borda, zero vazamento de nome): OK');
+  }
+
+  return { passed: summary.length, summary };
+}

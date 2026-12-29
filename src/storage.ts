@@ -1,0 +1,485 @@
+import {
+  BallSkinId,
+  GameSettings,
+  GodThemeId,
+  LevelProgress,
+  PaddleSkinId,
+  PowerId,
+  SaveData,
+  SubBossPowerId,
+  WorldDef,
+} from './types';
+import {
+  syncPantheonPowerPoolsFromStages,
+  unlockSubBossPowerForStage,
+} from './subBossPowerPool';
+
+export const STORAGE_KEY = 'arkagod_save_v5';
+export const SCHEMA_VERSION = '2.0.0';
+export const INFINITE_TEST_DRACHMAS = 999999;
+
+export interface WorldStats {
+  totalLevels: number;
+  completedCount: number;
+  phasesCompleted: number;
+  subBossesDefeated: number;
+  totalStars: number;
+  bossDefeated: boolean;
+  fullyCompleted: boolean;
+}
+
+const DEFAULT_SETTINGS: GameSettings = {
+  soundEnabled: true,
+  musicEnabled: true,
+  hapticsEnabled: true,
+  controlMode: 'direct',
+  unlockAllLevels: false,
+};
+
+const DEFAULT_POWER_LEVELS: Record<PowerId, number> = {
+  upg_multiball: 0,
+  upg_expand: 0,
+  upg_laser: 0,
+  upg_fireball: 0,
+  upg_shield: 0,
+  upg_extralife: 0,
+  upg_shrink: 0,
+  upg_speedup: 0,
+  upg_slow_paddle: 0,
+  upg_mini_ball: 0,
+  thunder_blessing: 0,
+  storm_orb: 0,
+  aegis_temper: 0,
+  steel_orb: 0,
+  storm_ward: 0,
+  midas_magnet: 0,
+  midas_crystals: 0,
+  relic_duration: 0,
+  start_shield: 0,
+};
+
+const DEFAULT_PADDLE_LEVELS: Record<PaddleSkinId, number> = {
+  classic: 0,
+  thunder: 0,
+  marduk: 0,
+  solis: 0,
+  fiery: 0,
+  frost: 0,
+  gold: 0,
+};
+
+const DEFAULT_ORB_LEVELS: Record<BallSkinId, number> = {
+  steel: 0,
+  storm: 0,
+  marduk: 0,
+  aethel: 0,
+  fiery: 0,
+  frost: 0,
+  solar: 0,
+};
+
+const VALID_PADDLES: PaddleSkinId[] = ['classic', 'thunder', 'marduk', 'solis'];
+const VALID_BALLS: BallSkinId[] = ['steel', 'storm', 'marduk', 'aethel'];
+
+export function createDefaultSaveData(): SaveData {
+  const stages: Record<string, LevelProgress> = {};
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    unlockedByWorld: {
+      greece: 1,
+      mesopotamia: 1,
+      aethel: 1,
+      egypt: 1,
+      mesoamerica: 1,
+      norse: 1,
+      yoruba: 1,
+    },
+    stages,
+    levels: {},
+    pantheonPowerPools: syncPantheonPowerPoolsFromStages(undefined, stages),
+    seenDomainIntros: {},
+    drachmas: INFINITE_TEST_DRACHMAS,
+    powerLevels: { ...DEFAULT_POWER_LEVELS },
+    paddleLevels: { ...DEFAULT_PADDLE_LEVELS },
+    orbLevels: { ...DEFAULT_ORB_LEVELS },
+    selectedPaddle: 'classic',
+    selectedBall: 'steel',
+    highScores: [],
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+export function levelKey(worldId: GodThemeId, levelId: number): string {
+  return `${worldId}:${levelId}`;
+}
+
+export function getStageProgress(data: SaveData, stageId: string): LevelProgress | undefined {
+  return data.stages?.[stageId];
+}
+
+export function getLevelProgress(
+  data: SaveData,
+  worldId: GodThemeId,
+  levelIdOrStageId: number | string
+): LevelProgress | undefined {
+  if (typeof levelIdOrStageId === 'string') {
+    return data.stages?.[levelIdOrStageId];
+  }
+  return data.levels?.[levelKey(worldId, levelIdOrStageId)];
+}
+
+export function getWorldStats(data: SaveData, world: WorldDef): WorldStats {
+  const totalLevels = world.levels.length;
+  let completedCount = 0;
+  let phasesCompleted = 0;
+  let subBossesDefeated = 0;
+  let totalStars = 0;
+
+  for (const lvl of world.levels) {
+    const prog = data.stages?.[lvl.stageId] ?? data.levels?.[levelKey(world.id, lvl.id)];
+    if (prog?.completed) {
+      completedCount += 1;
+      totalStars += prog.stars ?? 0;
+      if (lvl.encounterKind === 'phase') {
+        phasesCompleted += 1;
+      } else if (lvl.encounterKind === 'sub_boss') {
+        subBossesDefeated += 1;
+      }
+    }
+  }
+
+  const finalBossProg = data.stages?.[world.finalBossId];
+  const bossDefeated = Boolean(finalBossProg?.completed);
+  const fullyCompleted = totalLevels > 0 && completedCount >= totalLevels;
+
+  return {
+    totalLevels,
+    completedCount,
+    phasesCompleted,
+    subBossesDefeated,
+    totalStars,
+    bossDefeated,
+    fullyCompleted,
+  };
+}
+
+export function isStageReachableByPath(
+  data: SaveData,
+  world: WorldDef,
+  stageId: string
+): boolean {
+  if (!world.mapNodes.length) return false;
+  if (world.mapNodes[0].stageId === stageId) return true;
+  if (getStageProgress(data, stageId)?.completed) return true;
+
+  for (const node of world.mapNodes) {
+    if (node.next.includes(stageId)) {
+      if (getStageProgress(data, node.stageId)?.completed) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isStagePlayable(data: SaveData, world: WorldDef, stageId: string): boolean {
+  if (!world.playable) return false;
+  if (data.settings.unlockAllLevels) return true;
+  return isStageReachableByPath(data, world, stageId);
+}
+
+export function isWorldUnlocked(
+  data: SaveData,
+  world: WorldDef,
+  allWorlds: WorldDef[]
+): boolean {
+  if (!world.playable) return false;
+  if (data.settings.unlockAllLevels) return true;
+  if (!world.unlockAfterWorldId) return true;
+  const prevWorld = allWorlds.find((w) => w.id === world.unlockAfterWorldId);
+  if (!prevWorld) return true;
+  return Boolean(data.stages?.[prevWorld.finalBossId]?.completed);
+}
+
+export function loadSaveData(): SaveData {
+  const fallback = createDefaultSaveData();
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+
+    const stages: Record<string, LevelProgress> =
+      parsed.stages && typeof parsed.stages === 'object' ? { ...parsed.stages } : {};
+    const levels: Record<string, LevelProgress> =
+      parsed.levels && typeof parsed.levels === 'object' ? { ...parsed.levels } : {};
+
+    const selectedPaddle: PaddleSkinId =
+      parsed.selectedPaddle && VALID_PADDLES.includes(parsed.selectedPaddle)
+        ? parsed.selectedPaddle
+        : 'classic';
+    const selectedBall: BallSkinId =
+      parsed.selectedBall && VALID_BALLS.includes(parsed.selectedBall)
+        ? parsed.selectedBall
+        : 'steel';
+
+    const merged: SaveData = {
+      schemaVersion: SCHEMA_VERSION,
+      unlockedByWorld: {
+        ...fallback.unlockedByWorld,
+        ...(parsed.unlockedByWorld ?? {}),
+      },
+      stages,
+      levels,
+      pantheonPowerPools: syncPantheonPowerPoolsFromStages(parsed.pantheonPowerPools, stages),
+      seenDomainIntros: { ...(parsed.seenDomainIntros ?? {}) },
+      drachmas:
+        typeof parsed.drachmas === 'number' && Number.isFinite(parsed.drachmas)
+          ? Math.max(parsed.drachmas, INFINITE_TEST_DRACHMAS)
+          : INFINITE_TEST_DRACHMAS,
+      powerLevels: {
+        ...DEFAULT_POWER_LEVELS,
+        ...(parsed.powerLevels ?? {}),
+      },
+      paddleLevels: Object.fromEntries(
+        Object.entries({
+          ...DEFAULT_PADDLE_LEVELS,
+          ...(parsed.paddleLevels ?? {}),
+        }).map(([k, v]) => [k, Math.max(0, Math.min(5, Number.isFinite(v) ? Math.round(v) : 0))])
+      ) as Record<PaddleSkinId, number>,
+      orbLevels: Object.fromEntries(
+        Object.entries({
+          ...DEFAULT_ORB_LEVELS,
+          ...(parsed.orbLevels ?? {}),
+        }).map(([k, v]) => [k, Math.max(0, Math.min(5, Number.isFinite(v) ? Math.round(v) : 0))])
+      ) as Record<BallSkinId, number>,
+      selectedPaddle,
+      selectedBall,
+      highScores: Array.isArray(parsed.highScores) ? parsed.highScores : [],
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...(parsed.settings ?? {}),
+      },
+    };
+    return merged;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveSaveData(data: SaveData): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore quota/storage errors in private browsing or test environments
+  }
+}
+
+export function addTreasuryLoot(data: SaveData, amount: number): SaveData {
+  const delta = Math.max(0, Math.floor(amount));
+  if (delta <= 0) return data;
+  const next: SaveData = {
+    ...data,
+    drachmas: Math.max(INFINITE_TEST_DRACHMAS, data.drachmas + delta),
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function spendDrachmas(data: SaveData, amount: number): SaveData | null {
+  const cost = Math.max(0, Math.floor(amount));
+  if (data.drachmas < cost) return null;
+  const next: SaveData = {
+    ...data,
+    drachmas: Math.max(0, data.drachmas - cost),
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function buyPowerUpgrade(
+  data: SaveData,
+  powerId: PowerId,
+  cost: number,
+  maxLevel = 5
+): SaveData {
+  const currentLevel = data.powerLevels[powerId] ?? 0;
+  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  const next: SaveData = {
+    ...data,
+    drachmas: Math.max(0, data.drachmas - cost),
+    powerLevels: {
+      ...data.powerLevels,
+      [powerId]: currentLevel + 1,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function upgradePaddleLevel(
+  data: SaveData,
+  paddleId: PaddleSkinId,
+  cost: number,
+  maxLevel = 5
+): SaveData {
+  // Base starter paddle (Clássica) cannot be upgraded
+  if (paddleId === 'classic') return data;
+  const currentLevel = data.paddleLevels[paddleId] ?? 0;
+  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  const next: SaveData = {
+    ...data,
+    drachmas: Math.max(0, data.drachmas - cost),
+    paddleLevels: {
+      ...data.paddleLevels,
+      [paddleId]: currentLevel + 1,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function upgradeOrbLevel(
+  data: SaveData,
+  orbId: BallSkinId,
+  cost: number,
+  maxLevel = 5
+): SaveData {
+  // Base starter ball (Aço) cannot be upgraded
+  if (orbId === 'steel') return data;
+  const currentLevel = data.orbLevels[orbId] ?? 0;
+  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  const next: SaveData = {
+    ...data,
+    drachmas: Math.max(0, data.drachmas - cost),
+    orbLevels: {
+      ...data.orbLevels,
+      [orbId]: currentLevel + 1,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function updateLoadout(
+  data: SaveData,
+  partial: { selectedPaddle?: PaddleSkinId; selectedBall?: BallSkinId }
+): SaveData {
+  const next: SaveData = {
+    ...data,
+    selectedPaddle: partial.selectedPaddle ?? data.selectedPaddle,
+    selectedBall: partial.selectedBall ?? data.selectedBall,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function updateSettings(data: SaveData, partial: Partial<GameSettings>): SaveData {
+  const next: SaveData = {
+    ...data,
+    settings: {
+      ...data.settings,
+      ...partial,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function updatePantheonPoolHistory(
+  data: SaveData,
+  pantheonId: GodThemeId,
+  recentHistory: SubBossPowerId[]
+): SaveData {
+  const currentPool = data.pantheonPowerPools[pantheonId];
+  if (!currentPool) return data;
+  const next: SaveData = {
+    ...data,
+    pantheonPowerPools: {
+      ...data.pantheonPowerPools,
+      [pantheonId]: {
+        ...currentPool,
+        recentHistory: recentHistory.slice(-12),
+      },
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function markDomainIntroSeen(data: SaveData, worldId: GodThemeId): SaveData {
+  if (data.seenDomainIntros[worldId]) return data;
+  const next: SaveData = {
+    ...data,
+    seenDomainIntros: {
+      ...data.seenDomainIntros,
+      [worldId]: true,
+    },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function recordStageCompletion(
+  data: SaveData,
+  worldId: GodThemeId,
+  stageId: string,
+  levelId: number,
+  score: number,
+  stars: number,
+  totalLevelsInWorld: number
+): SaveData {
+  const prevStage = data.stages[stageId];
+  const mergedProgress: LevelProgress = {
+    completed: true,
+    stars: Math.max(prevStage?.stars ?? 0, Math.max(1, Math.min(3, stars))),
+    bestScore: Math.max(prevStage?.bestScore ?? 0, Math.max(0, Math.floor(score))),
+  };
+
+  const nextStages: Record<string, LevelProgress> = {
+    ...data.stages,
+    [stageId]: mergedProgress,
+  };
+  const nextLevels: Record<string, LevelProgress> = {
+    ...data.levels,
+    [levelKey(worldId, levelId)]: mergedProgress,
+  };
+
+  const prevUnlocked = data.unlockedByWorld[worldId] ?? 1;
+  const nextUnlocked = Math.min(totalLevelsInWorld, Math.max(prevUnlocked, levelId + 1));
+
+  const nextPools = unlockSubBossPowerForStage(
+    syncPantheonPowerPoolsFromStages(data.pantheonPowerPools, nextStages),
+    worldId,
+    stageId
+  );
+
+  const next: SaveData = {
+    ...data,
+    unlockedByWorld: {
+      ...data.unlockedByWorld,
+      [worldId]: nextUnlocked,
+    },
+    stages: nextStages,
+    levels: nextLevels,
+    pantheonPowerPools: nextPools,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function resetProgress(current?: SaveData): SaveData {
+  const fresh = createDefaultSaveData();
+  if (current) {
+    fresh.settings = {
+      ...fresh.settings,
+      soundEnabled: current.settings.soundEnabled,
+      musicEnabled: current.settings.musicEnabled,
+      hapticsEnabled: current.settings.hapticsEnabled,
+      controlMode: current.settings.controlMode,
+    };
+  }
+  saveSaveData(fresh);
+  return fresh;
+}

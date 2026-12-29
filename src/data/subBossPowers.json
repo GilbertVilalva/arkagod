@@ -1,0 +1,211 @@
+{
+  "schemaVersion": "1.0.0",
+  "occasionalTriggerConfig": {
+    "scaleByPhaseNumber": false,
+    "selectionMode": "uniform_random_anti_back_to_back",
+    "backToBackPenaltyWeight": 0.12,
+    "finalBossPowerFrequencyScale": 0.85,
+    "initialGraceSec": 5.5,
+    "minIntervalSec": 11.0,
+    "maxIntervalSec": 16.5,
+    "recheckOnSkipSec": 4.5,
+    "triggerProbability": 0.78,
+    "globalCooldownSec": 6.5,
+    "perPowerCooldownSec": 18.0,
+    "telegraphDurationSec": 0.85,
+    "activeDurationSec": 2.8,
+    "maxSimultaneousPowers": 1
+  },
+  "finalBossTriggerConfig": {
+    "scaleByPhaseNumber": false,
+    "selectionMode": "uniform_random_anti_back_to_back",
+    "backToBackPenaltyWeight": 0.12,
+    "initialGraceSec": 8.0,
+    "minIntervalSec": 7.5,
+    "maxIntervalSec": 20.0,
+    "recheckOnSkipSec": 3.5,
+    "triggerProbability": 0.85,
+    "globalCooldownSec": 7.5,
+    "perPowerCooldownSec": 18.0,
+    "telegraphDurationSec": 0.85,
+    "activeDurationSec": 3.4,
+    "maxSimultaneousPowers": 1
+  },
+  "hpCadenceProfiles": {
+    "sub_boss": {
+      "startCooldownMs": 11500,
+      "endCooldownMs": 4600,
+      "minCooldownMs": 4200,
+      "startTriggerChance": 0.42,
+      "endTriggerChance": 0.88,
+      "curveExponent": 1.15,
+      "recheckOnSkipSec": 2.4,
+      "maxConcurrentPowers": 1
+    },
+    "zeus": {
+      "startCooldownMs": 20000,
+      "endCooldownMs": 8200,
+      "minCooldownMs": 7500,
+      "startTriggerChance": 0.36,
+      "endTriggerChance": 0.94,
+      "curveExponent": 1.35,
+      "recheckOnSkipSec": 3.2,
+      "maxConcurrentPowers": 1
+    }
+  },
+  "pantheons": {
+    "greece": [
+      {
+        "id": "iris_refraction_wall",
+        "pantheonId": "greece",
+        "sourceSubBossStageId": "gre_sub_iris",
+        "unlockAfterBlockIndex": 1,
+        "name": "Parede de Refração",
+        "icon": "◈",
+        "accent": "#00D4FF",
+        "secondaryAccent": "#E84AFF",
+        "yRatio": 0.73,
+        "thickness": 22,
+        "deflectDeg": 15
+      },
+      {
+        "id": "hades_styx_crossing",
+        "pantheonId": "greece",
+        "sourceSubBossStageId": "gre_sub_hades",
+        "unlockAfterBlockIndex": 2,
+        "name": "Travessia do Estige",
+        "icon": "✦",
+        "accent": "#A855F7",
+        "secondaryAccent": "#E2E8F0",
+        "yRatio": 0.72
+      },
+      {
+        "id": "poseidon_tidal_surge",
+        "pantheonId": "greece",
+        "sourceSubBossStageId": "gre_sub_poseidon",
+        "unlockAfterBlockIndex": 3,
+        "name": "Surto da Maré",
+        "icon": "≈",
+        "accent": "#00D4FF",
+        "secondaryAccent": "#A5F3FC",
+        "yRatio": 0.82,
+        "maxWaterY": 586,
+        "subsequentMaxWaterY": 586,
+        "subsequentStepRise": 96,
+        "blockBreakRecede": 16,
+        "shieldCouplingRatio": 0.88,
+        "resetOnLifeLost": false
+      },
+      {
+        "id": "athena_shield",
+        "pantheonId": "greece",
+        "sourceSubBossStageId": "gre_sub_athena",
+        "unlockAfterBlockIndex": 4,
+        "name": "Escudo de Atena",
+        "icon": "🛡",
+        "accent": "#F5C542",
+        "secondaryAccent": "#00D4FF",
+        "yRatio": 0.6775,
+        "width": 332,
+        "height": 24
+      }
+    ],
+    "mesopotamia": [
+      {
+        "id": "pazuzu_desert_gale",
+        "pantheonId": "mesopotamia",
+        "sourceSubBossStageId": "mes_sub_pazuzu",
+        "unlockAfterBlockIndex": 1,
+        "name": "Rajada do Deserto",
+        "icon": "≋",
+        "accent": "#F59E0B",
+        "secondaryAccent": "#FDE68A",
+        "yRatio": 0.725,
+        "thickness": 96
+      },
+      {
+        "id": "ishtar_star_gravity",
+        "pantheonId": "mesopotamia",
+        "sourceSubBossStageId": "mes_sub_ishtar",
+        "unlockAfterBlockIndex": 2,
+        "name": "Estrela de Ishtar",
+        "icon": "✳",
+        "accent": "#14B8A6",
+        "secondaryAccent": "#F5C542",
+        "yRatio": 0.725
+      },
+      {
+        "id": "gilgamesh_uruk_chains",
+        "pantheonId": "mesopotamia",
+        "sourceSubBossStageId": "mes_sub_gilgamesh",
+        "unlockAfterBlockIndex": 3,
+        "name": "Correntes de Uruk",
+        "icon": "⛓",
+        "accent": "#F5C542",
+        "secondaryAccent": "#F97316",
+        "yRatio": 0.72
+      },
+      {
+        "id": "tiamat_chaos_walls",
+        "pantheonId": "mesopotamia",
+        "sourceSubBossStageId": "mes_sub_tiamat",
+        "unlockAfterBlockIndex": 4,
+        "name": "Muralhas do Caos",
+        "icon": "⛨",
+        "accent": "#FF3B30",
+        "secondaryAccent": "#F59E0B",
+        "yRatio": 0.735
+      }
+    ],
+    "aethel": [
+      {
+        "id": "vaelen_orbital_narrow",
+        "pantheonId": "aethel",
+        "sourceSubBossStageId": "aet_sub_vaelen",
+        "unlockAfterBlockIndex": 1,
+        "name": "Janela de Órbita",
+        "icon": "◎",
+        "accent": "#F5B942",
+        "secondaryAccent": "#7DE8FF",
+        "yRatio": 0.67
+      },
+      {
+        "id": "soryn_prism_lens",
+        "pantheonId": "aethel",
+        "sourceSubBossStageId": "aet_sub_soryn",
+        "unlockAfterBlockIndex": 2,
+        "name": "Refração Escalonada",
+        "icon": "◇",
+        "accent": "#7DE8FF",
+        "secondaryAccent": "#F5B942",
+        "yRatio": 0.68
+      },
+      {
+        "id": "kaelor_ether_pendulum",
+        "pantheonId": "aethel",
+        "sourceSubBossStageId": "aet_sub_kaelor",
+        "unlockAfterBlockIndex": 3,
+        "name": "Trilho Magnético",
+        "icon": "🧲",
+        "accent": "#8B5CF6",
+        "secondaryAccent": "#7DE8FF",
+        "yRatio": 0.56
+      },
+      {
+        "id": "nyra_ash_tide",
+        "pantheonId": "aethel",
+        "sourceSubBossStageId": "aet_sub_nyra",
+        "unlockAfterBlockIndex": 4,
+        "name": "Eclipse de Visibilidade",
+        "icon": "☾",
+        "accent": "#A78BFA",
+        "secondaryAccent": "#7DE8FF",
+        "yRatio": 0.5
+      }
+    ],
+    "egypt": [],
+    "mesoamerica": [],
+    "norse": [],
+    "yoruba": []
+  }
+}

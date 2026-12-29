@@ -1,0 +1,81 @@
+{
+  "stageId": "gre_sub_poseidon",
+  "pantheonId": "greece",
+  "blockIndex": 3,
+  "name": "Subchefe: Poseidon",
+  "subtitle": "Subchefe III • Senhor dos Mares",
+  "layoutZones": {
+    "poseidonZone": { "topRatio": 0.0, "bottomRatio": 0.24 },
+    "gapZone": { "topRatio": 0.24, "bottomRatio": 0.30 },
+    "blocksZone": { "topRatio": 0.30, "bottomRatio": 0.64 },
+    "paddleZone": { "topRatio": 0.84, "bottomRatio": 0.92 },
+    "minGapRatio": 0.06
+  },
+  "segments": [
+    {
+      "index": 1,
+      "label": "Maré Alta",
+      "hp": 6,
+      "color": "#00D4FF"
+    },
+    {
+      "index": 2,
+      "label": "Abismo Azul",
+      "hp": 5,
+      "color": "#38BDF8"
+    },
+    {
+      "index": 3,
+      "label": "Fúria do Tridente",
+      "hp": 5,
+      "color": "#A5F3FC"
+    }
+  ],
+  "waterLevelConfig": {
+    "continuousRise": false,
+    "constantRiseSpeed": 0,
+    "establishedRisePx": 132,
+    "subsequentEstablishedRisePx": 96,
+    "brickHitReducePx": 16,
+    "bossHitReducePx": 26,
+    "blockBreakRecede": 16,
+    "bossHitRecede": 26,
+    "reestablishCooldownSec": 6.5,
+    "shieldCouplingRatio": 0.88,
+    "baseWaterY": 774,
+    "baseWaterYRatio": 0.9675,
+    "maxWaterY": 576,
+    "bossMaxWaterY": 576,
+    "bossMaxWaterYRatio": 0.72,
+    "subsequentMaxWaterY": 586,
+    "subsequentMaxWaterYRatio": 0.7325,
+    "subsequentStepRise": 96,
+    "resetOnLifeLost": false,
+    "riseSmoothSpeed": 130,
+    "recedeSmoothSpeed": 145,
+    "smoothTimeRiseSec": 0.42,
+    "smoothTimeRecedeSec": 0.34,
+    "waveSmoothTimeSec": 0.28,
+    "minClearanceBelowBlocks": 28,
+    "primaryColor": "#2DD4BF",
+    "deepColor": "#062038",
+    "crestColor": "#99F6E4"
+  },
+  "vanguardLayout": [
+    "..B..GG..B..",
+    ".AW.B..B.WA.",
+    "..G.AWWA.G..",
+    ".O..B..B..O.",
+    "....A..A...."
+  ],
+  "rewards": {
+    "drachmasBonus": 110,
+    "unlockLoadoutIds": ["solar"],
+    "unlockPoolPowerId": "poseidon_tidal_surge",
+    "nextStageId": "gre_b4_01"
+  },
+  "monetization": {
+    "rewardedAdDurationSeconds": 30,
+    "maxVideoRevivesPerMatch": 1
+  }
+}

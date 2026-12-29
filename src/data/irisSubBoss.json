@@ -1,0 +1,68 @@
+{
+  "stageId": "gre_sub_iris",
+  "pantheonId": "greece",
+  "blockIndex": 1,
+  "name": "Subchefe: Íris",
+  "subtitle": "Subchefe I • Mensageira do Arco-Íris",
+  "layoutZones": {
+    "irisZone": { "topRatio": 0.0, "bottomRatio": 0.24 },
+    "gapZone": { "topRatio": 0.24, "bottomRatio": 0.30 },
+    "blocksZone": { "topRatio": 0.30, "bottomRatio": 0.64 },
+    "paddleZone": { "topRatio": 0.84, "bottomRatio": 0.92 },
+    "minGapRatio": 0.06
+  },
+  "segments": [
+    {
+      "index": 1,
+      "label": "Arco Ciano",
+      "hp": 4,
+      "color": "#00D4FF"
+    },
+    {
+      "index": 2,
+      "label": "Arco Magenta",
+      "hp": 4,
+      "color": "#E84AFF"
+    },
+    {
+      "index": 3,
+      "label": "Arco Âmbar",
+      "hp": 4,
+      "color": "#F5C542"
+    }
+  ],
+  "refractionWall": {
+    "shape": "bridge_dome_arc",
+    "centerYRatio": 1.16,
+    "radiusRatio": 0.47,
+    "halfSpanRad": 0.54,
+    "bandThickness": 20,
+    "yRatio": 0.73,
+    "thickness": 20,
+    "horizontalMargin": 22,
+    "minDeflectDeg": 12,
+    "maxDeflectDeg": 18,
+    "angleSequenceDeg": [14, -16, 18, -13, 15, -17],
+    "telegraphDurationSec": 0.85,
+    "activeDurationSec": 5.4,
+    "cooldownSec": 2.4,
+    "ballRefractCooldownSec": 0.42,
+    "minVerticalVelocityRatio": 0.42
+  },
+  "vanguardLayout": [
+    "..G..AA..G..",
+    ".AW.GWWG.WA.",
+    "..A.BWWB.A..",
+    ".O..GWWG..O.",
+    "....A..A...."
+  ],
+  "rewards": {
+    "drachmasBonus": 60,
+    "unlockLoadoutIds": ["fiery"],
+    "nextStageId": "gre_b2_01"
+  },
+  "monetization": {
+    "rewardedAdDurationSeconds": 30,
+    "maxVideoRevivesPerMatch": 1
+  }
+}

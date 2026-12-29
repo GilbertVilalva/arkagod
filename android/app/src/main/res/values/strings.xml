@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Arkagod</string>
+    <string name="title_activity_main">Arkagod</string>
+    <string name="package_name">com.arkagod.game</string>
+    <string name="custom_url_scheme">com.arkagod.game</string>
+</resources>

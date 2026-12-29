@@ -1,0 +1,255 @@
+{
+  "schemaVersion": "2.0.0",
+  "pantheonId": "aethel",
+  "name": "Aethel — O Panteão Astral",
+  "shortName": "Aethel",
+  "lore": "Onde o silêncio do vácuo é medido por pêndulos de ouro e prismas vivos, os arquitetos de Aethel testam se o jogador consegue dominar o próprio ritmo.",
+  "palette": {
+    "bgHex": "#0B132B",
+    "amberGold": "#F5B942",
+    "iceCyan": "#7DE8FF",
+    "nebulaViolet": "#8B5CF6",
+    "slateDark": "#141D38"
+  },
+  "layoutZones": {
+    "bossZone": [0.0, 0.24],
+    "gapZone": [0.24, 0.3],
+    "blocksZone": [0.3, 0.64],
+    "paddleZone": [0.84, 0.92],
+    "minGapPx": 24
+  },
+  "stageClearDelays": {
+    "lastBlockSec": 1.4,
+    "subBossSec": 2.35,
+    "finalBossSec": 3.4
+  },
+  "hpCadenceProfiles": {
+    "sub_boss": {
+      "startCooldownMs": 11600,
+      "endCooldownMs": 4700,
+      "minCooldownMs": 4200,
+      "startTriggerChance": 0.42,
+      "endTriggerChance": 0.9,
+      "curveExponent": 1.15,
+      "recheckOnSkipSec": 2.4,
+      "maxConcurrentPowers": 1
+    },
+    "archon_solis": {
+      "startCooldownMs": 19000,
+      "endCooldownMs": 7800,
+      "minCooldownMs": 7200,
+      "startTriggerChance": 0.4,
+      "endTriggerChance": 0.94,
+      "curveExponent": 1.3,
+      "recheckOnSkipSec": 2.8,
+      "maxConcurrentPowers": 1
+    }
+  },
+  "subBosses": {
+    "vaelen": {
+      "stageId": "aet_sub_vaelen",
+      "name": "VAELEN",
+      "title": "Subchefe I • O Compasso do Horizonte",
+      "powerId": "vaelen_orbital_narrow",
+      "powerName": "Janela de Órbita",
+      "accent": "#F5B942",
+      "secondaryAccent": "#7DE8FF",
+      "portraitImage": "./assets/vaelen-boss.jpg",
+      "hp": 14,
+      "segments": [
+        { "id": "seg_1", "hp": 5, "label": "Anel Exterior", "color": "#F5B942" },
+        { "id": "seg_2", "hp": 5, "label": "Meridiano de Dobra", "color": "#7DE8FF" },
+        { "id": "seg_3", "hp": 4, "label": "Eixo do Horizonte", "color": "#8B5CF6" }
+      ],
+      "orbitalWindow": {
+        "yRatio": 0.67,
+        "halfHeight": 64,
+        "thickness": 14,
+        "reentryCooldownSec": 0.18,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 6.4,
+        "idleDurationSec": 5.4,
+        "preservesVerticalDirection": true,
+        "usesWallNarrowing": false
+      },
+      "vanguardLayout": [
+        "..B.BBBBB.B..",
+        ".S..M.R.M..S.",
+        "..S.M.E.M.S..",
+        ".O..S...S..O."
+      ],
+      "rewards": { "drachmasBonus": 80 }
+    },
+    "soryn": {
+      "stageId": "aet_sub_soryn",
+      "name": "SORYN",
+      "title": "Subchefe II • O Poço de Prisma",
+      "powerId": "soryn_prism_lens",
+      "powerName": "Refração Escalonada",
+      "accent": "#7DE8FF",
+      "secondaryAccent": "#F5B942",
+      "portraitImage": "./assets/soryn-boss.jpg",
+      "hp": 16,
+      "segments": [
+        { "id": "seg_1", "hp": 6, "label": "Faceta Ciano", "color": "#7DE8FF" },
+        { "id": "seg_2", "hp": 5, "label": "Foco Âmbar", "color": "#F5B942" },
+        { "id": "seg_3", "hp": 5, "label": "Núcleo Refrator", "color": "#8B5CF6" }
+      ],
+      "stagedRefraction": {
+        "yRatio": 0.68,
+        "prismRadius": 24,
+        "pulseDelaySec": 0.36,
+        "secondaryDamage": 1,
+        "maxGridStep": 2,
+        "perBrickCooldownSec": 0.55,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 6.8,
+        "idleDurationSec": 5.4,
+        "preventsBallLoop": true
+      },
+      "vanguardLayout": [
+        ".S.B.M.M.B.S.",
+        "..M.R.E.R.M..",
+        ".B..S...S..B.",
+        "..O..M.M..O.."
+      ],
+      "rewards": { "drachmasBonus": 105 }
+    },
+    "kaelor": {
+      "stageId": "aet_sub_kaelor",
+      "name": "KAELOR",
+      "title": "Subchefe III • O Trilho Magnético",
+      "powerId": "kaelor_ether_pendulum",
+      "powerName": "Trilho Magnético",
+      "accent": "#8B5CF6",
+      "secondaryAccent": "#7DE8FF",
+      "portraitImage": "./assets/kaelor-boss.jpg",
+      "hp": 18,
+      "segments": [
+        { "id": "seg_1", "hp": 6, "label": "Bobina Norte", "color": "#7DE8FF" },
+        { "id": "seg_2", "hp": 6, "label": "Trilho de Indução", "color": "#8B5CF6" },
+        { "id": "seg_3", "hp": 6, "label": "Dínamo Astral", "color": "#F5B942" }
+      ],
+      "magneticRail": {
+        "yRatio": 0.56,
+        "nodeRadius": 156,
+        "pullAccel": 280,
+        "minVerticalVelocityRatio": 0.42,
+        "telegraphDurationSec": 0.6,
+        "activeDurationSec": 4.8,
+        "idleDurationSec": 5.6,
+        "paddleControlInversionAllowed": false
+      },
+      "vanguardLayout": [
+        ".O.B.M.M.B.O.",
+        ".S.R.B.B.R.S.",
+        "..M..E.E..M..",
+        ".B..S...S..B."
+      ],
+      "rewards": { "drachmasBonus": 130 }
+    },
+    "nyra": {
+      "stageId": "aet_sub_nyra",
+      "name": "NYRA",
+      "title": "Subchefe IV • A Oráculo do Eclipse",
+      "powerId": "nyra_ash_tide",
+      "powerName": "Eclipse de Visibilidade",
+      "accent": "#A78BFA",
+      "secondaryAccent": "#7DE8FF",
+      "portraitImage": "./assets/nyra-boss.jpg",
+      "hp": 20,
+      "segments": [
+        { "id": "seg_1", "hp": 7, "label": "Véu Lunar", "color": "#A78BFA" },
+        { "id": "seg_2", "hp": 7, "label": "Penumbra Estelar", "color": "#7DE8FF" },
+        { "id": "seg_3", "hp": 6, "label": "Coroa Velada", "color": "#F5B942" }
+      ],
+      "visibilityEclipse": {
+        "penumbraMinAlpha": 0.24,
+        "pingIntervalSec": 1.05,
+        "pingMaxRadius": 168,
+        "pingDurationSec": 0.85,
+        "smoothLerpRate": 4.5,
+        "telegraphDurationSec": 0.65,
+        "activeDurationSec": 7.2,
+        "idleDurationSec": 5.4,
+        "usesTidalDrag": false
+      },
+      "vanguardLayout": [
+        ".B.M.S.S.M.B.",
+        ".O.B.R.R.B.O.",
+        "..S.M.E.M.S..",
+        ".M..B...B..M."
+      ],
+      "rewards": { "drachmasBonus": 155 }
+    }
+  },
+  "finalBoss": {
+    "stageId": "aet_boss_final",
+    "name": "ARCHON SOLIS",
+    "title": "RELÓGIO DE COROA",
+    "accent": "#F5B942",
+    "secondaryAccent": "#7DE8FF",
+    "portraitImage": "./assets/archon-solis-boss.jpg",
+    "subBossHpReference": 20,
+    "hpMultiplier": 2.0,
+    "hp": 40,
+    "hasPrecedingSubBoss": false,
+    "crownClock": {
+      "telegraphDurationSec": 0.9,
+      "activeDurationSec": 6.5,
+      "cooldownStartSec": 13.0,
+      "cooldownEndSec": 7.5,
+      "coronaPulseSpeed": 285,
+      "coronaPulseRadius": 11,
+      "coronaPulseCountBase": 2,
+      "coronaPulseCountLowHp": 3,
+      "solarBonusDrachmaChance": 0.55,
+      "umbraArmorAbsorption": true,
+      "usesMesopotamiaReorganization": false,
+      "paddleControlInversionAllowed": false
+    },
+    "vanguardLayout": [
+      ".O.B.M.M.B.O.",
+      ".B.R.S.S.R.B.",
+      ".S.M.E.E.M.S.",
+      "..B..S.S..B..",
+      ".M..O...O..M."
+    ],
+    "rewards": { "drachmasBonus": 120 }
+  },
+  "solisLoadout": {
+    "solis_paddle_theme": {
+      "skinId": "solis",
+      "spritePath": "./assets/solis-paddle-ref.svg",
+      "silhouette": "classical_v_notch",
+      "primaryMetal": "#F5B942",
+      "enamel": "#0B132B",
+      "accent": "#F5B942",
+      "secondaryAccent": "#7DE8FF",
+      "topBounceGlow": "#F5B942",
+      "allowExpand": false,
+      "extraWidthBase": 0,
+      "baseChargeMax": 15,
+      "minChargeMax": 10,
+      "convergencePullBase": 0.55,
+      "convergencePullMax": 0.95,
+      "cooldownMs": 900,
+      "upgradeCosts": [900, 1850, 3400, 5700, 9200]
+    },
+    "aethel_orb_theme": {
+      "skinId": "aethel",
+      "coreColor": "#FFFFFF",
+      "rimColor": "#7DE8FF",
+      "secondaryRim": "#F5B942",
+      "trailColor": "#7DE8FF",
+      "sparkColor": "#F5B942",
+      "orbitEchoChanceBase": 0.18,
+      "orbitEchoChanceMax": 0.42,
+      "orbitEchoBonusDamage": 2,
+      "cooldownMsBase": 2200,
+      "cooldownMsMin": 1100,
+      "duplicatesMardukBottomSave": false,
+      "upgradeCosts": [900, 1850, 3400, 5700, 9200]
+    }
+  }
+}

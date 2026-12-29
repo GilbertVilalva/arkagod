@@ -1,0 +1,64 @@
+{
+  "stageId": "gre_sub_hades",
+  "pantheonId": "greece",
+  "blockIndex": 2,
+  "name": "Subchefe: Hades",
+  "subtitle": "Subchefe II • Senhor do Submundo",
+  "layoutZones": {
+    "hadesZone": { "topRatio": 0.0, "bottomRatio": 0.24 },
+    "gapZone": { "topRatio": 0.24, "bottomRatio": 0.30 },
+    "blocksZone": { "topRatio": 0.30, "bottomRatio": 0.64 },
+    "paddleZone": { "topRatio": 0.84, "bottomRatio": 0.92 },
+    "minGapRatio": 0.06
+  },
+  "segments": [
+    {
+      "index": 1,
+      "label": "Selo do Érebo",
+      "hp": 5,
+      "color": "#A855F7"
+    },
+    {
+      "index": 2,
+      "label": "Selo do Estige",
+      "hp": 5,
+      "color": "#C084FC"
+    },
+    {
+      "index": 3,
+      "label": "Selo das Sombras",
+      "hp": 4,
+      "color": "#E2E8F0"
+    }
+  ],
+  "erebusRifts": {
+    "riftRadius": 22,
+    "activeDurationSec": 5.2,
+    "switchIntervalSec": 2.4,
+    "telegraphDurationSec": 0.5,
+    "minDistanceBetweenRifts": 144,
+    "reentryCooldownSec": 0.15,
+    "horizontalEdgeMargin": 46,
+    "verticalCorridorPadding": 26,
+    "maxPlacementAttempts": 40,
+    "primaryColor": "#A855F7",
+    "secondaryColor": "#E2E8F0"
+  },
+  "vanguardLayout": [
+    "..A..BB..A..",
+    ".GW.A..A.WG.",
+    "..B.GWWG.B..",
+    ".O..A..A..O.",
+    "....G..G...."
+  ],
+  "rewards": {
+    "drachmasBonus": 85,
+    "unlockLoadoutIds": ["frost"],
+    "unlockPoolPowerId": "hades_styx_crossing",
+    "nextStageId": "gre_b3_01"
+  },
+  "monetization": {
+    "rewardedAdDurationSeconds": 30,
+    "maxVideoRevivesPerMatch": 1
+  }
+}
