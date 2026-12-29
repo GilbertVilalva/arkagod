@@ -77,6 +77,7 @@ function makeSave(completedStages: string[]): SaveData {
     selectedPaddle: 'classic',
     selectedBall: 'steel',
     highScores: [],
+    abyssBestWaveByTier: {},
     settings: {
       soundEnabled: true,
       musicEnabled: true,

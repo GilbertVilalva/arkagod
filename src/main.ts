@@ -2,6 +2,13 @@ import './styles.css';
 import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
+  evaluateAbyssTiers,
+  getAbyssHubLabel,
+  getNextAbyssMilestone,
+  type PantheonId,
+  type PlayerProgressSnapshot,
+} from './abyssMode';
+import {
   getMaxVideoRevivesForStage,
   REWARDED_AD_DURATION_SECONDS,
   showRewardedExtraLifeAd,
@@ -54,6 +61,7 @@ import {
   isWorldUnlocked,
   loadSaveData,
   markDomainIntroSeen,
+  recordAbyssBestWave,
   recordStageCompletion,
   resetProgress,
   spendDrachmas,
@@ -428,7 +436,275 @@ class ArkagodApp {
       this.renderRanking();
     } else if (this.screen === 'settings') {
       this.renderSettings();
+    } else if (this.screen === 'abyss') {
+      this.renderAbyss();
     }
+  }
+
+  private buildAbyssProgressSnapshot(): PlayerProgressSnapshot {
+    let totalStars = 0;
+    const unlockedPantheons: PantheonId[] = [];
+    const supportedIds: PantheonId[] = ['greece', 'mesopotamia', 'aethel'];
+
+    for (const w of WORLDS) {
+      totalStars += getWorldStats(this.save, w).totalStars;
+      if (!w.playable || !supportedIds.includes(w.id as PantheonId)) continue;
+      // Strict anti-bypass check: pantheon unlocks ONLY after previous pantheon's final boss is defeated!
+      if (!w.unlockAfterWorldId) {
+        unlockedPantheons.push(w.id as PantheonId);
+      } else {
+        const prev = WORLDS.find((pw) => pw.id === w.unlockAfterWorldId);
+        if (prev && this.save.stages?.[prev.finalBossId]?.completed) {
+          unlockedPantheons.push(w.id as PantheonId);
+        }
+      }
+    }
+
+    return {
+      totalStars,
+      unlockedPantheons,
+      abyssBestWaveByTier: { ...(this.save.abyssBestWaveByTier ?? {}) },
+    };
+  }
+
+  private startAbyssTier(tierNumber: number): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    this.clearActiveAdTimer();
+    this.lastRunLoot = 0;
+    this.bankedRunLoot = 0;
+    this.gameOverVisitsInRun = 0;
+    this.videoRevivesUsedInRun = 0;
+    this.gameOverStage = 'revive';
+    this.reviveNotice = null;
+    this.ballPickerOpen = false;
+    this.screen = 'playing';
+    this.renderPlayScreen();
+
+    const canvas = this.root.querySelector<HTMLCanvasElement>('#game-canvas');
+    if (!canvas) return;
+    if (this.engine) {
+      this.engine.destroy();
+    }
+
+    this.engine = new ArkagodEngine(canvas, {
+      onHudUpdate: (snapshot) => {
+        this.lastHud = snapshot;
+        this.updateHudDom(snapshot);
+      },
+      onLevelComplete: () => {
+        // Handled seamlessly wave-by-wave via onAbyssWaveCleared
+      },
+      onAbyssWaveCleared: (tier, wave, totalLoot) => {
+        this.lastRunLoot = totalLoot;
+        this.bankUnclaimedRunLoot(totalLoot);
+        this.save = recordAbyssBestWave(this.save, tier, wave);
+      },
+      onGameOver: (_wId, _stageId, _lvlId, lootEarned) => {
+        this.lastRunLoot = lootEarned;
+        this.bankUnclaimedRunLoot(lootEarned);
+        if (this.lastHud?.abyssTier && this.lastHud.abyssWave) {
+          this.save = recordAbyssBestWave(
+            this.save,
+            this.lastHud.abyssTier,
+            Math.max(0, this.lastHud.abyssWave - 1)
+          );
+        }
+        this.gameOverVisitsInRun += 1;
+        this.gameOverStage = 'revive';
+        this.reviveNotice = null;
+        if (this.lastHud) {
+          this.renderModalOverlay({ ...this.lastHud, status: 'game_over' });
+        }
+      },
+      onLoadoutChange: (paddle, ball) => {
+        this.save = updateLoadout(this.save, {
+          selectedPaddle: paddle,
+          selectedBall: ball,
+        });
+      },
+      onBallTapPreLaunch: () => {
+        this.ballPickerOpen = !this.ballPickerOpen;
+        this.engine?.setBallPickerOpen(this.ballPickerOpen);
+        this.renderBallPickerOverlay();
+      },
+      onPoolHistoryUpdate: (pantheonId, recentHistory) => {
+        this.save = updatePantheonPoolHistory(this.save, pantheonId, recentHistory);
+      },
+    });
+
+    const unlockedPaddles = PADDLE_SKINS.filter((p) => isPaddleUnlocked(this.save, p.id)).map(
+      (p) => p.id
+    );
+    const unlockedOrbs = BALL_SKINS.filter((b) => isOrbUnlocked(this.save, b.id)).map((b) => b.id);
+    const activePaddle = unlockedPaddles.includes(this.save.selectedPaddle)
+      ? this.save.selectedPaddle
+      : unlockedPaddles[0] ?? 'classic';
+    const activeBall = unlockedOrbs.includes(this.save.selectedBall)
+      ? this.save.selectedBall
+      : unlockedOrbs[0] ?? 'steel';
+
+    this.engine.setControlMode(this.save.settings.controlMode);
+    this.engine.setPowerLevels(this.save.powerLevels);
+    this.engine.setLoadout(
+      activePaddle,
+      activeBall,
+      this.save.paddleLevels,
+      this.save.orbLevels,
+      unlockedPaddles,
+      unlockedOrbs
+    );
+    this.engine.startAbyssRun(tierNumber, 3);
+    this.dialogueOpen = false;
+  }
+
+  private renderAbyss(): void {
+    const progress = this.buildAbyssProgressSnapshot();
+    const tierStatuses = evaluateAbyssTiers(progress);
+    const nextMilestone = getNextAbyssMilestone(progress);
+    const isTestMode = this.save.settings.unlockAllLevels;
+    const pantheonLabels: Record<PantheonId, string> = {
+      greece: 'Grécia',
+      mesopotamia: 'Mesopotâmia',
+      aethel: 'Aethel',
+    };
+
+    const milestoneBannerHtml = nextMilestone
+      ? (() => {
+          const pct = Math.max(
+            0,
+            Math.min(100, Math.round((progress.totalStars / Math.max(1, nextMilestone.config.requiredStars)) * 100))
+          );
+          const reason =
+            nextMilestone.missingStars > 0
+              ? `Faltam ${nextMilestone.missingStars} ★ para Tier ${nextMilestone.config.tier}`
+              : `Derrote o chefe do panteão anterior para liberar Tier ${nextMilestone.config.tier}`;
+          return `
+            <div class="abyss-milestone-card">
+              <div class="abyss-milestone-top">
+                <span class="abyss-milestone-tag">PRÓXIMO MARCO • TIER ${nextMilestone.config.tier}</span>
+                <span class="abyss-milestone-stars">${progress.totalStars} / ${nextMilestone.config.requiredStars} ★</span>
+              </div>
+              <div class="abyss-milestone-bar">
+                <div class="abyss-milestone-fill" style="width:${pct}%"></div>
+              </div>
+              <div class="abyss-milestone-sub">${this.escapeHtml(reason)}</div>
+            </div>
+          `;
+        })()
+      : `
+        <div class="abyss-milestone-card unlocked-all">
+          <div class="abyss-milestone-top">
+            <span class="abyss-milestone-tag">MAESTRIA COMPLETA</span>
+            <span class="abyss-milestone-stars">★ ${progress.totalStars}</span>
+          </div>
+          <div class="abyss-milestone-sub">Todos os Tiers do Abismo Infinito estão desbloqueados!</div>
+        </div>
+      `;
+
+    const tiersHtml = tierStatuses
+      .map((st) => {
+        const cfg = st.config;
+        const canLaunch = st.isUnlocked || isTestMode;
+        const showTierRealName = !st.missingPantheon || isTestMode;
+        const displayName = showTierRealName ? cfg.name : `Abismo Tier ${cfg.tier} • Oculto`;
+        const poolLabels = cfg.allowedPantheons.map((pid) =>
+          progress.unlockedPantheons.includes(pid) || isTestMode ? pantheonLabels[pid] : '???'
+        );
+
+        let lockCopy = '';
+        if (!st.isUnlocked) {
+          const parts: string[] = [];
+          if (st.missingStars > 0) parts.push(`Faltam ${st.missingStars} ★ (${cfg.requiredStars} ★)`);
+          if (st.missingPantheon) parts.push(`Requer Panteão ${cfg.tier} liberado`);
+          lockCopy = parts.join(' • ');
+        }
+
+        return `
+          <div class="abyss-tier-card ${st.isUnlocked ? 'unlocked' : 'locked'}">
+            <div class="abyss-tier-head">
+              <div>
+                <div class="abyss-tier-eyebrow">TIER ${cfg.tier} • ${cfg.requiredStars} ★</div>
+                <div class="abyss-tier-name">${this.escapeHtml(displayName)}</div>
+              </div>
+              <div class="abyss-tier-record">
+                <span>RECORDE</span>
+                <strong>ONDA ${st.bestWave}</strong>
+              </div>
+            </div>
+
+            <div class="abyss-tier-stats">
+              <span>🛡 HP Blocos ${cfg.blockHpMultiplier.toFixed(2).replace(/\.00$/, '.0')}x</span>
+              <span>⬇ Descida ${cfg.descentSpeedMultiplier.toFixed(2).replace(/\.00$/, '.0')}x</span>
+              <span>💰 Ouro ${cfg.goldMultiplier.toFixed(1)}x</span>
+            </div>
+
+            <div class="abyss-tier-pool">
+              <span>Boss Rush (Onda 5 / 10):</span>
+              <strong>${this.escapeHtml(poolLabels.join(' + '))}</strong>
+            </div>
+
+            ${
+              lockCopy
+                ? `<div class="abyss-tier-lock-note">🔒 ${this.escapeHtml(lockCopy)}</div>`
+                : ''
+            }
+
+            <button
+              class="btn ${st.isUnlocked ? 'btn-primary' : 'btn-secondary'} abyss-play-btn"
+              data-start-abyss="${cfg.tier}"
+              ${canLaunch ? '' : 'disabled'}
+            >
+              ${
+                st.isUnlocked
+                  ? `ENTRAR NO TIER ${cfg.tier}`
+                  : isTestMode
+                    ? `TESTAR TIER ${cfg.tier} (MODO TESTE)`
+                    : `🔒 BLOQUEADO`
+              }
+            </button>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.root.innerHTML = `
+      <div class="phone-shell abyss-shell">
+        <div class="map-topbar">
+          <button class="icon-btn" data-action="back">← Hub</button>
+          <div class="map-topbar-center">
+            <div class="map-topbar-title">ABISMO INFINITO</div>
+            <div class="map-topbar-sub">
+              Ondas Descendentes • Boss Rush • <span class="map-topbar-stars">★ ${progress.totalStars}</span>
+            </div>
+          </div>
+          <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
+        </div>
+
+        <div class="abyss-scroll">
+          ${milestoneBannerHtml}
+          <div class="abyss-rules-note">
+            Ondas infinitas com blocos descendentes: <strong>Onda 5</strong> traz Subchefe e <strong>Onda 10</strong> traz Chefe Final da piscina fechada do Tier. Estrelas são marcos de maestria e nunca são gastas.
+          </div>
+          <div class="abyss-tiers-list">
+            ${tiersHtml}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
+      this.navigate('menu');
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-start-abyss]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tierNum = Number(btn.dataset.startAbyss);
+        if (Number.isFinite(tierNum) && tierNum >= 1) {
+          this.startAbyssTier(tierNum);
+        }
+      });
+    });
   }
 
   private enterPantheonAtFrontier(targetWorld: (typeof WORLDS)[number]): void {
@@ -477,7 +753,8 @@ class ArkagodApp {
         ? 'EM BREVE'
         : 'VENÇA O CHEFE ANTERIOR';
 
-    const abyssUnlocked = globalStars >= 30;
+    const abyssProgress = this.buildAbyssProgressSnapshot();
+    const abyssHub = getAbyssHubLabel(abyssProgress);
     const topColor = unlockedWorld ? world.theme.bgTop : '#050914';
     const midColor = unlockedWorld ? world.theme.bgHex : '#0B132B';
     const botColor = unlockedWorld ? world.theme.bgBottom : '#060B18';
@@ -592,14 +869,12 @@ class ArkagodApp {
             </span>
           </button>
 
-          <!-- Abismo Infinito Prestige Card -->
-          <button class="gb-abyss-card" data-action="open-abyss" type="button">
-            <span class="gb-abyss-lock" aria-hidden="true">${abyssUnlocked ? '✦' : '🔒'}</span>
+          <!-- Abismo Infinito Prestige Card (driven by double-lock Abyss Tier progression!) -->
+          <button class="gb-abyss-card ${abyssHub.unlocked ? 'is-unlocked' : ''}" data-action="open-abyss" type="button">
+            <span class="gb-abyss-lock" aria-hidden="true">${abyssHub.unlocked ? '✦' : '🔒'}</span>
             <span class="gb-abyss-copy">
-              <span class="gb-abyss-title">ABISMO INFINITO</span>
-              <span class="gb-abyss-sub">
-                ${abyssUnlocked ? 'DESBLOQUEADO • EM BREVE' : '30 ★ REQUERIDO'}
-              </span>
+              <span class="gb-abyss-title">${this.escapeHtml(abyssHub.title)}</span>
+              <span class="gb-abyss-sub">${this.escapeHtml(abyssHub.subtitle)}</span>
             </span>
             <span class="gb-abyss-chest" aria-hidden="true">${chestSvg}</span>
           </button>
@@ -771,12 +1046,7 @@ class ArkagodApp {
 
     this.root.querySelectorAll('[data-action="open-abyss"]').forEach((el) => {
       el.addEventListener('click', () => {
-        openHomeInfoModal(
-          '🌀 Abismo Infinito',
-          `<p class="modal-sub">Modo de sobrevivência infinita contra ondas crescentes dos deuses com recompensas exclusivas.</p>
-           <div class="gb-mission-row"><span>Progresso de Estrelas</span><strong>${globalStars} / 30 ★</strong></div>
-           <p class="modal-sub" style="margin-top:8px">${abyssUnlocked ? 'Requisito atingido! Este modo chegará na próxima atualização.' : 'Conquiste 30 estrelas nos panteões para liberar o portal quando o modo abrir.'}</p>`
-        );
+        this.navigate('abyss');
       });
     });
 
@@ -2024,8 +2294,9 @@ class ArkagodApp {
     const effectsStrip = this.root.querySelector('#effects-strip');
 
     if (levelEl) {
-      levelEl.textContent =
-        hud.encounterKind === 'final_boss'
+      levelEl.textContent = hud.abyssTier
+        ? `ABISMO T${hud.abyssTier} • ${hud.levelName.toUpperCase()}`
+        : hud.encounterKind === 'final_boss'
           ? `FASE 100 • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
     }
@@ -2706,10 +2977,14 @@ class ArkagodApp {
       `;
 
       modalSlot.querySelector('[data-m="retry"]')?.addEventListener('click', () => {
-        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+        if (hud.abyssTier) {
+          this.startAbyssTier(hud.abyssTier);
+        } else {
+          this.startLevel(hud.worldId, hud.stageId, 0, 3);
+        }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
-        this.leaveGameTo('levels');
+        this.leaveGameTo(hud.abyssTier ? 'abyss' : 'levels');
       });
     }
   }

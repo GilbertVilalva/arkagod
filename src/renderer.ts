@@ -84,6 +84,7 @@ export interface RenderState {
   paddleChargeMax: number;
   paddleChargeRatio: number;
   paddlePowerReady: boolean;
+  abyssDangerY?: number | null;
   stageEnding?: {
     kind: StageEndingKind;
     progress: number;
@@ -140,6 +141,26 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   if (state.shieldActive) {
     const shieldY = Math.min(WORLD_H - 16, state.paddle.y + state.paddle.height + 12);
     drawShieldBarrier(ctx, time, state.shieldRemaining, shieldY);
+  }
+
+  // 2b. Abyss Infinite Mode — Descending Wave Danger Horizon above Paddle
+  if (typeof state.abyssDangerY === 'number') {
+    const dy = state.abyssDangerY;
+    const pulse = 0.45 + 0.35 * Math.sin(time * 4.5);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 59, 48, ${pulse.toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(10, dy);
+    ctx.lineTo(WORLD_W - 10, dy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '800 9px system-ui, sans-serif';
+    ctx.fillStyle = `rgba(255, 168, 152, ${(pulse * 0.85).toFixed(3)})`;
+    ctx.textAlign = 'right';
+    ctx.fillText('LIMITE DO ABISMO', WORLD_W - 12, dy - 4);
+    ctx.restore();
   }
 
   // 3. Sky-lightning warning zones (behind bricks & paddle for readability)

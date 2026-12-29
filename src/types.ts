@@ -1,4 +1,4 @@
-export type ScreenId = 'menu' | 'levels' | 'shop' | 'playing' | 'ranking' | 'settings';
+export type ScreenId = 'menu' | 'levels' | 'shop' | 'playing' | 'ranking' | 'settings' | 'abyss';
 
 export type PaddleSkinId = 'classic' | 'thunder' | 'marduk' | 'solis' | 'fiery' | 'frost' | 'gold';
 
@@ -1310,6 +1310,7 @@ export interface SaveData {
   selectedPaddle: PaddleSkinId;
   selectedBall: BallSkinId;
   highScores: HighScoreEntry[];
+  abyssBestWaveByTier?: Record<number, number>;
   settings: GameSettings;
 }
 
@@ -1356,4 +1357,8 @@ export interface HudSnapshot {
   status: 'playing' | 'paused' | 'level_complete' | 'game_over' | 'campaign_victory';
   earnedStars: number;
   bricksRemaining: number;
+  abyssTier?: number;
+  abyssTierName?: string;
+  abyssWave?: number;
+  abyssGoldMultiplier?: number;
 }

@@ -105,6 +105,7 @@ export function createDefaultSaveData(): SaveData {
     selectedPaddle: 'classic',
     selectedBall: 'steel',
     highScores: [],
+    abyssBestWaveByTier: {},
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -256,6 +257,10 @@ export function loadSaveData(): SaveData {
       selectedPaddle,
       selectedBall,
       highScores: Array.isArray(parsed.highScores) ? parsed.highScores : [],
+      abyssBestWaveByTier:
+        parsed.abyssBestWaveByTier && typeof parsed.abyssBestWaveByTier === 'object'
+          ? { ...parsed.abyssBestWaveByTier }
+          : {},
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings ?? {}),
@@ -464,6 +469,21 @@ export function recordStageCompletion(
     stages: nextStages,
     levels: nextLevels,
     pantheonPowerPools: nextPools,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function recordAbyssBestWave(data: SaveData, tier: number, wave: number): SaveData {
+  const prevBest = data.abyssBestWaveByTier?.[tier] ?? 0;
+  const nextWave = Math.max(0, Math.floor(wave));
+  if (nextWave <= prevBest) return data;
+  const next: SaveData = {
+    ...data,
+    abyssBestWaveByTier: {
+      ...(data.abyssBestWaveByTier ?? {}),
+      [tier]: nextWave,
+    },
   };
   saveSaveData(next);
   return next;
