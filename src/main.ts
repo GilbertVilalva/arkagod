@@ -563,6 +563,14 @@ class ArkagodApp {
     const mapH = world.mapHeight;
     const pathElements = this.buildMapSvgPaths(allNodes, svgW);
 
+    const renderStarsMarkup = (earned: number, className: string): string => {
+      const clamped = Math.max(0, Math.min(3, Math.round(earned)));
+      const stars = [1, 2, 3]
+        .map((n) => `<span class="${n <= clamped ? 'lit' : 'dim'}">★</span>`)
+        .join('');
+      return `<span class="${className}" aria-label="${clamped} de 3 estrelas">${stars}</span>`;
+    };
+
     const nodesHtml = allNodes
       .map((node) => {
         const lvl = world.levels.find((l) => l.stageId === node.stageId);
@@ -618,6 +626,7 @@ class ArkagodApp {
                 }
                 <div class="map-boss-label">${this.escapeHtml(bossDisplayName)}</div>
                 <div class="map-boss-sub">DERROTADO</div>
+                ${renderStarsMarkup(prog?.stars ?? 0, 'map-boss-stars')}
               </button>
             `;
           }
@@ -701,6 +710,7 @@ class ArkagodApp {
               }
               <div class="map-subboss-label">${this.escapeHtml(lvl?.boss?.name ?? 'SUBCHEFE')}</div>
               <div class="map-subboss-sub">${completed ? 'DERROTADO' : 'SUBCHEFE'}</div>
+              ${completed ? renderStarsMarkup(prog?.stars ?? 0, 'map-boss-stars') : ''}
             </button>
           `;
         }
@@ -719,6 +729,7 @@ class ArkagodApp {
             <span class="saga-node-cap">
               <span class="saga-node-num">${isVeiled ? '🔒' : playable ? phaseNum : '🔒'}</span>
             </span>
+            ${completed && !isVeiled ? renderStarsMarkup(prog?.stars ?? 0, 'saga-node-stars') : ''}
           </button>
         `;
       })
@@ -810,7 +821,7 @@ class ArkagodApp {
           <div class="map-topbar-center">
             <div class="map-topbar-title">${this.escapeHtml(world.name)}</div>
             <div class="map-topbar-sub">
-              ${stats.phasesCompleted}/100 Fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} Subchefes
+              ${stats.phasesCompleted}/100 Fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} Subs • <span class="map-topbar-stars">★ ${stats.totalStars}</span>
             </div>
           </div>
           <button class="icon-btn" data-action="jump-summit" title="Ver o Cume">▲ Cume</button>
@@ -835,7 +846,13 @@ class ArkagodApp {
             ${cloudGatesHtml}
 
             <div class="map-base-caption">
-              ${world.id === 'mesopotamia' ? 'ASCENSÃO DA BABILÔNIA' : 'ASCENSÃO DO OLIMPO'} • FASE 1 AO CUME OCULTO
+              ${
+                world.id === 'aethel'
+                  ? 'ASCENSÃO DE AETHEL'
+                  : world.id === 'mesopotamia'
+                    ? 'ASCENSÃO DA BABILÔNIA'
+                    : 'ASCENSÃO DO OLIMPO'
+              } • FASE 1 AO CUME OCULTO
             </div>
           </div>
         </div>
@@ -844,14 +861,14 @@ class ArkagodApp {
         <div class="map-dock">
           <div class="map-dock-info">
             <div class="map-dock-eyebrow">
-              ${dockEyebrow}
-              ${
+              <span>${dockEyebrow}${
                 selectedProg?.completed
                   ? ' • CONCLUÍDA'
                   : !selectedByPath && selectedPlayable && this.save.settings.unlockAllLevels
                     ? ' • MODO TESTE'
                     : ''
-              }
+              }</span>
+              ${selectedProg?.completed ? renderStarsMarkup(selectedProg.stars, 'map-dock-stars') : ''}
             </div>
             <div class="map-dock-name">${this.escapeHtml(dockName)}</div>
             <div class="map-dock-sub">${this.escapeHtml(dockSub)}</div>

@@ -608,10 +608,16 @@ body {
 }
 
 .map-topbar-sub {
-  font-size: 0.68rem;
+  font-size: 0.63rem;
   color: var(--cyan);
   font-weight: 700;
-  margin-top: 1px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.map-topbar-stars {
+  color: #ffd954;
+  white-space: nowrap;
 }
 
 /* Hide scrollbars globally for native Android mobile feel (touch scroll stays smooth!) */
@@ -1149,22 +1155,43 @@ body {
 
 .saga-node-stars {
   position: absolute;
-  bottom: -9px;
+  bottom: -10px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(8, 11, 20, 0.92);
-  border: 1px solid rgba(235, 198, 120, 0.55);
+  background: rgba(8, 11, 20, 0.94);
+  border: 1px solid rgba(245, 197, 66, 0.65);
   font-size: 0.62rem;
   letter-spacing: 1px;
   line-height: 1.15;
   color: rgba(255, 255, 255, 0.22);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.88);
   white-space: nowrap;
+  pointer-events: none;
   z-index: 5;
 }
 
 .saga-node-stars .lit {
   color: #ffd954;
+  text-shadow: 0 0 6px rgba(255, 217, 84, 0.55);
+}
+
+.map-boss-stars {
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(8, 11, 20, 0.92);
+  border: 1px solid rgba(245, 197, 66, 0.62);
+  font-size: 0.7rem;
+  letter-spacing: 2px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.map-boss-stars .lit {
+  color: #ffd954;
+  text-shadow: 0 0 6px rgba(255, 217, 84, 0.6);
 }
 
 /* Summit Boss Node — Templo de Zeus */
@@ -1293,10 +1320,33 @@ body {
 }
 
 .map-dock-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   font-size: 0.64rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--cyan);
+}
+
+.map-dock-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(8, 13, 28, 0.92);
+  border: 1px solid rgba(245, 197, 66, 0.55);
+  font-size: 0.68rem;
+  letter-spacing: 1px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.24);
+}
+
+.map-dock-stars .lit {
+  color: #ffd954;
+  text-shadow: 0 0 6px rgba(255, 217, 84, 0.55);
 }
 
 .map-dock-name {
