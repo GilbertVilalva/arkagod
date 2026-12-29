@@ -1,12 +1,12 @@
 import { AETHEL_BOSSES_CONFIG } from './aethelBosses';
 import { ATHENA_SUB_BOSS_CONFIG } from './athenaBoss';
-import { getPantheonBossBallSpeed, getPantheonPhaseBallSpeed } from './ballSpeed';
+import { getPantheonBossBallSpeed } from './ballSpeed';
 import { HADES_SUB_BOSS_CONFIG } from './hadesBoss';
 import { IRIS_SUB_BOSS_CONFIG } from './irisBoss';
 import { MESO_FINAL_BOSS_CONFIG } from './mardukBoss';
 import { MESOPOTAMIA_BOSSES_CONFIG } from './mesopotamiaBosses';
 import { POSEIDON_SUB_BOSS_CONFIG } from './poseidonBoss';
-import type { BossConfig, LevelDef } from './types';
+import type { BossConfig, Brick, BrickKind, LevelDef } from './types';
 
 export type PantheonId = 'greece' | 'mesopotamia' | 'aethel';
 
@@ -18,7 +18,7 @@ export interface AbyssTierConfig {
   requiredStars: number;
   /** Panteões permitidos na rotação de chefes e subchefes deste Tier */
   allowedPantheons: PantheonId[];
-  /** Multiplicadores base para o loop de ondas descendentes */
+  /** Multiplicadores base para a descida contínua de blocos */
   blockHpMultiplier: number;
   descentSpeedMultiplier: number;
   goldMultiplier: number;
@@ -27,6 +27,7 @@ export interface AbyssTierConfig {
 export interface PlayerProgressSnapshot {
   totalStars: number;
   unlockedPantheons: PantheonId[];
+  /** Recorde de profundidade (em metros) alcançado no Abismo por Tier */
   abyssBestWaveByTier: Record<number, number>;
 }
 
@@ -38,11 +39,20 @@ export interface AbyssTierStatus {
   bestWave: number;
 }
 
+export const ABYSS_DEPTH_PX_PER_METER = 12;
+export const ABYSS_ROW_STEP_PX = 25;
+export const ABYSS_BRICK_HEIGHT_PX = 22;
+export const ABYSS_COLS = 11;
+export const ABYSS_INITIAL_ROWS = 9;
+export const ABYSS_FIRST_BOSS_DEPTH_M = 60;
+export const ABYSS_BOSS_INTERVAL_DEPTH_M = 75;
+export const ABYSS_BOSS_CLEAR_TOP_Y = 232;
+
 /**
  * Fórmula de progressão (100 fases/panteão = 300 estrelas por ciclo):
  * - Tier 1: 180 ★ (60% do Panteão I)
  * - Tier 2: 300 ★ (nunca menor que o teto do Panteão I) + Panteão II liberado
- * - Tier N (N >= 3): 300 * (N - 1) + 240 ★ + Panteão N liberado
+ * - Tier N (N >= 3): 300 * (N - 2) + 240 ★ + Panteão N liberado
  */
 export const ABYSS_TIERS: AbyssTierConfig[] = [
   {
@@ -158,31 +168,33 @@ export function getAbyssHubLabel(progress: PlayerProgressSnapshot): {
     };
   }
 
+  const bestLabel = `TIER ${highestUnlocked.config.tier} • ${highestUnlocked.bestWave}m`;
+
   if (nextMilestone) {
     if (nextMilestone.missingStars > 0) {
       return {
         unlocked: true,
-        title: `TIER ${highestUnlocked.config.tier} • ONDA ${highestUnlocked.bestWave}`,
+        title: bestLabel,
         subtitle: `Faltam ${nextMilestone.missingStars} ★ para Tier ${nextMilestone.config.tier}`,
       };
     }
 
     return {
       unlocked: true,
-      title: `TIER ${highestUnlocked.config.tier} • ONDA ${highestUnlocked.bestWave}`,
+      title: bestLabel,
       subtitle: `Libere o Panteão ${nextMilestone.config.tier} para Tier ${nextMilestone.config.tier}`,
     };
   }
 
   return {
     unlocked: true,
-    title: `TIER ${highestUnlocked.config.tier} • ONDA ${highestUnlocked.bestWave}`,
+    title: bestLabel,
     subtitle: 'Todos os Tiers liberados',
   };
 }
 
 // =========================================================================
-// ABYSS WAVE & BOSS RUSH GENERATOR (Strictly Closed Per-Tier Boss Pool!)
+// CONTINUOUS ABYSS DESCENT & CLOSED-POOL BOSS ROSTER (ZERO WAVES!)
 // =========================================================================
 
 export interface AbyssBossEntry {
@@ -190,7 +202,6 @@ export interface AbyssBossEntry {
   pantheonId: PantheonId;
   isFinalBoss: boolean;
   boss: BossConfig;
-  vanguardLayout: string[];
 }
 
 export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
@@ -203,13 +214,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'iris',
       name: 'ÍRIS',
       subtitle: 'Mensageira do Arco-Íris',
-      hp: 12,
+      hp: IRIS_SUB_BOSS_CONFIG.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#00D4FF',
       isFinalBoss: false,
       portraitImage: './assets/iris-portrait.jpg',
       cinematicTheme: 'iris',
     },
-    vanguardLayout: IRIS_SUB_BOSS_CONFIG.vanguardLayout,
   },
   {
     id: 'gre_sub_hades',
@@ -219,13 +229,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'hades',
       name: 'HADES',
       subtitle: 'Senhor do Submundo',
-      hp: 14,
+      hp: HADES_SUB_BOSS_CONFIG.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#A855F7',
       isFinalBoss: false,
       portraitImage: './assets/hades-portrait.jpg',
       cinematicTheme: 'hades',
     },
-    vanguardLayout: HADES_SUB_BOSS_CONFIG.vanguardLayout,
   },
   {
     id: 'gre_sub_poseidon',
@@ -235,13 +244,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'poseidon',
       name: 'POSEIDON',
       subtitle: 'Senhor dos Mares',
-      hp: 16,
+      hp: POSEIDON_SUB_BOSS_CONFIG.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#00D4FF',
       isFinalBoss: false,
       portraitImage: './assets/poseidon-portrait.jpg',
       cinematicTheme: 'poseidon',
     },
-    vanguardLayout: POSEIDON_SUB_BOSS_CONFIG.vanguardLayout,
   },
   {
     id: 'gre_sub_athena',
@@ -251,13 +259,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'athena',
       name: 'ATENA',
       subtitle: 'Deusa da Sabedoria',
-      hp: 18,
+      hp: ATHENA_SUB_BOSS_CONFIG.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#F5C542',
       isFinalBoss: false,
       portraitImage: './assets/athena-portrait.jpg',
       cinematicTheme: 'athena',
     },
-    vanguardLayout: ATHENA_SUB_BOSS_CONFIG.vanguardLayout,
   },
   // Pantheon II — Mesopotamia
   {
@@ -268,13 +275,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'pazuzu',
       name: 'PAZUZU',
       subtitle: 'Vento do Deserto',
-      hp: 12,
+      hp: MESOPOTAMIA_BOSSES_CONFIG.subBosses.pazuzu.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#F59E0B',
       isFinalBoss: false,
       portraitImage: './assets/pazuzu-boss.jpg',
       cinematicTheme: 'pazuzu',
     },
-    vanguardLayout: MESOPOTAMIA_BOSSES_CONFIG.subBosses.pazuzu.vanguardLayout,
   },
   {
     id: 'mes_sub_ishtar',
@@ -284,13 +290,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'ishtar',
       name: 'ISHTAR',
       subtitle: 'Estrela da Guerra',
-      hp: 14,
+      hp: MESOPOTAMIA_BOSSES_CONFIG.subBosses.ishtar.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#14B8A6',
       isFinalBoss: false,
       portraitImage: './assets/ishtar-boss.jpg',
       cinematicTheme: 'ishtar',
     },
-    vanguardLayout: MESOPOTAMIA_BOSSES_CONFIG.subBosses.ishtar.vanguardLayout,
   },
   {
     id: 'mes_sub_gilgamesh',
@@ -300,13 +305,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'gilgamesh',
       name: 'GILGAMESH',
       subtitle: 'Rei Herói de Uruk',
-      hp: 16,
+      hp: MESOPOTAMIA_BOSSES_CONFIG.subBosses.gilgamesh.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#F5C542',
       isFinalBoss: false,
       portraitImage: './assets/gilgamesh-boss.jpg',
       cinematicTheme: 'gilgamesh',
     },
-    vanguardLayout: MESOPOTAMIA_BOSSES_CONFIG.subBosses.gilgamesh.vanguardLayout,
   },
   {
     id: 'mes_sub_tiamat',
@@ -316,13 +320,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'tiamat',
       name: 'TIAMAT',
       subtitle: 'Mãe do Caos',
-      hp: 18,
+      hp: MESOPOTAMIA_BOSSES_CONFIG.subBosses.tiamat.segments.reduce((a, s) => a + s.hp, 0),
       accentColor: '#FF3B30',
       isFinalBoss: false,
       portraitImage: './assets/tiamat-boss.jpg',
       cinematicTheme: 'tiamat',
     },
-    vanguardLayout: MESOPOTAMIA_BOSSES_CONFIG.subBosses.tiamat.vanguardLayout,
   },
   // Pantheon III — Aethel
   {
@@ -333,13 +336,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'vaelen',
       name: 'VAELEN',
       subtitle: 'O Compasso do Horizonte',
-      hp: 14,
+      hp: AETHEL_BOSSES_CONFIG.subBosses.vaelen.hp,
       accentColor: '#F5B942',
       isFinalBoss: false,
       portraitImage: './assets/vaelen-boss.jpg',
       cinematicTheme: 'vaelen',
     },
-    vanguardLayout: AETHEL_BOSSES_CONFIG.subBosses.vaelen.vanguardLayout,
   },
   {
     id: 'aet_sub_soryn',
@@ -349,13 +351,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'soryn',
       name: 'SORYN',
       subtitle: 'O Poço de Prisma',
-      hp: 16,
+      hp: AETHEL_BOSSES_CONFIG.subBosses.soryn.hp,
       accentColor: '#7DE8FF',
       isFinalBoss: false,
       portraitImage: './assets/soryn-boss.jpg',
       cinematicTheme: 'soryn',
     },
-    vanguardLayout: AETHEL_BOSSES_CONFIG.subBosses.soryn.vanguardLayout,
   },
   {
     id: 'aet_sub_kaelor',
@@ -365,13 +366,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'kaelor',
       name: 'KAELOR',
       subtitle: 'O Trilho Magnético',
-      hp: 18,
+      hp: AETHEL_BOSSES_CONFIG.subBosses.kaelor.hp,
       accentColor: '#8B5CF6',
       isFinalBoss: false,
       portraitImage: './assets/kaelor-boss.jpg',
       cinematicTheme: 'kaelor',
     },
-    vanguardLayout: AETHEL_BOSSES_CONFIG.subBosses.kaelor.vanguardLayout,
   },
   {
     id: 'aet_sub_nyra',
@@ -381,13 +381,12 @@ export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
       kind: 'nyra',
       name: 'NYRA',
       subtitle: 'A Oráculo do Eclipse',
-      hp: 20,
+      hp: AETHEL_BOSSES_CONFIG.subBosses.nyra.hp,
       accentColor: '#A78BFA',
       isFinalBoss: false,
       portraitImage: './assets/nyra-boss.jpg',
       cinematicTheme: 'nyra',
     },
-    vanguardLayout: AETHEL_BOSSES_CONFIG.subBosses.nyra.vanguardLayout,
   },
 ];
 
@@ -406,12 +405,6 @@ export const ABYSS_FINAL_BOSS_ROSTER: AbyssBossEntry[] = [
       portraitImage: './assets/zeus-portrait.jpg',
       cinematicTheme: 'zeus',
     },
-    vanguardLayout: [
-      '..B.M.R.M.B..',
-      '.S.B.M.M.B.S.',
-      '..M.S.E.S.M..',
-      '.B..M...M..B.',
-    ],
   },
   {
     id: 'mes_boss_final',
@@ -427,12 +420,6 @@ export const ABYSS_FINAL_BOSS_ROSTER: AbyssBossEntry[] = [
       portraitImage: './assets/marduk-boss.jpg',
       cinematicTheme: 'marduk',
     },
-    vanguardLayout: [
-      '.B.O.M.M.O.B.',
-      '.S.B.R.R.B.S.',
-      '..M.S.E.S.M..',
-      '.B..M...M..B.',
-    ],
   },
   {
     id: 'aet_boss_final',
@@ -448,57 +435,122 @@ export const ABYSS_FINAL_BOSS_ROSTER: AbyssBossEntry[] = [
       portraitImage: './assets/archon-solis-boss.jpg',
       cinematicTheme: 'archon_solis',
     },
-    vanguardLayout: AETHEL_BOSSES_CONFIG.finalBoss.vanguardLayout,
   },
 ];
 
-const ABYSS_WAVE_LAYOUTS: string[][] = [
-  [
-    '.B.M.S.S.M.B.',
-    '..S.M.R.M.S..',
-    '.M.B.M.M.B.M.',
-    '..S..E.E..S..',
-  ],
-  [
-    '.S.B.M.M.B.S.',
-    '.M.S.R.R.S.M.',
-    '..B.M.E.M.B..',
-    '.S.M..B..M.S.',
-  ],
-  [
-    '..BBBB.BBBB..',
-    '.S.M.R.R.M.S.',
-    '.M.S.M.M.S.M.',
-    '..B.E...E.B..',
-  ],
-  [
-    '.M.B.S.S.B.M.',
-    '.S.M.B.B.M.S.',
-    '..B.R.E.R.B..',
-    '.S.M.S.S.M.S.',
-  ],
-  [
-    '.B.S.MMM.S.B.',
-    '..M.B.R.B.M..',
-    '.S.B.E.E.B.S.',
-    '..M.S.B.S.M..',
-  ],
-];
-
-export function computeAbyssDescentSpeedPx(tierConfig: AbyssTierConfig, waveNumber: number): number {
-  const waveRamp = 1 + Math.min(0.65, Math.max(0, waveNumber - 1) * 0.035);
-  return Number((6.2 * tierConfig.descentSpeedMultiplier * waveRamp).toFixed(2));
+/**
+ * Velocidade contínua de descida (px/s):
+ * Começa lenta e vai acelerando gradualmente com o tempo de descida (com teto justo).
+ */
+export function computeAbyssContinuousSpeedPx(
+  tierConfig: AbyssTierConfig,
+  elapsedDescentSec: number
+): number {
+  const sec = Math.max(0, Number.isFinite(elapsedDescentSec) ? elapsedDescentSec : 0);
+  const raw = (7.2 + sec * 0.085) * tierConfig.descentSpeedMultiplier;
+  const maxCap = 26.5 * tierConfig.descentSpeedMultiplier;
+  return Number(Math.min(maxCap, raw).toFixed(2));
 }
 
-export function buildAbyssWaveLevel(
+export function pickAbyssBossForTier(
   tierConfig: AbyssTierConfig,
-  waveNumber: number,
+  encounterIndex: number,
   rng: () => number = Math.random
-): LevelDef {
-  const wave = Math.max(1, Math.round(waveNumber));
-  const isFinalBossWave = wave % 10 === 0;
-  const isSubBossWave = !isFinalBossWave && wave % 5 === 0;
+): AbyssBossEntry {
+  const isFinal = encounterIndex > 0 && encounterIndex % 3 === 0;
+  const roster = isFinal ? ABYSS_FINAL_BOSS_ROSTER : ABYSS_SUB_BOSS_ROSTER;
+  const pool = buildBossPoolForTier(tierConfig.tier, roster);
+  return pool[Math.floor(rng() * pool.length)] ?? pool[0];
+}
 
+/**
+ * Gera uma fileira densa de blocos para a descida contínua do Abismo.
+ * Nunca insere blocos `obsidian` inquebráveis para evitar derrota inevitável ao atingir o paddle.
+ */
+export function buildAbyssContinuousRow(
+  tierConfig: AbyssTierConfig,
+  rowIndex: number,
+  depthMeters: number,
+  y: number,
+  arenaWidth: number,
+  nextId: () => number,
+  rng: () => number = Math.random
+): Brick[] {
+  const sidePad = 14;
+  const gap = 3;
+  const cols = ABYSS_COLS;
+  const brickW = (arenaWidth - sidePad * 2 - gap * (cols - 1)) / cols;
+  const brickH = ABYSS_BRICK_HEIGHT_PX;
+
+  // Keep screen packed (9 to 11 bricks per row out of 11 cols), leaving 0..2 shifting micro-gaps for fun rebounds
+  const gapColA = rowIndex % 2 === 0 ? -1 : (rowIndex * 3 + Math.floor(rng() * 3)) % cols;
+  const gapColB = rowIndex % 3 === 1 ? (gapColA + 5) % cols : -1;
+
+  const depthFactor = 1 + Math.min(1.1, Math.floor(depthMeters / 80) * 0.14);
+  const hpMult = tierConfig.blockHpMultiplier * depthFactor;
+
+  const bricks: Brick[] = [];
+  for (let c = 0; c < cols; c++) {
+    if (c === gapColA || c === gapColB) continue;
+
+    const roll = rng();
+    let kind: BrickKind = 'marble';
+    let baseHp = 1;
+    let color = '#1F3A68';
+    let accent = '#00D4FF';
+    let points = 120;
+
+    if (roll < 0.055) {
+      kind = 'explosive';
+      baseHp = 1;
+      color = '#581522';
+      accent = '#FF3B30';
+      points = 220;
+    } else if (roll < 0.13) {
+      kind = 'relic';
+      baseHp = 2;
+      color = '#634A12';
+      accent = '#F5C542';
+      points = 260;
+    } else if (roll < 0.42) {
+      kind = 'bronze';
+      baseHp = 2;
+      color = '#523A18';
+      accent = '#F5C542';
+      points = 180;
+    } else if (roll < 0.72) {
+      kind = 'marble';
+      baseHp = 1;
+      color = '#1E3156';
+      accent = '#7DE8FF';
+      points = 130;
+    }
+
+    const scaledHp =
+      kind === 'explosive' ? 1 : Math.max(1, Math.min(5, Math.round(baseHp * hpMult)));
+
+    bricks.push({
+      id: nextId(),
+      col: c,
+      row: rowIndex,
+      x: sidePad + c * (brickW + gap),
+      y,
+      width: brickW,
+      height: brickH,
+      kind,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      color,
+      accent,
+      points,
+      hitFlash: 0,
+    });
+  }
+
+  return bricks;
+}
+
+export function buildAbyssBaseLevelDef(tierConfig: AbyssTierConfig): LevelDef {
   const palette: LevelDef['palette'] =
     tierConfig.tier === 3
       ? {
@@ -527,51 +579,21 @@ export function buildAbyssWaveLevel(
             pillar: '#16213F',
           };
 
-  if (isFinalBossWave || isSubBossWave) {
-    const roster = isFinalBossWave ? ABYSS_FINAL_BOSS_ROSTER : ABYSS_SUB_BOSS_ROSTER;
-    const pool = buildBossPoolForTier(tierConfig.tier, roster);
-    const picked = pool[Math.floor(rng() * pool.length)] ?? pool[0];
-    const hpBoost = Math.max(1, Math.round(picked.boss.hp * (0.9 + tierConfig.blockHpMultiplier * 0.15)));
-    return {
-      stageId: `${tierConfig.id}_w${wave}`,
-      id: wave,
-      blockIndex: tierConfig.tier,
-      phaseNumber: wave,
-      encounterKind: isFinalBossWave ? 'final_boss' : 'sub_boss',
-      worldId: tierConfig.pantheonId,
-      name: `ONDA ${wave} • ${picked.boss.name}`,
-      subtitle: `${tierConfig.name} • ${isFinalBossWave ? 'Chefe do Abismo' : 'Subchefe do Abismo'}`,
-      palette,
-      ballSpeed: getPantheonBossBallSpeed(),
-      dropChance: 0.16,
-      maxDrops: 7,
-      starThresholds: [4000, 7000, 10000],
-      zeusHazard: null,
-      boss: {
-        ...picked.boss,
-        hp: hpBoost,
-      },
-      layout: picked.vanguardLayout,
-    };
-  }
-
-  const layout = ABYSS_WAVE_LAYOUTS[(wave - 1) % ABYSS_WAVE_LAYOUTS.length];
-  const virtualPhase = Math.min(100, 10 + wave * 3);
   return {
-    stageId: `${tierConfig.id}_w${wave}`,
-    id: wave,
+    stageId: `${tierConfig.id}_endless`,
+    id: 1,
     blockIndex: tierConfig.tier,
-    phaseNumber: wave,
+    phaseNumber: 1,
     encounterKind: 'phase',
     worldId: tierConfig.pantheonId,
-    name: `ONDA ${wave}`,
-    subtitle: `${tierConfig.name} • Descida Contínua`,
+    name: tierConfig.name,
+    subtitle: 'Descida Contínua',
     palette,
-    ballSpeed: getPantheonPhaseBallSpeed(virtualPhase),
+    ballSpeed: getPantheonBossBallSpeed() + (tierConfig.tier - 1) * 18,
     dropChance: 0.15,
-    maxDrops: 6,
-    starThresholds: [2000, 3500, 5000],
+    maxDrops: 999,
+    starThresholds: [2000, 4000, 6000],
     zeusHazard: null,
-    layout,
+    layout: [],
   };
 }

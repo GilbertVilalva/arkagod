@@ -493,25 +493,23 @@ class ArkagodApp {
         this.updateHudDom(snapshot);
       },
       onLevelComplete: () => {
-        // Handled seamlessly wave-by-wave via onAbyssWaveCleared
+        // Continuous Abyss mode never ends on brick clear
       },
-      onAbyssWaveCleared: (tier, wave, totalLoot) => {
+      onAbyssProgress: (tier, depthMeters, totalLoot) => {
         this.lastRunLoot = totalLoot;
         this.bankUnclaimedRunLoot(totalLoot);
-        this.save = recordAbyssBestWave(this.save, tier, wave);
+        this.save = recordAbyssBestWave(this.save, tier, depthMeters);
       },
       onGameOver: (_wId, _stageId, _lvlId, lootEarned) => {
         this.lastRunLoot = lootEarned;
         this.bankUnclaimedRunLoot(lootEarned);
-        if (this.lastHud?.abyssTier && this.lastHud.abyssWave) {
-          this.save = recordAbyssBestWave(
-            this.save,
-            this.lastHud.abyssTier,
-            Math.max(0, this.lastHud.abyssWave - 1)
-          );
+        if (this.lastHud?.abyssTier) {
+          const depthM = this.lastHud.abyssDepthMeters ?? 0;
+          this.save = recordAbyssBestWave(this.save, this.lastHud.abyssTier, depthM);
         }
         this.gameOverVisitsInRun += 1;
-        this.gameOverStage = 'revive';
+        // If a brick crushed the paddle/rail line, go directly to Fim de Jogo summary!
+        this.gameOverStage = this.lastHud?.abyssCrushed ? 'summary' : 'revive';
         this.reviveNotice = null;
         if (this.lastHud) {
           this.renderModalOverlay({ ...this.lastHud, status: 'game_over' });
@@ -629,7 +627,7 @@ class ArkagodApp {
               </div>
               <div class="abyss-tier-record">
                 <span>RECORDE</span>
-                <strong>ONDA ${st.bestWave}</strong>
+                <strong>${st.bestWave}m</strong>
               </div>
             </div>
 
@@ -640,7 +638,7 @@ class ArkagodApp {
             </div>
 
             <div class="abyss-tier-pool">
-              <span>Boss Rush (Onda 5 / 10):</span>
+              <span>Mestres do Tier:</span>
               <strong>${this.escapeHtml(poolLabels.join(' + '))}</strong>
             </div>
 
@@ -675,7 +673,7 @@ class ArkagodApp {
           <div class="map-topbar-center">
             <div class="map-topbar-title">ABISMO INFINITO</div>
             <div class="map-topbar-sub">
-              Ondas Descendentes • Boss Rush • <span class="map-topbar-stars">★ ${progress.totalStars}</span>
+              Descida Contínua • Mestres • <span class="map-topbar-stars">★ ${progress.totalStars}</span>
             </div>
           </div>
           <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
@@ -684,7 +682,7 @@ class ArkagodApp {
         <div class="abyss-scroll">
           ${milestoneBannerHtml}
           <div class="abyss-rules-note">
-            Ondas infinitas com blocos descendentes: <strong>Onda 5</strong> traz Subchefe e <strong>Onda 10</strong> traz Chefe Final da piscina fechada do Tier. Estrelas são marcos de maestria e nunca são gastas.
+            Descida contínua sem ondas: blocos densos descem cada vez mais rápido com o tempo. Quando um <strong>Mestre</strong> surge no topo, a descida pausa até derrotá-lo. Se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
           </div>
           <div class="abyss-tiers-list">
             ${tiersHtml}
@@ -2295,7 +2293,7 @@ class ArkagodApp {
 
     if (levelEl) {
       levelEl.textContent = hud.abyssTier
-        ? `ABISMO T${hud.abyssTier} • ${hud.levelName.toUpperCase()}`
+        ? `ABISMO T${hud.abyssTier} • ⬇ ${hud.abyssDepthMeters ?? 0}m`
         : hud.encounterKind === 'final_boss'
           ? `FASE 100 • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
@@ -2923,7 +2921,11 @@ class ArkagodApp {
             <div class="ab-band-banner">Fim de Jogo</div>
 
             <div class="ab-band-body ab-summary-body">
-              <div class="ab-summary-sub">${this.escapeHtml(hud.levelName)}</div>
+              <div class="ab-summary-sub">${
+                hud.abyssTier
+                  ? `${this.escapeHtml(hud.abyssTierName ?? 'Abismo')} • ⬇ ${hud.abyssDepthMeters ?? 0}m (Recorde: ${this.save.abyssBestWaveByTier?.[hud.abyssTier] ?? 0}m)`
+                  : this.escapeHtml(hud.levelName)
+              }</div>
               <div class="ab-treasury-bar" title="Dracmas coletadas na fase">
                 <span class="ab-treasury-val">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
                 <span class="ab-treasury-coin">${coinsSvg}</span>

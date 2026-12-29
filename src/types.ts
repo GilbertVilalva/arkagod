@@ -1359,6 +1359,8 @@ export interface HudSnapshot {
   bricksRemaining: number;
   abyssTier?: number;
   abyssTierName?: string;
-  abyssWave?: number;
+  abyssDepthMeters?: number;
+  abyssBossActive?: boolean;
+  abyssCrushed?: boolean;
   abyssGoldMultiplier?: number;
 }

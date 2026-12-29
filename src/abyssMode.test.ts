@@ -2,13 +2,14 @@ import {
   ABYSS_FINAL_BOSS_ROSTER,
   ABYSS_SUB_BOSS_ROSTER,
   ABYSS_TIERS,
-  buildAbyssWaveLevel,
+  buildAbyssContinuousRow,
   buildBossPoolForTier,
-  computeAbyssDescentSpeedPx,
+  computeAbyssContinuousSpeedPx,
   evaluateAbyssTiers,
   getAbyssHubLabel,
   getNextAbyssMilestone,
   getRequiredStarsForTier,
+  pickAbyssBossForTier,
   type PlayerProgressSnapshot,
 } from './abyssMode';
 
@@ -26,8 +27,8 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     assert(getRequiredStarsForTier(1) === 180, 'Tier 1 must require 180 stars');
     assert(getRequiredStarsForTier(2) === 300, 'Tier 2 must require 300 stars');
     assert(getRequiredStarsForTier(3) === 540, 'Tier 3 must require 540 stars');
-    assert(getRequiredStarsForTier(4) === 840, 'Tier 4 must require 300*(4-1)+240 = 840 stars');
-    assert(getRequiredStarsForTier(5) === 1140, 'Tier 5 must require 300*(5-1)+240 = 1140 stars');
+    assert(getRequiredStarsForTier(4) === 840, 'Tier 4 must require 840 stars');
+    assert(getRequiredStarsForTier(5) === 1140, 'Tier 5 must require 1140 stars');
     summary.push('1. Fórmula de estrelas por Tier (180 / 300 / 540 / 840 / 1140): OK');
   }
 
@@ -46,10 +47,10 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const highStarsNoPantheon2: PlayerProgressSnapshot = {
       totalStars: 350,
       unlockedPantheons: ['greece'],
-      abyssBestWaveByTier: { 1: 12 },
+      abyssBestWaveByTier: { 1: 145 },
     };
     const antiBypassEval = evaluateAbyssTiers(highStarsNoPantheon2);
-    assert(antiBypassEval[0].isUnlocked && antiBypassEval[0].bestWave === 12, 'Tier 1 unlocked');
+    assert(antiBypassEval[0].isUnlocked && antiBypassEval[0].bestWave === 145, 'Tier 1 unlocked');
     assert(
       !antiBypassEval[1].isUnlocked && antiBypassEval[1].missingStars === 0 && antiBypassEval[1].missingPantheon === true,
       'Tier 2 MUST stay locked if Pantheon II is not unlocked (anti-bypass!)'
@@ -57,7 +58,7 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const hubNoPantheon2 = getAbyssHubLabel(highStarsNoPantheon2);
     assert(
       hubNoPantheon2.unlocked &&
-        hubNoPantheon2.title === 'TIER 1 • ONDA 12' &&
+        hubNoPantheon2.title === 'TIER 1 • 145m' &&
         hubNoPantheon2.subtitle === 'Libere o Panteão 2 para Tier 2',
       `Unexpected Hub label: ${JSON.stringify(hubNoPantheon2)}`
     );
@@ -69,14 +70,14 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const fullMastery: PlayerProgressSnapshot = {
       totalStars: 600,
       unlockedPantheons: ['greece', 'mesopotamia', 'aethel'],
-      abyssBestWaveByTier: { 1: 15, 2: 20, 3: 8 },
+      abyssBestWaveByTier: { 1: 120, 2: 240, 3: 310 },
     };
     const fullHub = getAbyssHubLabel(fullMastery);
     assert(
-      fullHub.unlocked && fullHub.title === 'TIER 3 • ONDA 8' && fullHub.subtitle === 'Todos os Tiers liberados',
-      'Full mastery hub label must show Tier 3 record and all unlocked'
+      fullHub.unlocked && fullHub.title === 'TIER 3 • 310m' && fullHub.subtitle === 'Todos os Tiers liberados',
+      'Full mastery hub label must show Tier 3 depth record and all unlocked'
     );
-    summary.push('2. Trava dupla anti-bypass (estrelas + panteão) e rótulos do Hub: OK');
+    summary.push('2. Trava dupla anti-bypass (estrelas + panteão) e rótulos de profundidade no Hub: OK');
   }
 
   // 3) Closed per-Tier Boss Pools (zero spoilers / zero cross-pantheon leak!)
@@ -103,22 +104,32 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     summary.push('3. Piscina fechada de chefes/subchefes por Tier (zero vazamento de panteão): OK');
   }
 
-  // 4) Descending Waves + Wave 5 Sub-Boss & Wave 10 Final Boss Rush
+  // 4) Continuous Descent: dense breakable rows, slow speed accelerating over time, closed-pool bosses in top void
   {
     const t1 = ABYSS_TIERS[0];
     const t3 = ABYSS_TIERS[2];
-    const w1 = buildAbyssWaveLevel(t1, 1, () => 0.2);
-    const w5 = buildAbyssWaveLevel(t1, 5, () => 0.5);
-    const w10 = buildAbyssWaveLevel(t1, 10, () => 0.5);
-    assert(w1.encounterKind === 'phase' && !w1.boss, 'Wave 1 must be a descending brick phase');
-    assert(w5.encounterKind === 'sub_boss' && Boolean(w5.boss) && !w5.boss!.isFinalBoss, 'Wave 5 must spawn a Sub-Boss');
-    assert(w10.encounterKind === 'final_boss' && w10.boss?.kind === 'zeus', 'Tier 1 Wave 10 must spawn Zeus');
+    const spdStart = computeAbyssContinuousSpeedPx(t1, 0);
+    const spdMid = computeAbyssContinuousSpeedPx(t1, 60);
+    const spdLate = computeAbyssContinuousSpeedPx(t1, 180);
     assert(
-      computeAbyssDescentSpeedPx(t3, 1) > computeAbyssDescentSpeedPx(t1, 1) &&
-        computeAbyssDescentSpeedPx(t1, 12) > computeAbyssDescentSpeedPx(t1, 1),
-      'Descent speed must scale smoothly by Tier and wave'
+      spdStart > 5 && spdMid > spdStart && spdLate > spdMid,
+      `Descent speed must start slow and increase over time (${spdStart} -> ${spdMid} -> ${spdLate})`
     );
-    summary.push('4. Ondas descendentes + marcos Boss Rush (Onda 5 Subchefe / Onda 10 Chefe Final): OK');
+    assert(
+      computeAbyssContinuousSpeedPx(t3, 30) > computeAbyssContinuousSpeedPx(t1, 30),
+      'Higher Tier must descend faster than Tier 1'
+    );
+
+    let idSeq = 1;
+    const row = buildAbyssContinuousRow(t1, 0, 50, 24, 450, () => idSeq++, () => 0.5);
+    assert(row.length >= 9, `Continuous Abyss row must be dense (>=9 bricks), got ${row.length}`);
+    assert(row.every((b) => b.kind !== 'obsidian'), 'Continuous Abyss rows must NEVER contain unbreakable obsidian bricks');
+
+    const enc1 = pickAbyssBossForTier(t1, 1, () => 0.2);
+    const enc3 = pickAbyssBossForTier(t1, 3, () => 0.2);
+    assert(!enc1.isFinalBoss && enc1.pantheonId === 'greece', '1st encounter in Tier 1 must be a Greece Sub-Boss');
+    assert(enc3.isFinalBoss && enc3.boss.kind === 'zeus', '3rd encounter in Tier 1 must be Zeus (Final Boss)');
+    summary.push('4. Descida contínua densa (sem ondas/obsidian), aceleração gradual e mestres no vazio superior: OK');
   }
 
   return { passed: summary.length, summary };

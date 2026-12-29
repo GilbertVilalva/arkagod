@@ -1,7 +1,16 @@
 import {
-  buildAbyssWaveLevel,
-  computeAbyssDescentSpeedPx,
+  ABYSS_BOSS_CLEAR_TOP_Y,
+  ABYSS_BOSS_INTERVAL_DEPTH_M,
+  ABYSS_COLS,
+  ABYSS_DEPTH_PX_PER_METER,
+  ABYSS_FIRST_BOSS_DEPTH_M,
+  ABYSS_INITIAL_ROWS,
+  ABYSS_ROW_STEP_PX,
+  buildAbyssBaseLevelDef,
+  buildAbyssContinuousRow,
+  computeAbyssContinuousSpeedPx,
   getAbyssTierConfig,
+  pickAbyssBossForTier,
   type AbyssTierConfig,
 } from './abyssMode';
 import {
@@ -247,7 +256,7 @@ export interface GameCallbacks {
   onLoadoutChange?: (paddle: PaddleSkinId, ball: BallSkinId) => void;
   onBallTapPreLaunch?: () => void;
   onPoolHistoryUpdate?: (pantheonId: GodThemeId, recentHistory: SubBossPowerId[]) => void;
-  onAbyssWaveCleared?: (tier: number, wave: number, totalLoot: number) => void;
+  onAbyssProgress?: (tier: number, depthMeters: number, totalLoot: number) => void;
 }
 
 export class ArkagodEngine {
@@ -384,7 +393,15 @@ export class ArkagodEngine {
   private poolDirectionToggle: -1 | 1 = 1;
   private basePaddleY = PADDLE_Y;
   private abyssTier: AbyssTierConfig | null = null;
-  private abyssWave = 0;
+  private abyssPhase: 'descending' | 'clearing_boss_gap' | 'boss_fight' = 'descending';
+  private abyssElapsedDescentSec = 0;
+  private abyssDepthPx = 0;
+  private abyssDepthMeters = 0;
+  private abyssNextBossDepthM = ABYSS_FIRST_BOSS_DEPTH_M;
+  private abyssBossEncounters = 0;
+  private abyssRowCounter = 0;
+  private abyssLastReportedDepthM = 0;
+  private abyssCrushed = false;
   private stageInitialBricksBottom = 368;
   private persistentTide: PersistentPoolTideState | null = null;
 
@@ -731,17 +748,43 @@ export class ArkagodEngine {
   public startAbyssRun(tierNumber: number, carryLives = 3): void {
     const tierCfg = getAbyssTierConfig(tierNumber);
     this.abyssTier = tierCfg;
-    this.abyssWave = 1;
-    const waveLevel = buildAbyssWaveLevel(tierCfg, 1);
+    this.abyssPhase = 'descending';
+    this.abyssElapsedDescentSec = 0;
+    this.abyssDepthPx = 0;
+    this.abyssDepthMeters = 0;
+    this.abyssNextBossDepthM = ABYSS_FIRST_BOSS_DEPTH_M;
+    this.abyssBossEncounters = 0;
+    this.abyssRowCounter = 0;
+    this.abyssLastReportedDepthM = 0;
+    this.abyssCrushed = false;
+
+    const baseLevel = buildAbyssBaseLevelDef(tierCfg);
     const world = getWorld(tierCfg.pantheonId);
-    this.beginLevelRun(world, waveLevel, 0, carryLives, false);
+    this.beginLevelRun(world, baseLevel, 0, carryLives, false);
+
+    // Pack the top of the arena with dense continuous rows from the very first frame!
+    this.bricks = [];
+    for (let r = 0; r < ABYSS_INITIAL_ROWS; r++) {
+      const rowY = 24 + r * ABYSS_ROW_STEP_PX;
+      const rowBricks = buildAbyssContinuousRow(
+        tierCfg,
+        this.abyssRowCounter++,
+        0,
+        rowY,
+        WORLD_W,
+        () => this.nextEntityId++
+      );
+      this.bricks.push(...rowBricks);
+    }
+
     this.spawnFloatingText(
       WORLD_W / 2,
-      WORLD_H * 0.44,
-      `${tierCfg.name.toUpperCase()} • ONDA 1`,
+      WORLD_H * 0.56,
+      `${tierCfg.name.toUpperCase()}`,
       '#7DE8FF',
       1.15
     );
+    this.pushHudSnapshot();
   }
 
   public startCampaign(
@@ -751,7 +794,11 @@ export class ArkagodEngine {
     carryLives = 3
   ): void {
     this.abyssTier = null;
-    this.abyssWave = 0;
+    this.abyssPhase = 'descending';
+    this.abyssElapsedDescentSec = 0;
+    this.abyssDepthPx = 0;
+    this.abyssDepthMeters = 0;
+    this.abyssCrushed = false;
     const world = getWorld(worldId);
     const found =
       typeof stageIdOrLevelId === 'string'
@@ -1213,18 +1260,6 @@ export class ArkagodEngine {
     } else {
       const topOffset = this.level.boss ? 248 : 76;
       this.bricks = buildLevelBricks(this.level, WORLD_W, topOffset);
-    }
-
-    if (this.abyssTier) {
-      // Scale destructible brick HP according to Abyss Tier + wave progression (capped safely at 6)
-      const waveHpScale = this.abyssTier.blockHpMultiplier * (1 + Math.floor((this.abyssWave - 1) / 4) * 0.12);
-      for (const b of this.bricks) {
-        if (b.kind !== 'obsidian') {
-          const scaled = Math.max(1, Math.min(6, Math.round(b.hp * waveHpScale)));
-          b.hp = scaled;
-          b.maxHp = scaled;
-        }
-      }
     }
 
     this.stageInitialBricksBottom =
@@ -6475,6 +6510,14 @@ export class ArkagodEngine {
     kind: StageEndingKind,
     anchor: StageEndingVisualAnchor | null
   ): void {
+    if (this.abyssTier) {
+      // In continuous Abyss mode, defeating a boss resumes endless brick descent instead of ending the stage!
+      if (kind === 'sub_boss' || kind === 'final_boss') {
+        this.resumeAbyssDescentAfterBoss(kind === 'final_boss');
+      }
+      return;
+    }
+
     if (!this.stageClear.trigger(kind, anchor)) {
       return;
     }
@@ -6623,6 +6666,8 @@ export class ArkagodEngine {
 
   private checkLevelCompletion(): void {
     if (this.status !== 'playing' || this.isStageEnding) return;
+    // Continuous Abyss never "completes" on empty bricks — new rows continuously descend from the top!
+    if (this.abyssTier) return;
 
     const remainingDestructible = this.bricks.filter((b) => b.kind !== 'obsidian').length;
     if (this.boss !== null || remainingDestructible > 0) return;
@@ -6643,10 +6688,113 @@ export class ArkagodEngine {
     });
   }
 
+  private resumeAbyssDescentAfterBoss(wasFinalBoss: boolean): void {
+    if (!this.abyssTier) return;
+    if (wasFinalBoss) {
+      SoundDirector.onFinalBossDefeated();
+    } else {
+      SoundDirector.onSubBossDefeated();
+    }
+    SoundDirector.setMusicMode('ambient', 1.0);
+
+    // Clean up any boss-specific arena hazards so descent resumes cleanly
+    this.boss = null;
+    this.bossProjectiles = [];
+    this.activePoolPower = null;
+    this.arenaBounds.reset();
+    this.paddleInversion = createInitialPaddleInversionState();
+    if (this.persistentTide) {
+      this.persistentTide.targetWaterY = this.persistentTide.baseWaterY;
+      this.persistentTide.currentWaterY = this.persistentTide.baseWaterY;
+    }
+    this.paddle.y = this.basePaddleY;
+
+    this.abyssPhase = 'descending';
+    this.abyssNextBossDepthM = this.abyssDepthMeters + ABYSS_BOSS_INTERVAL_DEPTH_M;
+    this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+
+    // Ensure the top fills right back up with dense descending rows after the boss bursts!
+    if (this.bricks.length < ABYSS_COLS * 3) {
+      const startY = 24;
+      for (let r = 0; r < 5; r++) {
+        this.bricks.push(
+          ...buildAbyssContinuousRow(
+            this.abyssTier,
+            this.abyssRowCounter++,
+            this.abyssDepthMeters,
+            startY + r * ABYSS_ROW_STEP_PX,
+            WORLD_W,
+            () => this.nextEntityId++
+          )
+        );
+      }
+    }
+
+    this.spawnFloatingText(
+      WORLD_W / 2,
+      WORLD_H * 0.44,
+      'DESCIDA RETOMADA!',
+      '#7DE8FF',
+      1.12
+    );
+    this.pushHudSnapshot();
+  }
+
+  private spawnAbyssBossInGap(): void {
+    if (!this.abyssTier) return;
+    this.abyssPhase = 'boss_fight';
+    this.abyssBossEncounters += 1;
+    const entry = pickAbyssBossForTier(this.abyssTier, this.abyssBossEncounters);
+    const scaledHp = Math.max(
+      10,
+      Math.round(entry.boss.hp * (0.88 + this.abyssTier.blockHpMultiplier * 0.14))
+    );
+    const bossCfg = { ...entry.boss, hp: scaledHp };
+    this.boss = this.createBoss(bossCfg);
+
+    SoundDirector.setMusicMode(entry.isFinalBoss ? 'final_boss' : 'sub_boss', 1.0);
+    if (entry.boss.cinematicTheme) {
+      SoundDirector.onBossEntrance(entry.boss.cinematicTheme);
+    }
+    this.skyFlash = Math.max(this.skyFlash, 0.35);
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, 8);
+    this.spawnSparks(WORLD_W / 2, 108, entry.boss.accentColor || '#F5C542', 20);
+    this.spawnFloatingText(
+      WORLD_W / 2,
+      168,
+      `${entry.isFinalBoss ? 'CHEFE' : 'SUBCHEFE'}: ${entry.boss.name}!`,
+      entry.boss.accentColor || '#F5C542',
+      1.24
+    );
+    this.pushHudSnapshot();
+  }
+
+  private triggerAbyssCrushGameOver(): void {
+    if (!this.abyssTier || this.status === 'game_over') return;
+    this.abyssCrushed = true;
+    this.lives = 0;
+    this.status = 'game_over';
+    this.balls = [];
+    this.bossProjectiles = [];
+    this.shakeMagnitude = 16;
+    triggerHaptic('heavy');
+    soundEngine.playGameOver();
+    SoundDirector.setMusicMode('ambient', 1.0);
+    this.spawnFloatingText(WORLD_W / 2, this.paddle.y - 26, 'BLOCOS ATINGIRAM O PADDLE!', '#FF3B30', 1.08);
+    this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+    this.pushHudSnapshot();
+    this.callbacks.onGameOver(
+      this.world.id,
+      this.level.stageId,
+      this.level.id,
+      this.runLoot
+    );
+  }
+
   private updateAbyssDescent(dt: number): void {
     if (
       !this.abyssTier ||
-      this.boss ||
+      this.status !== 'playing' ||
       this.isStageEnding ||
       !this.phaseStarted ||
       this.balls.every((b) => b.stuckToPaddle)
@@ -6654,62 +6802,88 @@ export class ArkagodEngine {
       return;
     }
 
-    const dy = computeAbyssDescentSpeedPx(this.abyssTier, this.abyssWave) * dt;
+    // While a boss is alive in the top void, blocks pause completely until the boss is defeated!
+    if (this.abyssPhase === 'boss_fight') {
+      if (!this.boss) {
+        this.abyssPhase = 'descending';
+      }
+      return;
+    }
+
+    this.abyssElapsedDescentSec += dt;
+    const dy = computeAbyssContinuousSpeedPx(this.abyssTier, this.abyssElapsedDescentSec) * dt;
     if (dy <= 0) return;
 
-    const dangerY = this.paddle.y - 44;
-    let breached = false;
-    for (const b of this.bricks) {
-      b.y += dy;
-      if (b.kind !== 'obsidian' && b.y + b.height >= dangerY) {
-        breached = true;
+    this.abyssDepthPx += dy;
+    const nextMeters = Math.floor(this.abyssDepthPx / ABYSS_DEPTH_PX_PER_METER);
+    if (nextMeters !== this.abyssDepthMeters) {
+      this.abyssDepthMeters = nextMeters;
+      if (this.abyssDepthMeters >= this.abyssLastReportedDepthM + 5) {
+        this.abyssLastReportedDepthM = this.abyssDepthMeters;
+        this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
       }
     }
 
-    if (breached) {
-      // Clear the lowest threatened bricks so the player can recover cleanly without soft-lock
-      for (let i = this.bricks.length - 1; i >= 0; i--) {
-        const b = this.bricks[i];
-        if (b.y + b.height >= dangerY - 28) {
-          this.spawnBrickShards(b.x + b.width / 2, b.y + b.height / 2, b.color, b.accent);
-          this.bricks.splice(i, 1);
-        }
+    // Move all bricks smoothly downward; Game Over immediately if ANY brick hits the paddle or its rail line!
+    const paddleRailY = this.paddle.y;
+    for (const b of this.bricks) {
+      b.y += dy;
+      if (b.y + b.height >= paddleRailY) {
+        this.spawnBrickShards(b.x + b.width / 2, b.y + b.height / 2, b.color, b.accent);
+        this.triggerAbyssCrushGameOver();
+        return;
       }
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, 11);
-      this.spawnFloatingText(WORLD_W / 2, dangerY - 12, 'INVASÃO DO ABISMO!', '#FF3B30', 1.2);
-      this.handleLifeLost();
+    }
+
+    // Trigger boss preparation at depth milestones (stop spawning new rows so a top void opens!)
+    if (this.abyssPhase === 'descending' && this.abyssDepthMeters >= this.abyssNextBossDepthM) {
+      this.abyssPhase = 'clearing_boss_gap';
+      this.spawnFloatingText(WORLD_W / 2, 130, 'MESTRE SE APROXIMA...', '#F5C542', 1.05);
+    }
+
+    if (this.abyssPhase === 'clearing_boss_gap') {
+      const topmostY =
+        this.bricks.length > 0 ? Math.min(...this.bricks.map((b) => b.y)) : WORLD_H;
+      if (topmostY >= ABYSS_BOSS_CLEAR_TOP_Y) {
+        this.spawnAbyssBossInGap();
+      }
+      return;
+    }
+
+    // Normal continuous descent: keep feeding dense brick rows from the top!
+    if (this.bricks.length === 0) {
+      for (let r = 0; r < 5; r++) {
+        this.bricks.push(
+          ...buildAbyssContinuousRow(
+            this.abyssTier,
+            this.abyssRowCounter++,
+            this.abyssDepthMeters,
+            24 + r * ABYSS_ROW_STEP_PX,
+            WORLD_W,
+            () => this.nextEntityId++
+          )
+        );
+      }
+      return;
+    }
+
+    let topmostY = Math.min(...this.bricks.map((b) => b.y));
+    while (topmostY >= 24 + ABYSS_ROW_STEP_PX) {
+      const newY = topmostY - ABYSS_ROW_STEP_PX;
+      const newRow = buildAbyssContinuousRow(
+        this.abyssTier,
+        this.abyssRowCounter++,
+        this.abyssDepthMeters,
+        newY,
+        WORLD_W,
+        () => this.nextEntityId++
+      );
+      this.bricks.push(...newRow);
+      topmostY = newY;
     }
   }
 
   private finalizeLevelCompletion(): void {
-    // Abyss Infinite Mode: seamlessly advance to next wave (Wave 5 Sub-Boss, Wave 10 Final Boss!)
-    if (this.abyssTier) {
-      const clearedWave = this.abyssWave;
-      const tierCfg = this.abyssTier;
-      this.callbacks.onAbyssWaveCleared?.(tierCfg.tier, clearedWave, this.runLoot);
-
-      this.abyssWave += 1;
-      const nextWaveLevel = buildAbyssWaveLevel(tierCfg, this.abyssWave);
-      const nextWorld = getWorld(tierCfg.pantheonId);
-      const keepLives = this.lives;
-      const keepLoot = this.runLoot;
-      this.beginLevelRun(nextWorld, nextWaveLevel, keepLoot, keepLives, true);
-      const waveBanner =
-        nextWaveLevel.encounterKind === 'final_boss'
-          ? `ONDA ${this.abyssWave} • CHEFE FINAL!`
-          : nextWaveLevel.encounterKind === 'sub_boss'
-            ? `ONDA ${this.abyssWave} • SUBCHEFE!`
-            : `ONDA ${this.abyssWave}`;
-      this.spawnFloatingText(
-        WORLD_W / 2,
-        WORLD_H * 0.44,
-        waveBanner,
-        nextWaveLevel.boss ? '#F5C542' : '#7DE8FF',
-        1.2
-      );
-      return;
-    }
-
     // Remaining uncollected coins are NOT auto-vacuumed — only coins caught with the paddle count!
     this.lootDrops = [];
     this.balls = [];
@@ -6917,7 +7091,6 @@ export class ArkagodEngine {
       paddleChargeMax: chargeSpec.chargeMax,
       paddleChargeRatio: chargeRatio,
       paddlePowerReady: chargeSpec.hasPower && this.thunderCharge >= chargeSpec.chargeMax,
-      abyssDangerY: this.abyssTier && !this.boss ? this.paddle.y - 44 : null,
       stageEnding: this.stageClear.isActive()
         ? {
             kind: this.stageClear.getKind()!,
@@ -6983,7 +7156,9 @@ export class ArkagodEngine {
       bricksRemaining: remainingDestructible,
       abyssTier: this.abyssTier?.tier,
       abyssTierName: this.abyssTier?.name,
-      abyssWave: this.abyssTier ? this.abyssWave : undefined,
+      abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
+      abyssBossActive: this.abyssTier ? this.abyssPhase === 'boss_fight' : undefined,
+      abyssCrushed: this.abyssTier ? this.abyssCrushed : undefined,
       abyssGoldMultiplier: this.abyssTier?.goldMultiplier,
     });
   }
