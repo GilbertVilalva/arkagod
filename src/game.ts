@@ -9,8 +9,10 @@ import {
   buildAbyssBaseLevelDef,
   buildAbyssContinuousRow,
   computeAbyssCadenceParams,
+  getAbyssDropDef,
   getAbyssTierConfig,
   pickAbyssBossForTier,
+  rollAbyssExclusiveDrop,
   type AbyssTierConfig,
 } from './abyssMode';
 import {
@@ -761,8 +763,8 @@ export class ArkagodEngine {
     this.abyssLastReportedDepthM = 0;
     this.abyssCrushed = false;
     this.abyssMoveState = 'paused';
-    this.abyssCadenceTimer = 1.8;
-    this.abyssCadenceDuration = 1.8;
+    this.abyssCadenceTimer = 3.2;
+    this.abyssCadenceDuration = 3.2;
 
     const baseLevel = buildAbyssBaseLevelDef(tierCfg);
     const world = getWorld(tierCfg.pantheonId);
@@ -6060,6 +6062,21 @@ export class ArkagodEngine {
   }
 
   private spawnBrickLoot(brick: Brick, cx: number, cy: number): void {
+    // Exclusive high-gold Abyss treasure drops (strictly rarer as gold value rises; NEVER drop in campaign!)
+    if (this.abyssTier) {
+      const abyssTreasure = rollAbyssExclusiveDrop();
+      if (abyssTreasure) {
+        this.spawnSingleLoot(
+          abyssTreasure.kind,
+          abyssTreasure.baseGold,
+          cx,
+          cy,
+          abyssTreasure.color
+        );
+        return;
+      }
+    }
+
     const variant = resolveBrickVariant(brick.kind, brick.color, brick.maxHp);
     const crystals = getMidasCrystalsParams(this.powerLevels.midas_crystals ?? 0);
 
@@ -6106,18 +6123,19 @@ export class ArkagodEngine {
     y: number,
     color: string
   ): void {
-    if (this.lootDrops.length >= 42) return;
+    const abyssDef = getAbyssDropDef(kind);
+    if (!abyssDef && this.lootDrops.length >= 42) return;
     this.lootDrops.push({
       id: this.nextEntityId++,
       kind,
       amount,
       x: x + (Math.random() - 0.5) * 14,
       y: y + (Math.random() - 0.5) * 6,
-      vx: (Math.random() - 0.5) * 85,
-      vy: -65 - Math.random() * 55,
+      vx: (Math.random() - 0.5) * (abyssDef ? 64 : 85),
+      vy: abyssDef ? -55 - Math.random() * 40 : -65 - Math.random() * 55,
       color,
       spin: Math.random() * Math.PI * 2,
-      radius: kind === 'drachma' ? 7.5 : 8,
+      radius: abyssDef ? abyssDef.radius : kind === 'drachma' ? 7.5 : 8,
     });
   }
 
@@ -6131,12 +6149,15 @@ export class ArkagodEngine {
 
     for (let i = this.lootDrops.length - 1; i >= 0; i--) {
       const drop = this.lootDrops[i];
-      drop.spin += dt * 7;
-      drop.vy = Math.min(280, drop.vy + 250 * dt);
+      const abyssDef = getAbyssDropDef(drop.kind);
+      drop.spin += dt * (abyssDef ? 5.2 : 7);
+      const maxFall = abyssDef ? 205 : 280;
+      const gravity = abyssDef ? 175 : 250;
+      drop.vy = Math.min(maxFall, drop.vy + gravity * dt);
 
       // Gentle magnetic pull toward the Aegis paddle when nearby (boosted by Sacola Magnética!)
       const magnet = getMidasMagnetParams(this.powerLevels.midas_magnet ?? 0);
-      const magnetRadius = 110 + magnet.magnetBonus;
+      const magnetRadius = (abyssDef ? 132 : 110) + magnet.magnetBonus;
       const dx = padCenterX - drop.x;
       const dy = padCenterY - drop.y;
       const dist = Math.hypot(dx, dy);
@@ -6171,11 +6192,39 @@ export class ArkagodEngine {
         if (drop.kind === 'drachma') {
           soundEngine.playDrachmaCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#ffd95e', 4);
-          this.spawnSubtleLootToast(drop.x, this.paddle.y - 12, '+1', '#f7df9c');
-        } else {
+          this.spawnSubtleLootToast(drop.x, this.paddle.y - 12, `+${awarded}`, '#f7df9c');
+        } else if (drop.kind === 'ether') {
           soundEngine.playEtherCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#7ef3ff', 7);
-          this.spawnSubtleLootToast(drop.x, this.paddle.y - 14, '+10', '#7ef3ff');
+          this.spawnSubtleLootToast(drop.x, this.paddle.y - 14, `+${awarded}`, '#7ef3ff');
+        } else if (drop.kind === 'abyss_ingot') {
+          soundEngine.playEtherCollect();
+          this.spawnSparks(drop.x, this.paddle.y, '#F5C542', 10);
+          this.spawnFloatingText(drop.x, this.paddle.y - 18, `+${awarded} LINGOTE`, '#FFE27A', 0.92);
+        } else if (drop.kind === 'abyss_chalice') {
+          soundEngine.playEtherCollect();
+          triggerHaptic('light');
+          this.spawnSparks(drop.x, this.paddle.y, '#38BDF8', 14);
+          this.spawnFloatingText(drop.x, this.paddle.y - 20, `+${awarded} CÁLICE!`, '#7DE8FF', 1.0);
+        } else if (drop.kind === 'abyss_crown') {
+          soundEngine.playPowerUp();
+          triggerHaptic('medium');
+          this.spawnSparks(drop.x, this.paddle.y, '#C084FC', 18);
+          this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 12);
+          this.spawnFloatingText(drop.x, this.paddle.y - 24, `✦ +${awarded} COROA!`, '#E9D5FF', 1.12);
+        } else if (drop.kind === 'abyss_chest') {
+          soundEngine.playPowerUp();
+          triggerHaptic('heavy');
+          this.skyFlash = Math.max(this.skyFlash, 0.22);
+          this.spawnSparks(drop.x, this.paddle.y, '#FF9F1C', 24);
+          this.spawnSparks(drop.x, this.paddle.y, '#FFF7C2', 16);
+          this.spawnFloatingText(
+            drop.x,
+            this.paddle.y - 28,
+            `★ +${awarded} BAÚ DO ABISMO!`,
+            '#FFD954',
+            1.22
+          );
         }
         this.pushHudSnapshot();
       }
@@ -6717,10 +6766,39 @@ export class ArkagodEngine {
 
     this.abyssPhase = 'descending';
     this.abyssMoveState = 'paused';
-    this.abyssCadenceTimer = 2.0;
-    this.abyssCadenceDuration = 2.0;
+    this.abyssCadenceTimer = 3.0;
+    this.abyssCadenceDuration = 3.0;
     this.abyssNextBossDepthM = this.abyssDepthMeters + ABYSS_BOSS_INTERVAL_DEPTH_M;
     this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+
+    // Shower rewarding exclusive Abyss gold treasures when defeating a Boss!
+    const chestDef = getAbyssDropDef('abyss_chest');
+    const crownDef = getAbyssDropDef('abyss_crown');
+    const chaliceDef = getAbyssDropDef('abyss_chalice');
+    const ingotDef = getAbyssDropDef('abyss_ingot');
+    if (wasFinalBoss) {
+      if (crownDef) {
+        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.42, 118, crownDef.color);
+      }
+      if (chaliceDef) {
+        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.58, 122, chaliceDef.color);
+      }
+      if (chestDef && Math.random() < 0.35) {
+        this.spawnSingleLoot(chestDef.kind, chestDef.baseGold, WORLD_W * 0.5, 108, chestDef.color);
+      } else if (ingotDef) {
+        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.5, 112, ingotDef.color);
+      }
+    } else {
+      if (chaliceDef) {
+        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.45, 118, chaliceDef.color);
+      }
+      if (ingotDef) {
+        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.56, 122, ingotDef.color);
+      }
+      if (crownDef && Math.random() < 0.25) {
+        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.5, 110, crownDef.color);
+      }
+    }
 
     // Ensure the top fills right back up with dense sculpted rows (bottom-to-top so figures read right-side up!)
     if (this.bricks.length < ABYSS_COLS * 3) {
@@ -6868,7 +6946,12 @@ export class ArkagodEngine {
       speedMultiplier = 0.35 + 0.85 * Math.sin(prog * Math.PI);
     }
 
-    const dy = cadence.moveSpeedPx * speedMultiplier * dt;
+    // While clearing the top void for a boss, cap glide speed calmly so bricks never rush into the paddle!
+    const effectiveSpeedPx =
+      this.abyssPhase === 'clearing_boss_gap'
+        ? Math.min(10.5, cadence.moveSpeedPx * 1.35)
+        : cadence.moveSpeedPx * speedMultiplier;
+    const dy = effectiveSpeedPx * dt;
     if (dy <= 0) return;
 
     this.abyssDepthPx += dy;

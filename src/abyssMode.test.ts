@@ -1,4 +1,5 @@
 import {
+  ABYSS_EXCLUSIVE_DROPS,
   ABYSS_FINAL_BOSS_ROSTER,
   ABYSS_SCULPTED_PATTERNS,
   ABYSS_SUB_BOSS_ROSTER,
@@ -13,6 +14,7 @@ import {
   getRequiredStarsForTier,
   getSculptedRowSpec,
   pickAbyssBossForTier,
+  rollAbyssExclusiveDrop,
   type PlayerProgressSnapshot,
 } from './abyssMode';
 
@@ -107,27 +109,44 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     summary.push('3. Piscina fechada de chefes/subchefes por Tier (zero vazamento de panteão): OK');
   }
 
-    // 4) Continuous Rhythmic Descent (pauses shrinking & speed rising smoothly) + Sculpted Figures (8 distinct artworks, zero obsidian!)
+    // 4) Slow Survivor Pacing (generous pauses & gradual scaling over 480s) + Sculpted Figures + Exclusive Rarity-Scaled Gold Drops
   {
     const t1 = ABYSS_TIERS[0];
     const t3 = ABYSS_TIERS[2];
     const cStart = computeAbyssCadenceParams(t1, 0);
-    const cMid = computeAbyssCadenceParams(t1, 100);
-    const cLate = computeAbyssCadenceParams(t1, 260);
+    const cMid = computeAbyssCadenceParams(t1, 200);
+    const cLate = computeAbyssCadenceParams(t1, 480);
+    assert(
+      cStart.moveSpeedPx <= 5.5 && cStart.pauseDurationSec >= 4.8,
+      `Survivor start must be slow & breathable (got ${cStart.moveSpeedPx}px/s, pause ${cStart.pauseDurationSec}s)`
+    );
     assert(
       cStart.pauseDurationSec > cMid.pauseDurationSec &&
         cMid.pauseDurationSec > cLate.pauseDurationSec &&
-        cLate.pauseDurationSec >= 1.15,
-      `Pause duration must gradually tighten with time while staying fair (${cStart.pauseDurationSec} -> ${cMid.pauseDurationSec} -> ${cLate.pauseDurationSec})`
+        cLate.pauseDurationSec >= 1.7,
+      `Pause duration must tighten gradually (${cStart.pauseDurationSec} -> ${cMid.pauseDurationSec} -> ${cLate.pauseDurationSec})`
     );
     assert(
       cStart.moveSpeedPx < cMid.moveSpeedPx && cMid.moveSpeedPx < cLate.moveSpeedPx,
-      `Descent speed must start slow and increase gradually (${cStart.moveSpeedPx} -> ${cMid.moveSpeedPx} -> ${cLate.moveSpeedPx})`
+      `Descent speed must increase gradually (${cStart.moveSpeedPx} -> ${cMid.moveSpeedPx} -> ${cLate.moveSpeedPx})`
     );
     assert(
       computeAbyssContinuousSpeedPx(t3, 30) > computeAbyssContinuousSpeedPx(t1, 30),
       'Higher Tier must descend faster than Tier 1'
     );
+
+    // Exclusive Abyss Gold Drops: strictly higher gold => strictly rarer dropChance!
+    assert(ABYSS_EXCLUSIVE_DROPS.length === 4, 'Expected 4 exclusive Abyss treasure drops');
+    for (let i = 1; i < ABYSS_EXCLUSIVE_DROPS.length; i++) {
+      const prev = ABYSS_EXCLUSIVE_DROPS[i - 1];
+      const cur = ABYSS_EXCLUSIVE_DROPS[i];
+      assert(
+        cur.baseGold > prev.baseGold && cur.dropChance < prev.dropChance,
+        `Exclusive drop ${cur.kind} (${cur.baseGold}g, ${cur.dropChance}) must give more gold and be rarer than ${prev.kind}`
+      );
+    }
+    assert(rollAbyssExclusiveDrop(() => 0.0005)?.kind === 'abyss_chest', 'Lowest roll must drop legendary abyss_chest');
+    assert(rollAbyssExclusiveDrop(() => 0.99) === null, 'High roll must yield no exclusive treasure');
 
     assert(ABYSS_SCULPTED_PATTERNS.length === 8, 'Must provide 8 distinct sculpted block patterns');
     let idSeq = 1;
@@ -145,7 +164,7 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const enc3 = pickAbyssBossForTier(t1, 3, () => 0.2);
     assert(!enc1.isFinalBoss && enc1.pantheonId === 'greece', '1st encounter in Tier 1 must be a Greece Sub-Boss');
     assert(enc3.isFinalBoss && enc3.boss.kind === 'zeus', '3rd encounter in Tier 1 must be Zeus (Final Boss)');
-    summary.push('4. Descida cadenciada com pausas, dificuldade gradual e 8 figuras esculpidas em blocos: OK');
+    summary.push('4. Ritmo Survivor lento/gradual, 8 figuras esculpidas e 4 drops exclusivos de ouro por raridade: OK');
   }
 
   return { passed: summary.length, summary };

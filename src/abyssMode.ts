@@ -39,14 +39,14 @@ export interface AbyssTierStatus {
   bestWave: number;
 }
 
-export const ABYSS_DEPTH_PX_PER_METER = 12;
+export const ABYSS_DEPTH_PX_PER_METER = 8;
 export const ABYSS_ROW_STEP_PX = 25;
 export const ABYSS_BRICK_HEIGHT_PX = 22;
 export const ABYSS_COLS = 11;
-export const ABYSS_INITIAL_ROWS = 9;
-export const ABYSS_FIRST_BOSS_DEPTH_M = 60;
-export const ABYSS_BOSS_INTERVAL_DEPTH_M = 75;
-export const ABYSS_BOSS_CLEAR_TOP_Y = 232;
+export const ABYSS_INITIAL_ROWS = 7;
+export const ABYSS_FIRST_BOSS_DEPTH_M = 28;
+export const ABYSS_BOSS_INTERVAL_DEPTH_M = 36;
+export const ABYSS_BOSS_CLEAR_TOP_Y = 216;
 
 /**
  * Fórmula de progressão (100 fases/panteão = 300 estrelas por ciclo):
@@ -74,7 +74,7 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     requiredStars: 300,
     allowedPantheons: ['greece', 'mesopotamia'],
     blockHpMultiplier: 1.35,
-    descentSpeedMultiplier: 1.15,
+    descentSpeedMultiplier: 1.1,
     goldMultiplier: 1.5,
   },
   {
@@ -85,7 +85,7 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     requiredStars: 540,
     allowedPantheons: ['greece', 'mesopotamia', 'aethel'],
     blockHpMultiplier: 1.8,
-    descentSpeedMultiplier: 1.3,
+    descentSpeedMultiplier: 1.2,
     goldMultiplier: 2.2,
   },
 ];
@@ -446,24 +446,25 @@ export interface AbyssCadenceParams {
 }
 
 /**
- * Cadência de descida com pausas estratégicas e aumento gradual de dificuldade:
- * - Início (0s): pausa generosa (3.8s) e descida lenta (11.5 px/s * tier) para o jogador quebrar blocos.
- * - Com o tempo (0s -> 260s): pausas encurtam gradualmente até 1.15s e velocidade sobe até 28 px/s (* tier).
+ * Cadência Survivor lenta com pausas generosas e aumento bem gradual de dificuldade:
+ * - Início (0s): pausa ampla (5.2s) e descida lenta (4.8 px/s * tier) — confortável para chegar aos chefes!
+ * - Evolução gradual ao longo de ~8 minutos (0s -> 480s): pausas encurtam suavemente até 1.7s
+ *   e a velocidade sobe aos poucos até 16.5 px/s (* tier).
  */
 export function computeAbyssCadenceParams(
   tierConfig: AbyssTierConfig,
   elapsedSec: number
 ): AbyssCadenceParams {
   const sec = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
-  // Smooth 0..1 curve over ~260s of Abyss gameplay
-  const t = Math.min(1, sec / 260);
-  const eased = Math.pow(t, 0.92);
+  // Slow, satisfying survivor difficulty curve over 480 seconds (8 minutes)
+  const t = Math.min(1, sec / 480);
+  const eased = Math.pow(t, 1.15);
 
-  const baseSpeed = 11.5 + (28.0 - 11.5) * eased;
+  const baseSpeed = 4.8 + (16.5 - 4.8) * eased;
   const moveSpeedPx = Number((baseSpeed * tierConfig.descentSpeedMultiplier).toFixed(2));
-  const moveDurationSec = Number((2.1 + 0.9 * eased).toFixed(2));
+  const moveDurationSec = Number((1.9 + 0.85 * eased).toFixed(2));
   const pauseDurationSec = Number(
-    Math.max(1.15, (3.8 - 2.65 * eased) / Math.sqrt(tierConfig.descentSpeedMultiplier)).toFixed(2)
+    Math.max(1.7, (5.2 - 3.5 * eased) / Math.sqrt(tierConfig.descentSpeedMultiplier)).toFixed(2)
   );
 
   return {
@@ -472,6 +473,91 @@ export function computeAbyssCadenceParams(
     pauseDurationSec,
     difficultyProgress: Number(eased.toFixed(3)),
   };
+}
+
+// =========================================================================
+// EXCLUSIVE ABYSS TREASURE DROPS (Higher Gold = Higher Rarity!)
+// =========================================================================
+
+export type AbyssTreasureKind = 'abyss_ingot' | 'abyss_chalice' | 'abyss_crown' | 'abyss_chest';
+
+export interface AbyssExclusiveDropDef {
+  kind: AbyssTreasureKind;
+  name: string;
+  rarity: 'incomum' | 'raro' | 'epico' | 'lendario';
+  baseGold: number;
+  /** Per-brick drop probability (strictly decreases as baseGold increases!) */
+  dropChance: number;
+  color: string;
+  accent: string;
+  radius: number;
+}
+
+export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
+  {
+    kind: 'abyss_ingot',
+    name: 'Lingote Dourado',
+    rarity: 'incomum',
+    baseGold: 15,
+    dropChance: 0.06,
+    color: '#F5C542',
+    accent: '#FFF3B0',
+    radius: 10,
+  },
+  {
+    kind: 'abyss_chalice',
+    name: 'Cálice do Abismo',
+    rarity: 'raro',
+    baseGold: 40,
+    dropChance: 0.022,
+    color: '#38BDF8',
+    accent: '#F5C542',
+    radius: 11,
+  },
+  {
+    kind: 'abyss_crown',
+    name: 'Coroa Divina',
+    rarity: 'epico',
+    baseGold: 100,
+    dropChance: 0.0085,
+    color: '#A855F7',
+    accent: '#FFD954',
+    radius: 12,
+  },
+  {
+    kind: 'abyss_chest',
+    name: 'Baú do Abismo',
+    rarity: 'lendario',
+    baseGold: 250,
+    dropChance: 0.0028,
+    color: '#FF9F1C',
+    accent: '#FFF7C2',
+    radius: 13.5,
+  },
+];
+
+export function getAbyssDropDef(kind: string): AbyssExclusiveDropDef | undefined {
+  return ABYSS_EXCLUSIVE_DROPS.find((d) => d.kind === kind);
+}
+
+/**
+ * Rolls for an exclusive Abyss gold treasure drop when breaking a brick in Abyss mode.
+ * Rarest highest-value treasures are evaluated first in cumulative probability bands.
+ */
+export function rollAbyssExclusiveDrop(
+  rng: () => number = Math.random
+): AbyssExclusiveDropDef | null {
+  const r = rng();
+  let acc = 0;
+  // Ordered rarest -> most common so cumulative buckets never overlap
+  for (let i = ABYSS_EXCLUSIVE_DROPS.length - 1; i >= 0; i--) {
+    const def = ABYSS_EXCLUSIVE_DROPS[i];
+    acc += def.dropChance;
+    if (r < acc) {
+      return def;
+    }
+  }
+  return null;
 }
 
 /**

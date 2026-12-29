@@ -247,7 +247,13 @@ export interface Brick {
   dropGuaranteed?: PowerUpType;
 }
 
-export type LootKind = 'drachma' | 'ether';
+export type LootKind =
+  | 'drachma'
+  | 'ether'
+  | 'abyss_ingot'
+  | 'abyss_chalice'
+  | 'abyss_crown'
+  | 'abyss_chest';
 
 export interface LootDrop {
   id: number;
