@@ -682,7 +682,7 @@ class ArkagodApp {
         <div class="abyss-scroll">
           ${milestoneBannerHtml}
           <div class="abyss-rules-note">
-            Modo <strong>Survivor</strong>: figuras esculpidas descem devagar com pausas longas que encurtam aos poucos. Quebre blocos para dropar tesouros exclusivos (<strong>Lingote +15</strong>, <strong>Cálice +40</strong>, <strong>Coroa +100</strong>, <strong>Baú +250</strong>). Mestres pausam a descida no topo; se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
+            Modo <strong>Survivor</strong>: figuras esculpidas descem devagar com pausas longas que encurtam aos poucos. Tesouros exclusivos raros: <strong>Lingote +15</strong>, <strong>Cálice +40</strong> e a raríssima <strong>Coroa +100</strong>. Mestres pausam a descida no topo; se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
           </div>
           <div class="abyss-tiers-list">
             ${tiersHtml}

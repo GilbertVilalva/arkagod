@@ -6208,22 +6208,16 @@ export class ArkagodEngine {
           this.spawnFloatingText(drop.x, this.paddle.y - 20, `+${awarded} CÁLICE!`, '#7DE8FF', 1.0);
         } else if (drop.kind === 'abyss_crown') {
           soundEngine.playPowerUp();
-          triggerHaptic('medium');
-          this.spawnSparks(drop.x, this.paddle.y, '#C084FC', 18);
-          this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 12);
-          this.spawnFloatingText(drop.x, this.paddle.y - 24, `✦ +${awarded} COROA!`, '#E9D5FF', 1.12);
-        } else if (drop.kind === 'abyss_chest') {
-          soundEngine.playPowerUp();
           triggerHaptic('heavy');
           this.skyFlash = Math.max(this.skyFlash, 0.22);
-          this.spawnSparks(drop.x, this.paddle.y, '#FF9F1C', 24);
-          this.spawnSparks(drop.x, this.paddle.y, '#FFF7C2', 16);
+          this.spawnSparks(drop.x, this.paddle.y, '#C084FC', 22);
+          this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 16);
           this.spawnFloatingText(
             drop.x,
-            this.paddle.y - 28,
-            `★ +${awarded} BAÚ DO ABISMO!`,
+            this.paddle.y - 26,
+            `★ +${awarded} COROA DIVINA!`,
             '#FFD954',
-            1.22
+            1.2
           );
         }
         this.pushHudSnapshot();
@@ -6771,32 +6765,26 @@ export class ArkagodEngine {
     this.abyssNextBossDepthM = this.abyssDepthMeters + ABYSS_BOSS_INTERVAL_DEPTH_M;
     this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
 
-    // Shower rewarding exclusive Abyss gold treasures when defeating a Boss!
-    const chestDef = getAbyssDropDef('abyss_chest');
+    // Restrained exclusive Abyss boss reward (keeps economy balanced with the campaign; Crown stays ultra-rare!)
     const crownDef = getAbyssDropDef('abyss_crown');
     const chaliceDef = getAbyssDropDef('abyss_chalice');
     const ingotDef = getAbyssDropDef('abyss_ingot');
     if (wasFinalBoss) {
-      if (crownDef) {
-        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.42, 118, crownDef.color);
-      }
       if (chaliceDef) {
-        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.58, 122, chaliceDef.color);
+        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.46, 118, chaliceDef.color);
       }
-      if (chestDef && Math.random() < 0.35) {
-        this.spawnSingleLoot(chestDef.kind, chestDef.baseGold, WORLD_W * 0.5, 108, chestDef.color);
-      } else if (ingotDef) {
-        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.5, 112, ingotDef.color);
-      }
-    } else {
-      if (chaliceDef) {
-        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.45, 118, chaliceDef.color);
-      }
-      if (ingotDef) {
+      if (ingotDef && Math.random() < 0.5) {
         this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.56, 122, ingotDef.color);
       }
-      if (crownDef && Math.random() < 0.25) {
-        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.5, 110, crownDef.color);
+      if (crownDef && Math.random() < 0.03) {
+        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.5, 108, crownDef.color);
+      }
+    } else {
+      if (ingotDef) {
+        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.48, 118, ingotDef.color);
+      }
+      if (chaliceDef && Math.random() < 0.25) {
+        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.55, 122, chaliceDef.color);
       }
     }
 

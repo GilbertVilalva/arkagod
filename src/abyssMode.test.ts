@@ -135,8 +135,8 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
       'Higher Tier must descend faster than Tier 1'
     );
 
-    // Exclusive Abyss Gold Drops: strictly higher gold => strictly rarer dropChance!
-    assert(ABYSS_EXCLUSIVE_DROPS.length === 4, 'Expected 4 exclusive Abyss treasure drops');
+    // Exclusive Abyss Gold Drops: strictly higher gold => strictly rarer dropChance, capped at ultra-rare Crown (+100)!
+    assert(ABYSS_EXCLUSIVE_DROPS.length === 3, 'Expected 3 balanced exclusive Abyss treasure drops');
     for (let i = 1; i < ABYSS_EXCLUSIVE_DROPS.length; i++) {
       const prev = ABYSS_EXCLUSIVE_DROPS[i - 1];
       const cur = ABYSS_EXCLUSIVE_DROPS[i];
@@ -145,7 +145,21 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
         `Exclusive drop ${cur.kind} (${cur.baseGold}g, ${cur.dropChance}) must give more gold and be rarer than ${prev.kind}`
       );
     }
-    assert(rollAbyssExclusiveDrop(() => 0.0005)?.kind === 'abyss_chest', 'Lowest roll must drop legendary abyss_chest');
+    const rarest = ABYSS_EXCLUSIVE_DROPS[ABYSS_EXCLUSIVE_DROPS.length - 1];
+    assert(
+      rarest.kind === 'abyss_crown' && rarest.baseGold === 100 && rarest.dropChance <= 0.001,
+      `Coroa Divina (+100) must be the rarest drop (<= 0.1%), got ${rarest.kind} (${rarest.baseGold}g, ${rarest.dropChance})`
+    );
+    const evBonusPerBrick = ABYSS_EXCLUSIVE_DROPS.reduce(
+      (sum, d) => sum + d.baseGold * d.dropChance,
+      0
+    );
+    assert(
+      evBonusPerBrick < 0.7,
+      `Abyss exclusive drops must stay restrained (<0.7 gold/brick EV), got ${evBonusPerBrick.toFixed(3)}`
+    );
+    assert(rollAbyssExclusiveDrop(() => 0.0001)?.kind === 'abyss_crown', 'Ultra-low roll must drop legendary abyss_crown');
+    assert(rollAbyssExclusiveDrop(() => 0.002)?.kind === 'abyss_chalice', 'Mid-rare roll must drop abyss_chalice');
     assert(rollAbyssExclusiveDrop(() => 0.99) === null, 'High roll must yield no exclusive treasure');
 
     assert(ABYSS_SCULPTED_PATTERNS.length === 8, 'Must provide 8 distinct sculpted block patterns');
@@ -164,7 +178,7 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const enc3 = pickAbyssBossForTier(t1, 3, () => 0.2);
     assert(!enc1.isFinalBoss && enc1.pantheonId === 'greece', '1st encounter in Tier 1 must be a Greece Sub-Boss');
     assert(enc3.isFinalBoss && enc3.boss.kind === 'zeus', '3rd encounter in Tier 1 must be Zeus (Final Boss)');
-    summary.push('4. Ritmo Survivor lento/gradual, 8 figuras esculpidas e 4 drops exclusivos de ouro por raridade: OK');
+    summary.push('4. Ritmo Survivor lento/gradual, 8 figuras esculpidas e 3 drops exclusivos contidos (Coroa +100 raríssima): OK');
   }
 
   return { passed: summary.length, summary };

@@ -75,7 +75,7 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     allowedPantheons: ['greece', 'mesopotamia'],
     blockHpMultiplier: 1.35,
     descentSpeedMultiplier: 1.1,
-    goldMultiplier: 1.5,
+    goldMultiplier: 1.2,
   },
   {
     tier: 3,
@@ -86,7 +86,7 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     allowedPantheons: ['greece', 'mesopotamia', 'aethel'],
     blockHpMultiplier: 1.8,
     descentSpeedMultiplier: 1.2,
-    goldMultiplier: 2.2,
+    goldMultiplier: 1.45,
   },
 ];
 
@@ -479,12 +479,12 @@ export function computeAbyssCadenceParams(
 // EXCLUSIVE ABYSS TREASURE DROPS (Higher Gold = Higher Rarity!)
 // =========================================================================
 
-export type AbyssTreasureKind = 'abyss_ingot' | 'abyss_chalice' | 'abyss_crown' | 'abyss_chest';
+export type AbyssTreasureKind = 'abyss_ingot' | 'abyss_chalice' | 'abyss_crown';
 
 export interface AbyssExclusiveDropDef {
   kind: AbyssTreasureKind;
   name: string;
-  rarity: 'incomum' | 'raro' | 'epico' | 'lendario';
+  rarity: 'incomum' | 'raro' | 'lendario';
   baseGold: number;
   /** Per-brick drop probability (strictly decreases as baseGold increases!) */
   dropChance: number;
@@ -499,7 +499,7 @@ export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
     name: 'Lingote Dourado',
     rarity: 'incomum',
     baseGold: 15,
-    dropChance: 0.06,
+    dropChance: 0.018,
     color: '#F5C542',
     accent: '#FFF3B0',
     radius: 10,
@@ -509,7 +509,7 @@ export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
     name: 'Cálice do Abismo',
     rarity: 'raro',
     baseGold: 40,
-    dropChance: 0.022,
+    dropChance: 0.0045,
     color: '#38BDF8',
     accent: '#F5C542',
     radius: 11,
@@ -517,22 +517,12 @@ export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
   {
     kind: 'abyss_crown',
     name: 'Coroa Divina',
-    rarity: 'epico',
+    rarity: 'lendario',
     baseGold: 100,
-    dropChance: 0.0085,
+    dropChance: 0.0006,
     color: '#A855F7',
     accent: '#FFD954',
-    radius: 12,
-  },
-  {
-    kind: 'abyss_chest',
-    name: 'Baú do Abismo',
-    rarity: 'lendario',
-    baseGold: 250,
-    dropChance: 0.0028,
-    color: '#FF9F1C',
-    accent: '#FFF7C2',
-    radius: 13.5,
+    radius: 12.5,
   },
 ];
 

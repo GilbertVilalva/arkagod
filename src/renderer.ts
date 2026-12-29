@@ -1930,25 +1930,40 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     ctx.closePath();
     ctx.fill();
   } else if (drop.kind === 'abyss_crown') {
-    // Epic Abyss Drop: Divine Royal Crown with Violet-Gold Halo (+100 base gold)
+    // Ultra-Rare Legendary Abyss Drop: Divine Royal Crown with Radiant Starburst & Violet-Gold Halo (+100 base gold!)
     const r = drop.radius;
-    const pulse = 1 + Math.sin(drop.spin * 1.4) * 0.08;
+    const pulse = 1 + Math.sin(drop.spin * 1.6) * 0.09;
     ctx.scale(pulse, pulse);
 
-    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.75);
-    aura.addColorStop(0, 'rgba(192, 132, 252, 0.55)');
-    aura.addColorStop(0.6, 'rgba(245, 197, 66, 0.22)');
+    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.05);
+    aura.addColorStop(0, 'rgba(255, 243, 176, 0.72)');
+    aura.addColorStop(0.48, 'rgba(192, 132, 252, 0.42)');
     aura.addColorStop(1, 'rgba(168, 85, 247, 0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.75, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 2.05, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.shadowColor = 'rgba(192, 132, 252, 0.95)';
-    ctx.shadowBlur = 14;
+    // Rotating 4-point legendary sparkle behind the ultra-rare Crown
+    ctx.save();
+    ctx.rotate(drop.spin * 0.45);
+    ctx.fillStyle = 'rgba(255, 247, 194, 0.58)';
+    for (let k = 0; k < 4; k++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.7);
+      ctx.lineTo(r * 0.18, 0);
+      ctx.lineTo(-r * 0.18, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.shadowColor = 'rgba(255, 217, 84, 0.98)';
+    ctx.shadowBlur = 16;
 
     const g = ctx.createLinearGradient(-r, -r * 0.7, r, r * 0.7);
-    g.addColorStop(0, '#FFF8C9');
+    g.addColorStop(0, '#FFF9CC');
     g.addColorStop(0.45, '#FFD954');
     g.addColorStop(1, '#B4690E');
     ctx.fillStyle = g;
@@ -1966,7 +1981,7 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     ctx.fill();
 
     ctx.strokeStyle = '#FFF5C2';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.35;
     ctx.stroke();
 
     // Crown headband jewels
@@ -1981,77 +1996,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
       ctx.arc(j.x, j.y, r * 0.16, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (drop.kind === 'abyss_chest') {
-    // Legendary Abyss Drop: Radiant Golden Abyss Treasure Chest (+250 base gold!)
-    const r = drop.radius;
-    const pulse = 1 + Math.sin(drop.spin * 1.8) * 0.09;
-    ctx.scale(pulse, pulse);
-
-    // Radiant golden starburst aura
-    const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.1);
-    aura.addColorStop(0, 'rgba(255, 243, 176, 0.72)');
-    aura.addColorStop(0.5, 'rgba(255, 159, 28, 0.32)');
-    aura.addColorStop(1, 'rgba(255, 159, 28, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rotating 4-point legendary sparkle behind chest
-    ctx.save();
-    ctx.rotate(drop.spin * 0.45);
-    ctx.fillStyle = 'rgba(255, 247, 194, 0.55)';
-    for (let k = 0; k < 4; k++) {
-      ctx.rotate(Math.PI / 2);
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.65);
-      ctx.lineTo(r * 0.18, 0);
-      ctx.lineTo(-r * 0.18, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    ctx.shadowColor = 'rgba(255, 184, 28, 1)';
-    ctx.shadowBlur = 16;
-
-    // Chest body (dark bronze-amber)
-    const bodyG = ctx.createLinearGradient(0, -r * 0.7, 0, r * 0.75);
-    bodyG.addColorStop(0, '#D97706');
-    bodyG.addColorStop(0.55, '#92400E');
-    bodyG.addColorStop(1, '#451A03');
-    ctx.fillStyle = bodyG;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.96, -r * 0.58, r * 1.92, r * 1.24, 4);
-    ctx.fill();
-
-    // Domed golden lid highlight
-    const lidG = ctx.createLinearGradient(0, -r * 0.78, 0, -r * 0.08);
-    lidG.addColorStop(0, '#FFF7C2');
-    lidG.addColorStop(0.55, '#F5C542');
-    lidG.addColorStop(1, '#B45309');
-    ctx.fillStyle = lidG;
-    ctx.beginPath();
-    ctx.roundRect(-r * 1.0, -r * 0.72, r * 2.0, r * 0.58, [6, 6, 2, 2]);
-    ctx.fill();
-
-    // Vertical gold straps & glowing central clasp
-    ctx.fillStyle = '#FFE57F';
-    ctx.fillRect(-r * 0.68, -r * 0.7, r * 0.2, r * 1.36);
-    ctx.fillRect(r * 0.48, -r * 0.7, r * 0.2, r * 1.36);
-    ctx.fillRect(-r * 0.98, -r * 0.16, r * 1.96, r * 0.18);
-
-    // Bright treasure lock
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.2, -r * 0.24, r * 0.4, r * 0.44, 2);
-    ctx.fill();
-
-    ctx.strokeStyle = '#FFF7C2';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.98, -r * 0.72, r * 1.96, r * 1.38, 5);
-    ctx.stroke();
   } else {
     // Faceted glowing Olympian Ether Crystal Shard!
     const r = drop.radius;

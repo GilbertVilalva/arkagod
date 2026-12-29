@@ -252,8 +252,7 @@ export type LootKind =
   | 'ether'
   | 'abyss_ingot'
   | 'abyss_chalice'
-  | 'abyss_crown'
-  | 'abyss_chest';
+  | 'abyss_crown';
 
 export interface LootDrop {
   id: number;
