@@ -561,6 +561,7 @@ export const MESOPOTAMIA_WORLD: WorldDef = {
     'Decretos Cuneiformes reorganizam os blocos nas fases do panteão (escalando até o cume).',
   accentColor: mesoJson.theme.accent,
   playable: true,
+  unlockAfterWorldId: 'greece',
   arenaImage: './assets/arena-mesopotamia.png',
   portraitImage: './assets/marduk-boss.jpg',
   mapBgImage: './assets/mesopotamia-bg.jpg',

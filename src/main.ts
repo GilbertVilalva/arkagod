@@ -426,15 +426,24 @@ class ArkagodApp {
     const unlockedWorld = isWorldUnlocked(this.save, world, WORLDS);
     const globalStars = WORLDS.reduce((acc, w) => acc + getWorldStats(this.save, w).totalStars, 0);
     const canEnter = world.playable && unlockedWorld;
+    // Locked pantheons stay 100% hidden (NO image, NO backdrop, NO real name) until previous boss is defeated!
+    const displayName = unlockedWorld ? world.name : 'Panteão Oculto';
+    const lockedSubtitle = !world.playable
+      ? 'Portal Selado • Em breve'
+      : 'Derrote o chefe do panteão anterior para revelar';
+    const topColor = unlockedWorld ? world.theme.bgTop : '#050812';
+    const midColor = unlockedWorld ? world.theme.bgHex : '#0B132B';
+    const botColor = unlockedWorld ? world.theme.bgBottom : '#060A18';
+    const accentColor = unlockedWorld ? world.theme.accent : '#64748B';
 
     this.root.innerHTML = `
       <div
-        class="phone-shell cr-home-shell realm-theme-${world.id}"
-        style="--pantheon-top:${world.theme.bgTop}; --pantheon-mid:${world.theme.bgHex}; --pantheon-bot:${world.theme.bgBottom}; --pantheon-accent:${world.theme.accent};"
+        class="phone-shell cr-home-shell ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
+        style="--pantheon-top:${topColor}; --pantheon-mid:${midColor}; --pantheon-bot:${botColor}; --pantheon-accent:${accentColor};"
       >
-        <!-- Full-bleed Unified Living Pantheon Background -->
+        <!-- Full-bleed Unified Living Pantheon Background (strictly omitted for locked pantheons!) -->
         ${
-          world.backdropImage
+          unlockedWorld && world.backdropImage
             ? `<img class="cr-realm-backdrop-img" src="${world.backdropImage}" alt="" />`
             : ''
         }
@@ -453,15 +462,11 @@ class ArkagodApp {
           </div>
         </div>
 
-        <!-- Clean Pantheon Title at Top + Centered Clickable Temple -->
+        <!-- Clean Pantheon Title at Top + Centered Clickable Temple (or Sealed Shrouded Portal) -->
         <div class="cr-arena-stage">
           <div class="cr-domain-top-title">
-            <h2>${this.escapeHtml(world.name)}</h2>
-            ${
-              !world.playable
-                ? `<div class="cr-portal-sub">Portal Selado • Em breve</div>`
-                : ''
-            }
+            <h2>${this.escapeHtml(displayName)}</h2>
+            ${!unlockedWorld ? `<div class="cr-portal-sub">${lockedSubtitle}</div>` : ''}
           </div>
 
           <div class="cr-arena-showcase">
@@ -469,11 +474,25 @@ class ArkagodApp {
             <button
               class="cr-diorama-wrap ${canEnter ? 'clickable-diorama' : ''} ${!canEnter ? 'locked-diorama' : ''}"
               ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
-              aria-label="${canEnter ? `Entrar em ${this.escapeHtml(world.name)}` : this.escapeHtml(world.name)}"
+              aria-label="${canEnter ? `Entrar em ${this.escapeHtml(displayName)}` : 'Panteão oculto e bloqueado'}"
             >
-              <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
-              <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
-              ${!canEnter ? '<div class="cr-lock-badge">🔒</div>' : ''}
+              ${
+                unlockedWorld
+                  ? `
+                    <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
+                    <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
+                  `
+                  : `
+                    <div class="cr-sealed-portal" aria-hidden="true">
+                      <div class="cr-sealed-ring outer"></div>
+                      <div class="cr-sealed-ring inner"></div>
+                      <div class="cr-sealed-core">
+                        <span class="cr-sealed-q">?</span>
+                        <span class="cr-sealed-lock">🔒</span>
+                      </div>
+                    </div>
+                  `
+              }
             </button>
             <button class="cr-arrow-btn" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
           </div>
@@ -612,7 +631,7 @@ class ArkagodApp {
     });
 
     const fxCanvas = this.root.querySelector<HTMLCanvasElement>('#home-fx-canvas');
-    if (fxCanvas) {
+    if (fxCanvas && unlockedWorld) {
       this.homeFx = new HomeAtmosphere(fxCanvas, world.id);
     }
   }
@@ -882,23 +901,19 @@ class ArkagodApp {
         ? '??? • Derrote o subchefe anterior para revelar.'
         : selectedLevel.subtitle;
 
-    // Build seamless overlapping feathered background tiles (300px crossfade overlap -> ZERO hard seams!)
-    const tileH = 940;
-    const tileStep = 640;
-    const tileCount = Math.max(2, Math.ceil((mapH - tileH) / tileStep) + 1);
-    const altBg = world.backdropImage || world.mapBgImage;
-    const bgTilesHtml = Array.from({ length: tileCount }, (_, i) => {
-      const isFirst = i === 0;
-      const isLast = i === tileCount - 1;
-      const src = i % 2 === 0 ? world.mapBgImage : altBg;
-      const flipClass = Math.floor(i / 2) % 2 === 1 ? 'tile-flipped' : '';
-      const edgeClass = isFirst ? 'tile-first' : isLast ? 'tile-last' : 'tile-mid';
-      const posStyle = isLast ? 'bottom:0' : `top:${i * tileStep}px`;
-      return `<div class="map-bg-tile ${edgeClass} ${flipClass}" style="${posStyle}; height:${tileH}px; background-image:url('${src}')"></div>`;
-    }).join('');
+    // Single lightweight fixed atmospheric backdrop behind the scroll viewport:
+    // ZERO tiled seams, ZERO 14x masked GPU layers -> locked 60 FPS scrolling on mobile!
+    const mapBackdropSrc = world.mapBgImage || world.backdropImage;
 
     this.root.innerHTML = `
       <div class="phone-shell map-shell" id="map-shell">
+        <div
+          class="map-fixed-bg"
+          style="background-image:url('${mapBackdropSrc}')"
+          aria-hidden="true"
+        ></div>
+        <div class="map-fixed-bg-tint" aria-hidden="true"></div>
+
         <div class="map-topbar">
           <button class="icon-btn" data-action="back">← Panteões</button>
           <div class="map-topbar-center">
@@ -915,8 +930,6 @@ class ArkagodApp {
             class="map-canvas saga-map-canvas"
             style="height:${mapH}px"
           >
-            ${bgTilesHtml}
-            <div class="map-bg-tint"></div>
             <div class="saga-frame-left"></div>
             <div class="saga-frame-right"></div>
 

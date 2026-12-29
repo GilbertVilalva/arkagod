@@ -347,6 +347,64 @@ body {
   transform: scale(0.96);
 }
 
+.cr-diorama-wrap.locked-diorama {
+  cursor: default;
+}
+
+/* Shrouded Sealed Portal for Locked Pantheons (ZERO image or silhouette leaks!) */
+.cr-sealed-portal {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 42% 36%, #182342 0%, #0b132b 58%, #050814 100%);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.85),
+    0 0 36px rgba(100, 116, 139, 0.22),
+    inset 0 0 28px rgba(148, 163, 184, 0.14);
+}
+
+.cr-sealed-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.cr-sealed-ring.outer {
+  inset: -8px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.36);
+}
+
+.cr-sealed-ring.inner {
+  inset: 14px;
+  border: 1.5px solid rgba(203, 213, 225, 0.22);
+}
+
+.cr-sealed-core {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.cr-sealed-q {
+  font-family: Georgia, serif;
+  font-size: 4.4rem;
+  font-weight: 900;
+  line-height: 1;
+  color: rgba(203, 213, 225, 0.72);
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.95);
+}
+
+.cr-sealed-lock {
+  font-size: 1.35rem;
+  opacity: 0.78;
+}
+
 .cr-diorama-glow {
   position: absolute;
   inset: 14%;
@@ -582,10 +640,36 @@ body {
    BRANCHING VISUAL MOUNT OLYMPUS WORLD MAP (33 NODES)
    ========================================================= */
 .map-shell {
-  background: #060913;
+  position: relative;
+  background: #0b132b;
+}
+
+.map-fixed-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  opacity: 0.56;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.map-fixed-bg-tint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 10, 24, 0.52) 0%,
+    rgba(9, 14, 28, 0.42) 50%,
+    rgba(7, 10, 20, 0.62) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
 }
 
 .map-topbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -641,8 +725,10 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
+  z-index: 2;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -657,7 +743,7 @@ body {
   position: relative;
   width: 100%;
   overflow: hidden;
-  background: linear-gradient(180deg, #0b132b 0%, #101b38 50%, #090e1f 100%);
+  background: transparent;
 }
 
 .map-bg-tile {
@@ -809,10 +895,10 @@ body {
   pointer-events: none;
 }
 
-/* Elegant dashed stepping-stone / celestial rune trails (no ugly roads!) */
+/* High-performance dashed stepping-stone / celestial rune trails (ZERO heavy SVG drop-shadow filters on mobile!) */
 .saga-trail-shadow {
   fill: none;
-  stroke: rgba(4, 7, 16, 0.72);
+  stroke: rgba(4, 7, 16, 0.78);
   stroke-width: 10;
   stroke-linecap: round;
   stroke-dasharray: 2 14;
@@ -820,20 +906,18 @@ body {
 
 .saga-trail-main {
   fill: none;
-  stroke: rgba(235, 198, 120, 0.86);
+  stroke: rgba(235, 198, 120, 0.88);
   stroke-width: 5.5;
   stroke-linecap: round;
   stroke-dasharray: 2 14;
-  filter: drop-shadow(0 0 5px rgba(235, 198, 120, 0.45));
 }
 
 .saga-trail-side {
   fill: none;
-  stroke: rgba(130, 212, 255, 0.7);
+  stroke: rgba(130, 212, 255, 0.74);
   stroke-width: 4.5;
   stroke-linecap: round;
   stroke-dasharray: 2 14;
-  filter: drop-shadow(0 0 5px rgba(103, 216, 255, 0.4));
 }
 
 .saga-trail-unlocked {
@@ -842,7 +926,6 @@ body {
   stroke-width: 6;
   stroke-linecap: round;
   stroke-dasharray: 2 14;
-  filter: drop-shadow(0 0 8px rgba(103, 216, 255, 0.9));
 }
 
 .saga-trail-conquered {
@@ -851,7 +934,6 @@ body {
   stroke-width: 6.5;
   stroke-linecap: round;
   stroke-dasharray: 3 13;
-  filter: drop-shadow(0 0 8px rgba(255, 216, 92, 0.9));
 }
 
 /* 3D Sculpted Saga Pedestal Level Nodes (inspired by Candy Crush buttons in dark-fantasy Olympus style!) */
@@ -867,6 +949,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  contain: layout style;
   transition: transform 0.14s ease;
 }
 
@@ -973,7 +1056,7 @@ body {
   text-shadow: 0 1px 0 rgba(255, 245, 200, 0.7);
 }
 
-/* Translucent atmospheric fog veil covering locked upper blocks above unbeaten Sub-Bosses */
+/* Translucent atmospheric fog veil covering locked upper blocks (ZERO backdrop-filter blur -> 60 FPS mobile!) */
 .map-veiled-zone {
   position: absolute;
   left: 9px;
@@ -982,20 +1065,17 @@ body {
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    var(--veil-tint, rgba(8, 13, 26, 0.62)) 0%,
-    rgba(11, 19, 43, 0.56) 82%,
-    rgba(11, 19, 43, 0.12) 96%,
+    var(--veil-tint, rgba(8, 13, 26, 0.76)) 0%,
+    rgba(11, 19, 43, 0.68) 82%,
+    rgba(11, 19, 43, 0.14) 96%,
     transparent 100%
   );
-  backdrop-filter: blur(1.4px) saturate(0.55);
-  -webkit-backdrop-filter: blur(1.4px) saturate(0.55);
 }
 
 .saga-node.veiled-node,
 .map-subboss-node.veiled-node,
 .map-boss-node.veiled-node {
-  opacity: 0.44;
-  filter: grayscale(0.55) brightness(0.76);
+  opacity: 0.36;
   cursor: not-allowed;
 }
 

@@ -169,17 +169,20 @@ function drawVolumetricCloudBank(
       ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.fill();
 
-      // Soft directional upper-edge rim light (NO harsh flat cartoon stroke!)
+      // Soft directional upper-edge rim light (lightweight 2-pass stroke, ZERO expensive mobile shadowBlur!)
       if (layer === 2) {
         ctx.strokeStyle = palette.rimColor;
-        ctx.lineWidth = 2.0;
         ctx.lineCap = 'round';
-        ctx.shadowColor = palette.rimColor;
-        ctx.shadowBlur = 8;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = 6.0;
         ctx.beginPath();
         ctx.arc(0, 0, rx * 0.78, Math.PI * 1.14, Math.PI * 1.86);
         ctx.stroke();
-        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx * 0.78, Math.PI * 1.14, Math.PI * 1.86);
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -229,7 +232,8 @@ export class MapCloudGateController {
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Soft atmospheric clouds need only 1x resolution — cuts mobile canvas fillrate by >2x!
+      const dpr = 1;
       const w = Math.max(300, canvas.clientWidth || 390);
       const h = Math.max(120, canvas.clientHeight || 144);
       canvas.width = Math.round(w * dpr);
@@ -277,7 +281,12 @@ export class MapCloudGateController {
   }
 
   private startLoop(): void {
+    let lastDraw = 0;
+    const minFrameMs = 44; // ~22 FPS is silky-smooth for slow-drifting map clouds and saves mobile GPU!
     const tick = (now: number) => {
+      this.rafId = requestAnimationFrame(tick);
+      if (lastDraw !== 0 && now - lastDraw < minFrameMs) return;
+      lastDraw = now;
       const elapsed = (now - this.startTime) / 1000;
       for (const it of this.items) {
         if (!it.visible) continue;
@@ -296,7 +305,6 @@ export class MapCloudGateController {
           it.parted ? 0.85 : 0
         );
       }
-      this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
   }

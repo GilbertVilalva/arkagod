@@ -204,7 +204,7 @@ const PADDLE_BASE_WIDTH = 94;
 const PADDLE_HEIGHT = FIXED_PADDLE_HEIGHT;
 // Positioned higher (84.5% of arena height) so mobile thumbs rest below the paddle without ever covering it!
 const PADDLE_Y = WORLD_H - 124;
-const PADDLE_MAX_SPEED_PX = 500;
+const PADDLE_MAX_SPEED_PX = 640;
 const BALL_RADIUS = 10;
 
 const POWERUP_WEIGHTS: Array<{ type: PowerUpType; weight: number }> = [
@@ -6936,9 +6936,7 @@ export class ArkagodEngine {
       this.pointerId = e.pointerId;
       this.lastPointerWorldX = wx;
       this.lastMouseHoverWorldX = wx;
-      if (this.controlMode === 'direct' && !this.paddleInversion.inverted) {
-        this.paddle.targetX = wx;
-      }
+      // Mobile/Tap-to-move disabled: tapping NEVER teleports or jumps the paddle; only dragging moves it!
       if (this.balls.some((b) => b.stuckToPaddle)) {
         this.launchStuckBalls();
       }
@@ -6973,21 +6971,19 @@ export class ArkagodEngine {
       }
       if (!this.pointerActive || e.pointerId !== this.pointerId) return;
 
+      // Pure predictable drag movement (zero tap-to-jump on mobile touch or pointer drag!)
+      const rawDelta = (wx - this.lastPointerWorldX) * 1.18;
       if (this.paddleInversion.inverted) {
         // Inverted toggle mode: dragging right moves paddle left smoothly without teleporting!
-        const delta = (wx - this.lastPointerWorldX) * 1.22;
         this.paddle.targetX = computePaddleTargetWithInversion(
           this.paddle.targetX,
-          delta,
+          rawDelta,
           true,
           minX,
           maxX
         );
-      } else if (this.controlMode === 'direct') {
-        this.paddle.targetX = wx;
       } else {
-        const delta = (wx - this.lastPointerWorldX) * 1.25;
-        this.paddle.targetX += delta;
+        this.paddle.targetX = Math.max(minX, Math.min(maxX, this.paddle.targetX + rawDelta));
       }
       this.lastPointerWorldX = wx;
       this.lastMouseHoverWorldX = wx;
