@@ -1,14 +1,17 @@
 import {
   ABYSS_FINAL_BOSS_ROSTER,
+  ABYSS_SCULPTED_PATTERNS,
   ABYSS_SUB_BOSS_ROSTER,
   ABYSS_TIERS,
   buildAbyssContinuousRow,
   buildBossPoolForTier,
+  computeAbyssCadenceParams,
   computeAbyssContinuousSpeedPx,
   evaluateAbyssTiers,
   getAbyssHubLabel,
   getNextAbyssMilestone,
   getRequiredStarsForTier,
+  getSculptedRowSpec,
   pickAbyssBossForTier,
   type PlayerProgressSnapshot,
 } from './abyssMode';
@@ -104,32 +107,45 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     summary.push('3. Piscina fechada de chefes/subchefes por Tier (zero vazamento de panteão): OK');
   }
 
-  // 4) Continuous Descent: dense breakable rows, slow speed accelerating over time, closed-pool bosses in top void
+    // 4) Continuous Rhythmic Descent (pauses shrinking & speed rising smoothly) + Sculpted Figures (8 distinct artworks, zero obsidian!)
   {
     const t1 = ABYSS_TIERS[0];
     const t3 = ABYSS_TIERS[2];
-    const spdStart = computeAbyssContinuousSpeedPx(t1, 0);
-    const spdMid = computeAbyssContinuousSpeedPx(t1, 60);
-    const spdLate = computeAbyssContinuousSpeedPx(t1, 180);
+    const cStart = computeAbyssCadenceParams(t1, 0);
+    const cMid = computeAbyssCadenceParams(t1, 100);
+    const cLate = computeAbyssCadenceParams(t1, 260);
     assert(
-      spdStart > 5 && spdMid > spdStart && spdLate > spdMid,
-      `Descent speed must start slow and increase over time (${spdStart} -> ${spdMid} -> ${spdLate})`
+      cStart.pauseDurationSec > cMid.pauseDurationSec &&
+        cMid.pauseDurationSec > cLate.pauseDurationSec &&
+        cLate.pauseDurationSec >= 1.15,
+      `Pause duration must gradually tighten with time while staying fair (${cStart.pauseDurationSec} -> ${cMid.pauseDurationSec} -> ${cLate.pauseDurationSec})`
+    );
+    assert(
+      cStart.moveSpeedPx < cMid.moveSpeedPx && cMid.moveSpeedPx < cLate.moveSpeedPx,
+      `Descent speed must start slow and increase gradually (${cStart.moveSpeedPx} -> ${cMid.moveSpeedPx} -> ${cLate.moveSpeedPx})`
     );
     assert(
       computeAbyssContinuousSpeedPx(t3, 30) > computeAbyssContinuousSpeedPx(t1, 30),
       'Higher Tier must descend faster than Tier 1'
     );
 
+    assert(ABYSS_SCULPTED_PATTERNS.length === 8, 'Must provide 8 distinct sculpted block patterns');
     let idSeq = 1;
-    const row = buildAbyssContinuousRow(t1, 0, 50, 24, 450, () => idSeq++, () => 0.5);
-    assert(row.length >= 9, `Continuous Abyss row must be dense (>=9 bricks), got ${row.length}`);
-    assert(row.every((b) => b.kind !== 'obsidian'), 'Continuous Abyss rows must NEVER contain unbreakable obsidian bricks');
+    const seenPatterns = new Set<string>();
+    for (let r = 0; r < 64; r++) {
+      const spec = getSculptedRowSpec(r);
+      seenPatterns.add(spec.patternId);
+      const row = buildAbyssContinuousRow(t1, r, 50, 24, 450, () => idSeq++);
+      assert(row.length >= 3, `Sculpted row ${r} (${spec.patternId}) must have carved bricks`);
+      assert(row.every((b) => b.kind !== 'obsidian'), 'Sculpted Abyss rows must NEVER contain unbreakable obsidian bricks');
+    }
+    assert(seenPatterns.size === 8, `Expected all 8 sculpted patterns across 64 rows, got ${seenPatterns.size}`);
 
     const enc1 = pickAbyssBossForTier(t1, 1, () => 0.2);
     const enc3 = pickAbyssBossForTier(t1, 3, () => 0.2);
     assert(!enc1.isFinalBoss && enc1.pantheonId === 'greece', '1st encounter in Tier 1 must be a Greece Sub-Boss');
     assert(enc3.isFinalBoss && enc3.boss.kind === 'zeus', '3rd encounter in Tier 1 must be Zeus (Final Boss)');
-    summary.push('4. Descida contínua densa (sem ondas/obsidian), aceleração gradual e mestres no vazio superior: OK');
+    summary.push('4. Descida cadenciada com pausas, dificuldade gradual e 8 figuras esculpidas em blocos: OK');
   }
 
   return { passed: summary.length, summary };

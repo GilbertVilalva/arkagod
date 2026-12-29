@@ -682,7 +682,7 @@ class ArkagodApp {
         <div class="abyss-scroll">
           ${milestoneBannerHtml}
           <div class="abyss-rules-note">
-            Descida contínua sem ondas: blocos densos descem cada vez mais rápido com o tempo. Quando um <strong>Mestre</strong> surge no topo, a descida pausa até derrotá-lo. Se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
+            Muralhas esculpidas descem em pulsos com <strong>pausas para atacar</strong>, ficando cada vez mais rápidas e curtas. Quando um <strong>Mestre</strong> surge no topo, a descida pausa até derrotá-lo. Se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
           </div>
           <div class="abyss-tiers-list">
             ${tiersHtml}
@@ -2293,7 +2293,7 @@ class ArkagodApp {
 
     if (levelEl) {
       levelEl.textContent = hud.abyssTier
-        ? `ABISMO T${hud.abyssTier} • ⬇ ${hud.abyssDepthMeters ?? 0}m`
+        ? `ABISMO T${hud.abyssTier} • ${hud.abyssBossActive ? '⚔' : hud.abyssPaused ? '⏸' : '⬇'} ${hud.abyssDepthMeters ?? 0}m`
         : hud.encounterKind === 'final_boss'
           ? `FASE 100 • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;

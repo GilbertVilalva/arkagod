@@ -8,7 +8,7 @@ import {
   ABYSS_ROW_STEP_PX,
   buildAbyssBaseLevelDef,
   buildAbyssContinuousRow,
-  computeAbyssContinuousSpeedPx,
+  computeAbyssCadenceParams,
   getAbyssTierConfig,
   pickAbyssBossForTier,
   type AbyssTierConfig,
@@ -402,6 +402,9 @@ export class ArkagodEngine {
   private abyssRowCounter = 0;
   private abyssLastReportedDepthM = 0;
   private abyssCrushed = false;
+  private abyssMoveState: 'moving' | 'paused' = 'paused';
+  private abyssCadenceTimer = 2.0;
+  private abyssCadenceDuration = 2.0;
   private stageInitialBricksBottom = 368;
   private persistentTide: PersistentPoolTideState | null = null;
 
@@ -757,15 +760,18 @@ export class ArkagodEngine {
     this.abyssRowCounter = 0;
     this.abyssLastReportedDepthM = 0;
     this.abyssCrushed = false;
+    this.abyssMoveState = 'paused';
+    this.abyssCadenceTimer = 1.8;
+    this.abyssCadenceDuration = 1.8;
 
     const baseLevel = buildAbyssBaseLevelDef(tierCfg);
     const world = getWorld(tierCfg.pantheonId);
     this.beginLevelRun(world, baseLevel, 0, carryLives, false);
 
-    // Pack the top of the arena with dense continuous rows from the very first frame!
+    // Pack the top of the arena with dense sculpted rows (built bottom-to-top so the initial sculpture reads right-side up!)
     this.bricks = [];
-    for (let r = 0; r < ABYSS_INITIAL_ROWS; r++) {
-      const rowY = 24 + r * ABYSS_ROW_STEP_PX;
+    for (let i = 0; i < ABYSS_INITIAL_ROWS; i++) {
+      const rowY = 24 + (ABYSS_INITIAL_ROWS - 1 - i) * ABYSS_ROW_STEP_PX;
       const rowBricks = buildAbyssContinuousRow(
         tierCfg,
         this.abyssRowCounter++,
@@ -6710,19 +6716,23 @@ export class ArkagodEngine {
     this.paddle.y = this.basePaddleY;
 
     this.abyssPhase = 'descending';
+    this.abyssMoveState = 'paused';
+    this.abyssCadenceTimer = 2.0;
+    this.abyssCadenceDuration = 2.0;
     this.abyssNextBossDepthM = this.abyssDepthMeters + ABYSS_BOSS_INTERVAL_DEPTH_M;
     this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
 
-    // Ensure the top fills right back up with dense descending rows after the boss bursts!
+    // Ensure the top fills right back up with dense sculpted rows (bottom-to-top so figures read right-side up!)
     if (this.bricks.length < ABYSS_COLS * 3) {
-      const startY = 24;
-      for (let r = 0; r < 5; r++) {
+      const refillRows = 6;
+      for (let i = 0; i < refillRows; i++) {
+        const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
         this.bricks.push(
           ...buildAbyssContinuousRow(
             this.abyssTier,
             this.abyssRowCounter++,
             this.abyssDepthMeters,
-            startY + r * ABYSS_ROW_STEP_PX,
+            rowY,
             WORLD_W,
             () => this.nextEntityId++
           )
@@ -6810,8 +6820,55 @@ export class ArkagodEngine {
       return;
     }
 
+    // Advance run difficulty clock steadily during non-boss gameplay
     this.abyssElapsedDescentSec += dt;
-    const dy = computeAbyssContinuousSpeedPx(this.abyssTier, this.abyssElapsedDescentSec) * dt;
+    const cadence = computeAbyssCadenceParams(this.abyssTier, this.abyssElapsedDescentSec);
+
+    // Rhythmic Pause <-> Descent cadence (gives player clean tactical windows to smash sculpted blocks!)
+    // While opening the top void for an incoming boss ('clearing_boss_gap'), keep gliding smoothly so the boss enters briskly.
+    let speedMultiplier = 1;
+    if (this.abyssPhase === 'descending') {
+      this.abyssCadenceTimer -= dt;
+      if (this.abyssCadenceTimer <= 0) {
+        if (this.abyssMoveState === 'paused') {
+          this.abyssMoveState = 'moving';
+          this.abyssCadenceDuration = cadence.moveDurationSec;
+          this.abyssCadenceTimer = cadence.moveDurationSec;
+        } else {
+          this.abyssMoveState = 'paused';
+          this.abyssCadenceDuration = cadence.pauseDurationSec;
+          this.abyssCadenceTimer = cadence.pauseDurationSec;
+        }
+        this.pushHudSnapshot();
+      }
+
+      if (this.abyssMoveState === 'paused') {
+        // Still keep the screen full if the player completely cleared all bricks during the pause!
+        if (this.bricks.length === 0) {
+          const refillRows = 5;
+          for (let i = 0; i < refillRows; i++) {
+            const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
+            this.bricks.push(
+              ...buildAbyssContinuousRow(
+                this.abyssTier,
+                this.abyssRowCounter++,
+                this.abyssDepthMeters,
+                rowY,
+                WORLD_W,
+                () => this.nextEntityId++
+              )
+            );
+          }
+        }
+        return;
+      }
+
+      // Smooth ease-in/out envelope during each descent pulse so bricks start & stop organically
+      const prog = Math.max(0, Math.min(1, 1 - this.abyssCadenceTimer / Math.max(0.01, this.abyssCadenceDuration)));
+      speedMultiplier = 0.35 + 0.85 * Math.sin(prog * Math.PI);
+    }
+
+    const dy = cadence.moveSpeedPx * speedMultiplier * dt;
     if (dy <= 0) return;
 
     this.abyssDepthPx += dy;
@@ -6838,6 +6895,7 @@ export class ArkagodEngine {
     // Trigger boss preparation at depth milestones (stop spawning new rows so a top void opens!)
     if (this.abyssPhase === 'descending' && this.abyssDepthMeters >= this.abyssNextBossDepthM) {
       this.abyssPhase = 'clearing_boss_gap';
+      this.abyssMoveState = 'moving';
       this.spawnFloatingText(WORLD_W / 2, 130, 'MESTRE SE APROXIMA...', '#F5C542', 1.05);
     }
 
@@ -6850,15 +6908,17 @@ export class ArkagodEngine {
       return;
     }
 
-    // Normal continuous descent: keep feeding dense brick rows from the top!
+    // Normal continuous descent: keep feeding dense sculpted rows from the top!
     if (this.bricks.length === 0) {
-      for (let r = 0; r < 5; r++) {
+      const refillRows = 5;
+      for (let i = 0; i < refillRows; i++) {
+        const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
         this.bricks.push(
           ...buildAbyssContinuousRow(
             this.abyssTier,
             this.abyssRowCounter++,
             this.abyssDepthMeters,
-            24 + r * ABYSS_ROW_STEP_PX,
+            rowY,
             WORLD_W,
             () => this.nextEntityId++
           )
@@ -7158,6 +7218,9 @@ export class ArkagodEngine {
       abyssTierName: this.abyssTier?.name,
       abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
       abyssBossActive: this.abyssTier ? this.abyssPhase === 'boss_fight' : undefined,
+      abyssPaused: this.abyssTier
+        ? this.abyssPhase === 'boss_fight' || this.abyssMoveState === 'paused'
+        : undefined,
       abyssCrushed: this.abyssTier ? this.abyssCrushed : undefined,
       abyssGoldMultiplier: this.abyssTier?.goldMultiplier,
     });

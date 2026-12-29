@@ -1361,6 +1361,7 @@ export interface HudSnapshot {
   abyssTierName?: string;
   abyssDepthMeters?: number;
   abyssBossActive?: boolean;
+  abyssPaused?: boolean;
   abyssCrushed?: boolean;
   abyssGoldMultiplier?: number;
 }

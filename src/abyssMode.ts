@@ -438,18 +438,51 @@ export const ABYSS_FINAL_BOSS_ROSTER: AbyssBossEntry[] = [
   },
 ];
 
+export interface AbyssCadenceParams {
+  moveSpeedPx: number;
+  moveDurationSec: number;
+  pauseDurationSec: number;
+  difficultyProgress: number;
+}
+
 /**
- * Velocidade contínua de descida (px/s):
- * Começa lenta e vai acelerando gradualmente com o tempo de descida (com teto justo).
+ * Cadência de descida com pausas estratégicas e aumento gradual de dificuldade:
+ * - Início (0s): pausa generosa (3.8s) e descida lenta (11.5 px/s * tier) para o jogador quebrar blocos.
+ * - Com o tempo (0s -> 260s): pausas encurtam gradualmente até 1.15s e velocidade sobe até 28 px/s (* tier).
+ */
+export function computeAbyssCadenceParams(
+  tierConfig: AbyssTierConfig,
+  elapsedSec: number
+): AbyssCadenceParams {
+  const sec = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
+  // Smooth 0..1 curve over ~260s of Abyss gameplay
+  const t = Math.min(1, sec / 260);
+  const eased = Math.pow(t, 0.92);
+
+  const baseSpeed = 11.5 + (28.0 - 11.5) * eased;
+  const moveSpeedPx = Number((baseSpeed * tierConfig.descentSpeedMultiplier).toFixed(2));
+  const moveDurationSec = Number((2.1 + 0.9 * eased).toFixed(2));
+  const pauseDurationSec = Number(
+    Math.max(1.15, (3.8 - 2.65 * eased) / Math.sqrt(tierConfig.descentSpeedMultiplier)).toFixed(2)
+  );
+
+  return {
+    moveSpeedPx,
+    moveDurationSec,
+    pauseDurationSec,
+    difficultyProgress: Number(eased.toFixed(3)),
+  };
+}
+
+/**
+ * Velocidade contínua de descida durante cada janela ativa (px/s):
+ * Começa lenta e vai acelerando gradualmente com o tempo de descida.
  */
 export function computeAbyssContinuousSpeedPx(
   tierConfig: AbyssTierConfig,
   elapsedDescentSec: number
 ): number {
-  const sec = Math.max(0, Number.isFinite(elapsedDescentSec) ? elapsedDescentSec : 0);
-  const raw = (7.2 + sec * 0.085) * tierConfig.descentSpeedMultiplier;
-  const maxCap = 26.5 * tierConfig.descentSpeedMultiplier;
-  return Number(Math.min(maxCap, raw).toFixed(2));
+  return computeAbyssCadenceParams(tierConfig, elapsedDescentSec).moveSpeedPx;
 }
 
 export function pickAbyssBossForTier(
@@ -463,8 +496,155 @@ export function pickAbyssBossForTier(
   return pool[Math.floor(rng() * pool.length)] ?? pool[0];
 }
 
+export interface AbyssSculptedPattern {
+  id: string;
+  name: string;
+  /** Top-to-bottom 11-column rows: M=Marble(blue), B=Bronze(gold), R=Relic(bright gold), E=Explosive(crimson), .=sculpted cutout */
+  rows: string[];
+}
+
 /**
- * Gera uma fileira densa de blocos para a descida contínua do Abismo.
+ * 8 figuras mitológicas e geométricas esculpidas em blocos (11 colunas, alta densidade sem monotonia, ZERO obsidian!).
+ * Cada padrão é separado por uma faixa ornamental para formar uma muralha esculpida contínua.
+ */
+export const ABYSS_SCULPTED_PATTERNS: AbyssSculptedPattern[] = [
+  {
+    id: 'olympus_temple',
+    name: 'Templo do Olimpo',
+    rows: [
+      '....BBB....',
+      '..BBBRBBB..',
+      '.BBBBBBBBB.',
+      '.BM.M.M.MB.',
+      '.BM.MEM.MB.',
+      '.BM.M.M.MB.',
+      'BBBBBBBBBBB',
+      'MM.BB.BB.MM',
+    ],
+  },
+  {
+    id: 'astral_hourglass',
+    name: 'Ampulheta Astral',
+    rows: [
+      'BBBBBBBBBBB',
+      'BMMMMMMMMMB',
+      '.BMMMRMMMB.',
+      '..BMMEMMB..',
+      '...BMRMB...',
+      '..BMMEMMB..',
+      '.BMMMRMMMB.',
+      'BBBBBBBBBBB',
+    ],
+  },
+  {
+    id: 'aegis_shield',
+    name: 'Escudo da Égide',
+    rows: [
+      '..BBBBBBB..',
+      '.BMMMMMMMB.',
+      'BMMMBBBMMMB',
+      'BMMBRERBMMB',
+      'BMMMBBBMMMB',
+      '.BMMMMMMMB.',
+      '..BBMRMBB..',
+      'MM.BB.BB.MM',
+    ],
+  },
+  {
+    id: 'oracle_eye',
+    name: 'Olho do Oráculo',
+    rows: [
+      '...BBBBB...',
+      '.BBMMMMMBB.',
+      'BMMBBBBBMMB',
+      'BMBRMEMBRMB',
+      'BMMBBBBBMMB',
+      '.BBMMMMMBB.',
+      '...BBBBB...',
+      'M.MM.B.MM.M',
+    ],
+  },
+  {
+    id: 'poseidon_trident',
+    name: 'Tridente dos Mares',
+    rows: [
+      '.B..BBB..B.',
+      '.B.BMRMB.B.',
+      '.BMMBMBMMB.',
+      '.BBBBBBBBB.',
+      'MMMMBEBMMMM',
+      'MM.MMBMM.MM',
+      'MMMMMBMMMMM',
+      'BB.MM.MM.BB',
+    ],
+  },
+  {
+    id: 'iris_wings',
+    name: 'Asas da Mensageira',
+    rows: [
+      'BB..MMM..BB',
+      'BMB.MRM.BMB',
+      'BMMBMBMBMMB',
+      '.BMMBEBMMB.',
+      '..BMMMMMB..',
+      '.BBMMBMMBB.',
+      'BMM..R..MMB',
+      'MM.BBBBB.MM',
+    ],
+  },
+  {
+    id: 'babylon_ziggurat',
+    name: 'Zigurate Dourado',
+    rows: [
+      '....RRR....',
+      '...BMMMB...',
+      '..BBMEMBB..',
+      '.BMMMRMMMB.',
+      'BBMMMBMMMBB',
+      'BMMBBBBMMMB',
+      'BBBBBBBBBBB',
+      'MM.M.R.M.MM',
+    ],
+  },
+  {
+    id: 'aethel_star',
+    name: 'Estrela de Aethel',
+    rows: [
+      'MM..BBB..MM',
+      'M..BMRMB..M',
+      'B.BMMBMMB.B',
+      'BBMMBEBMMBB',
+      'B.BMMBMMB.B',
+      'M..BMRMB..M',
+      'MM..BBB..MM',
+      'BB.MM.MM.BB',
+    ],
+  },
+];
+
+/**
+ * Resolve qual linha esculpida corresponde ao índice `rowIndex` (0 = fileira mais baixa da figura,
+ * entrando de baixo para cima no topo da tela para que cada figura desça na orientação correta!).
+ */
+export function getSculptedRowSpec(rowIndex: number): {
+  patternId: string;
+  patternRow: string;
+} {
+  const safeIdx = Math.max(0, Math.floor(rowIndex));
+  const patternBlockHeight = 8;
+  const patternNumber = Math.floor(safeIdx / patternBlockHeight);
+  const offsetInPattern = safeIdx % patternBlockHeight;
+  const pattern = ABYSS_SCULPTED_PATTERNS[patternNumber % ABYSS_SCULPTED_PATTERNS.length];
+  // Feed rows from bottom of the artwork to top so the sculpture emerges right-side up from the top edge!
+  const rowFromBottom = pattern.rows.length - 1 - (offsetInPattern % pattern.rows.length);
+  return {
+    patternId: pattern.id,
+    patternRow: pattern.rows[rowFromBottom] ?? 'BBBBBBBBBBB',
+  };
+}
+
+/**
+ * Gera uma fileira esculpida de blocos para a descida contínua do Abismo.
  * Nunca insere blocos `obsidian` inquebráveis para evitar derrota inevitável ao atingir o paddle.
  */
 export function buildAbyssContinuousRow(
@@ -474,7 +654,7 @@ export function buildAbyssContinuousRow(
   y: number,
   arenaWidth: number,
   nextId: () => number,
-  rng: () => number = Math.random
+  _rng: () => number = Math.random
 ): Brick[] {
   const sidePad = 14;
   const gap = 3;
@@ -482,43 +662,41 @@ export function buildAbyssContinuousRow(
   const brickW = (arenaWidth - sidePad * 2 - gap * (cols - 1)) / cols;
   const brickH = ABYSS_BRICK_HEIGHT_PX;
 
-  // Keep screen packed (9 to 11 bricks per row out of 11 cols), leaving 0..2 shifting micro-gaps for fun rebounds
-  const gapColA = rowIndex % 2 === 0 ? -1 : (rowIndex * 3 + Math.floor(rng() * 3)) % cols;
-  const gapColB = rowIndex % 3 === 1 ? (gapColA + 5) % cols : -1;
-
-  const depthFactor = 1 + Math.min(1.1, Math.floor(depthMeters / 80) * 0.14);
+  const { patternRow } = getSculptedRowSpec(rowIndex);
+  const depthFactor = 1 + Math.min(1.25, Math.floor(depthMeters / 70) * 0.14);
   const hpMult = tierConfig.blockHpMultiplier * depthFactor;
 
   const bricks: Brick[] = [];
   for (let c = 0; c < cols; c++) {
-    if (c === gapColA || c === gapColB) continue;
+    const ch = patternRow[c] ?? '.';
+    if (ch === '.' || ch === ' ') continue;
 
-    const roll = rng();
     let kind: BrickKind = 'marble';
     let baseHp = 1;
-    let color = '#1F3A68';
-    let accent = '#00D4FF';
-    let points = 120;
+    let color = '#1E3A68';
+    let accent = '#7DE8FF';
+    let points = 130;
 
-    if (roll < 0.055) {
+    if (ch === 'E') {
       kind = 'explosive';
       baseHp = 1;
       color = '#581522';
       accent = '#FF3B30';
-      points = 220;
-    } else if (roll < 0.13) {
+      points = 240;
+    } else if (ch === 'R') {
       kind = 'relic';
       baseHp = 2;
       color = '#634A12';
       accent = '#F5C542';
-      points = 260;
-    } else if (roll < 0.42) {
+      points = 280;
+    } else if (ch === 'B') {
       kind = 'bronze';
       baseHp = 2;
       color = '#523A18';
       accent = '#F5C542';
       points = 180;
-    } else if (roll < 0.72) {
+    } else {
+      // 'M' — Ice-sapphire sculpted marble
       kind = 'marble';
       baseHp = 1;
       color = '#1E3156';
