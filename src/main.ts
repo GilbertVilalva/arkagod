@@ -224,6 +224,7 @@ class ArkagodApp {
       this.engine.destroy();
       this.engine = null;
     }
+    SoundDirector.setMusicMode('ambient', 1.0);
     this.dialogueOpen = false;
     this.screen = next;
     this.render();
@@ -237,6 +238,7 @@ class ArkagodApp {
       this.engine.destroy();
       this.engine = null;
     }
+    SoundDirector.setMusicMode('ambient', 1.0);
     this.dialogueOpen = false;
     this.screen = target;
     this.render();
@@ -389,6 +391,10 @@ class ArkagodApp {
 
     // Trigger animated image + dialogue introduction before Sub-Boss and Final Boss encounters!
     if (targetLevel?.boss?.introDialogues && targetLevel.boss.introDialogues.length > 0) {
+      SoundDirector.setMusicMode(
+        targetLevel.encounterKind === 'final_boss' ? 'final_boss' : 'sub_boss',
+        1.0
+      );
       this.engine.setPaused(true);
       this.openDialogueOverlay(
         worldId,

@@ -7,6 +7,19 @@ import audioCuesJson from './data/audioCues.json';
 
 export type AudioCategory = 'sfx' | 'boss' | 'ui' | 'music';
 
+export type MusicMode = 'ambient' | 'sub_boss' | 'final_boss';
+
+export function getMusicTempoMs(mode: MusicMode, hpRatio = 1): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(hpRatio) ? hpRatio : 1));
+  if (mode === 'final_boss') {
+    return clamped <= 0.5 ? 168 : 185;
+  }
+  if (mode === 'sub_boss') {
+    return clamped <= 0.45 ? 200 : 225;
+  }
+  return 340;
+}
+
 export type BlockAudioMaterial = 'stone' | 'crystal' | 'gold' | 'explosive';
 
 export interface AudioDuckingSpec {
@@ -268,6 +281,9 @@ export class SoundEngine {
   private musicDuckGain: GainNode | null = null;
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private musicMode: MusicMode = 'ambient';
+  private musicHpRatio = 1;
+  private musicStepMs = 340;
 
   private ensureAudioGraph(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -372,48 +388,332 @@ export class SoundEngine {
     }
   }
 
+  public getMusicMode(): MusicMode {
+    return this.musicMode;
+  }
+
+  public setMusicMode(mode: MusicMode, hpRatio = 1): void {
+    const clampedHp = Math.max(0, Math.min(1, Number.isFinite(hpRatio) ? hpRatio : 1));
+    const nextStepMs = getMusicTempoMs(mode, clampedHp);
+    const modeChanged = this.musicMode !== mode;
+    const tempoChanged = this.musicStepMs !== nextStepMs;
+
+    this.musicMode = mode;
+    this.musicHpRatio = clampedHp;
+    this.musicStepMs = nextStepMs;
+
+    if (modeChanged) {
+      this.musicStep = 0;
+    }
+
+    if ((modeChanged || tempoChanged) && this.musicTimer !== null) {
+      this.stopMusic();
+      this.startMusic();
+    } else if (
+      this.ctx &&
+      this.ctx.state === 'running' &&
+      this.core.isMusicEnabled() &&
+      this.musicTimer === null
+    ) {
+      this.startMusic();
+    }
+  }
+
+  public setMusicIntensity(hpRatio: number): void {
+    const clampedHp = Math.max(0, Math.min(1, Number.isFinite(hpRatio) ? hpRatio : 1));
+    this.musicHpRatio = clampedHp;
+    const nextStepMs = getMusicTempoMs(this.musicMode, clampedHp);
+    if (nextStepMs !== this.musicStepMs) {
+      this.musicStepMs = nextStepMs;
+      if (this.musicTimer !== null) {
+        this.stopMusic();
+        this.startMusic();
+      }
+    }
+  }
+
   public startMusic(): void {
     if (!this.core.isMusicEnabled() || !this.ctx || this.musicTimer !== null) return;
-    // Restrained, atmospheric dark-Aeolian Greek lyre + deep temple drone (leaves full headroom for SFX!)
-    const notes = [220, 261.63, 329.63, 392, 329.63, 293.66, 261.63, 246.94];
-    const bass = [110, 110, 87.31, 87.31, 98, 98, 82.41, 82.41];
+    this.musicStepMs = getMusicTempoMs(this.musicMode, this.musicHpRatio);
     this.musicTimer = window.setInterval(() => {
       if (!this.core.isMusicEnabled() || !this.ctx || this.ctx.state !== 'running') return;
       const bus = this.getBus('music');
       if (!bus) return;
       const now = this.ctx.currentTime;
-      const idx = this.musicStep % notes.length;
-      const noteFreq = notes[idx];
 
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(noteFreq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.026, now + 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-      osc.connect(gain);
-      gain.connect(bus);
-      osc.start(now);
-      osc.stop(now + 0.44);
-
-      if (this.musicStep % 2 === 0) {
-        const bIdx = Math.floor(this.musicStep / 2) % bass.length;
-        const bOsc = this.ctx.createOscillator();
-        const bGain = this.ctx.createGain();
-        bOsc.type = 'sine';
-        bOsc.frequency.setValueAtTime(bass[bIdx], now);
-        bGain.gain.setValueAtTime(0.0001, now);
-        bGain.gain.linearRampToValueAtTime(0.032, now + 0.08);
-        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
-        bOsc.connect(bGain);
-        bGain.connect(bus);
-        bOsc.start(now);
-        bOsc.stop(now + 0.85);
+      if (this.musicMode === 'final_boss') {
+        this.playFinalBossMusicStep(this.ctx, bus, now);
+      } else if (this.musicMode === 'sub_boss') {
+        this.playSubBossMusicStep(this.ctx, bus, now);
+      } else {
+        this.playAmbientMusicStep(this.ctx, bus, now);
       }
 
       this.musicStep++;
-    }, 340);
+    }, this.musicStepMs);
+  }
+
+  private playFilteredMusicNote(
+    ctx: AudioContext,
+    bus: AudioNode,
+    now: number,
+    freqStart: number,
+    freqEnd: number,
+    duration: number,
+    type: OscillatorType,
+    peakGain: number,
+    filterHz: number,
+    attack = 0.012,
+    detuneCents = 0
+  ): void {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(28, freqStart), now);
+    if (freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(28, freqEnd), now + duration);
+    }
+    if (detuneCents !== 0) {
+      osc.detune.setValueAtTime(detuneCents, now);
+    }
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(filterHz, now);
+    filter.Q.value = 1.1;
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peakGain, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  private playMusicDrumNoise(
+    ctx: AudioContext,
+    bus: AudioNode,
+    now: number,
+    duration: number,
+    peakGain: number,
+    filterHz: number,
+    filterType: BiquadFilterType = 'bandpass'
+  ): void {
+    const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 2.2);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(filterHz, now);
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(peakGain, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+    src.start(now);
+    src.stop(now + duration + 0.01);
+  }
+
+  private playAmbientMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
+    // Restrained, atmospheric dark-Aeolian Greek lyre + deep temple drone (leaves full headroom for SFX!)
+    const notes = [220, 261.63, 329.63, 392, 329.63, 293.66, 261.63, 246.94];
+    const bass = [110, 110, 87.31, 87.31, 98, 98, 82.41, 82.41];
+    const idx = this.musicStep % notes.length;
+    const noteFreq = notes[idx];
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(noteFreq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.026, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    osc.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    osc.stop(now + 0.44);
+
+    if (this.musicStep % 2 === 0) {
+      const bIdx = Math.floor(this.musicStep / 2) % bass.length;
+      const bOsc = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bOsc.type = 'sine';
+      bOsc.frequency.setValueAtTime(bass[bIdx], now);
+      bGain.gain.setValueAtTime(0.0001, now);
+      bGain.gain.linearRampToValueAtTime(0.032, now + 0.08);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+      bOsc.connect(bGain);
+      bGain.connect(bus);
+      bOsc.start(now);
+      bOsc.stop(now + 0.85);
+    }
+  }
+
+  private playSubBossMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
+    // Tense D-Phrygian Sub-Boss theme: driving war timpani pulse + brooding dark strings ostinato + eerie half-step dread!
+    const step = this.musicStep % 16;
+    const urgent = this.musicHpRatio <= 0.45;
+    const ostinato = [
+      146.83, 146.83, 155.56, 146.83, 174.61, 146.83, 155.56, 130.81,
+      146.83, 146.83, 155.56, 174.61, 196.0, 174.61, 155.56, 130.81,
+    ];
+    const bassPedal = [73.42, 77.78, 65.41, 69.3];
+
+    // 1. Driving War Timpani / Heartbeat Sub-Pulse on syncopated battle accents
+    if (step === 0 || step === 3 || step === 6 || step === 8 || step === 10 || step === 14) {
+      const strong = step === 0 || step === 8;
+      this.playFilteredMusicNote(
+        ctx,
+        bus,
+        now,
+        strong ? 116 : 98,
+        44,
+        strong ? 0.24 : 0.17,
+        'sine',
+        strong ? 0.068 : 0.044,
+        240,
+        0.005
+      );
+      if (strong) {
+        this.playMusicDrumNoise(ctx, bus, now, 0.07, 0.022, 320, 'lowpass');
+      }
+    }
+
+    // 2. Dark Plucked Phrygian Ostinato Strings (warm low-passed sawtooth)
+    const ostFreq = ostinato[step];
+    const accent = step % 4 === 0 ? 1.25 : 0.92;
+    this.playFilteredMusicNote(
+      ctx,
+      bus,
+      now,
+      ostFreq,
+      ostFreq * 0.996,
+      0.21,
+      'sawtooth',
+      0.022 * accent,
+      urgent ? 1050 : 820,
+      0.008
+    );
+
+    // 3. Brooding Low Drone Pedal every 4 steps
+    if (step % 4 === 0) {
+      const bFreq = bassPedal[Math.floor(this.musicStep / 4) % bassPedal.length];
+      this.playFilteredMusicNote(ctx, bus, now, bFreq, bFreq, 0.82, 'triangle', 0.036, 360, 0.03);
+    }
+
+    // 4. Crisp Tension Rim Tick on offbeats + Eerie High Phrygian Accent
+    if (step % 2 === 1) {
+      this.playMusicDrumNoise(ctx, bus, now, 0.032, urgent ? 0.015 : 0.01, 2400, 'bandpass');
+    }
+    if (step === 2 || step === 12) {
+      const highFreq = step === 2 ? 622.25 : 587.33;
+      this.playFilteredMusicNote(
+        ctx,
+        bus,
+        now,
+        highFreq,
+        highFreq * 0.994,
+        0.38,
+        'triangle',
+        urgent ? 0.019 : 0.013,
+        1600,
+        0.02
+      );
+    }
+  }
+
+  private playFinalBossMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
+    // Monumental Final Boss Climax Theme (Zeus / Marduk / Archon Solis):
+    // Double-time war drums + menacing detuned low brass + urgent storm ostinato + ominous choral swell!
+    const step = this.musicStep % 16;
+    const phase2 = this.musicHpRatio <= 0.5;
+    const stormArp = [
+      146.83, 220.0, 233.08, 220.0, 174.61, 155.56, 146.83, 138.59,
+      146.83, 220.0, 261.63, 233.08, 220.0, 196.0, 174.61, 155.56,
+    ];
+    const brassRoots = [73.42, 77.78, 65.41, 55.0];
+
+    // 1. Relentless War Timpani Kick + Battle Snare
+    if (step === 0 || step === 2 || step === 6 || step === 8 || step === 10 || (phase2 && step === 13)) {
+      const heavy = step === 0 || step === 8;
+      this.playFilteredMusicNote(
+        ctx,
+        bus,
+        now,
+        heavy ? 132 : 108,
+        40,
+        heavy ? 0.22 : 0.15,
+        'sine',
+        heavy ? 0.08 : 0.052,
+        260,
+        0.004
+      );
+    }
+    if (step === 4 || step === 12 || step === 15) {
+      const isFill = step === 15;
+      this.playMusicDrumNoise(
+        ctx,
+        bus,
+        now,
+        isFill ? 0.065 : 0.11,
+        isFill ? 0.024 : 0.036,
+        isFill ? 1700 : 1150,
+        'bandpass'
+      );
+      this.playFilteredMusicNote(ctx, bus, now, 185, 82, 0.09, 'triangle', 0.032, 420, 0.003);
+    }
+
+    // 2. Menacing Detuned Low Brass / Contrabass Swell every 4 steps
+    if (step % 4 === 0) {
+      const root = brassRoots[Math.floor(this.musicStep / 4) % brassRoots.length];
+      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.034, 420, 0.035, -7);
+      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.03, 420, 0.035, 7);
+    }
+
+    // 3. Urgent Storm Ostinato Arpeggio
+    const arpFreq = stormArp[step];
+    const arpAmp = step % 4 === 0 ? 0.028 : 0.02;
+    this.playFilteredMusicNote(
+      ctx,
+      bus,
+      now,
+      arpFreq,
+      arpFreq,
+      0.165,
+      'sawtooth',
+      arpAmp,
+      phase2 ? 1450 : 1100,
+      0.006
+    );
+
+    // 4. Dark Choral / Horn Tritone Tension Swell every 8 steps (intensifies in Phase 2!)
+    if (step === 0 || step === 8) {
+      const lead = step === 0 ? 440.0 : 466.16;
+      this.playFilteredMusicNote(ctx, bus, now, lead, lead * 1.003, 0.68, 'triangle', 0.022, 1300, 0.06);
+      if (phase2) {
+        this.playFilteredMusicNote(
+          ctx,
+          bus,
+          now,
+          lead * 2,
+          lead * 1.99,
+          0.54,
+          'sine',
+          0.015,
+          2100,
+          0.05
+        );
+      }
+    }
   }
 
   public stopMusic(): void {
@@ -1347,6 +1647,15 @@ export const SoundDirector = {
   },
   setCategoryVolume(category: AudioCategory, volume: number): void {
     soundEngine.setCategoryVolume(category, volume);
+  },
+  setMusicMode(mode: MusicMode, hpRatio = 1): void {
+    soundEngine.setMusicMode(mode, hpRatio);
+  },
+  setMusicIntensity(hpRatio: number): void {
+    soundEngine.setMusicIntensity(hpRatio);
+  },
+  getMusicMode(): MusicMode {
+    return soundEngine.getMusicMode();
   },
   onPaddleHit(hitOffsetNormalized = 0): void {
     soundEngine.onPaddleHit(hitOffsetNormalized);

@@ -2,6 +2,8 @@ import {
   AUDIO_CATEGORY_CONFIG,
   AUDIO_CUE_REGISTRY,
   dbToGain,
+  getMusicTempoMs,
+  SoundDirector,
   SoundDirectorCore,
   type AudioCategory,
   type AudioCueId,
@@ -231,7 +233,32 @@ export function runAudioDirectorTests(): void {
     assert(resUnmuted.allowed, 'Unmuting must immediately restore cue playback');
   }
 
-  console.log('ALL 7 SOUND DIRECTOR AUDIO TESTS PASSED');
+  // Test 8: Adaptive tension music modes (ambient vs sub_boss vs final_boss + HP intensity acceleration)
+  {
+    assert(getMusicTempoMs('ambient', 1.0) === 340, 'Ambient music tempo must be 340ms');
+    assert(
+      getMusicTempoMs('sub_boss', 1.0) < getMusicTempoMs('ambient', 1.0),
+      'Sub-boss music tempo must be faster and tenser than regular phases'
+    );
+    assert(
+      getMusicTempoMs('sub_boss', 0.3) < getMusicTempoMs('sub_boss', 1.0),
+      'Sub-boss music must accelerate further at low HP'
+    );
+    assert(
+      getMusicTempoMs('final_boss', 1.0) < getMusicTempoMs('sub_boss', 1.0) &&
+        getMusicTempoMs('final_boss', 0.4) < getMusicTempoMs('final_boss', 1.0),
+      'Final boss music must be the most intense and accelerate in Phase 2'
+    );
+
+    SoundDirector.setMusicMode('sub_boss', 1.0);
+    assert(SoundDirector.getMusicMode() === 'sub_boss', 'SoundDirector must switch to sub_boss music mode');
+    SoundDirector.setMusicMode('final_boss', 1.0);
+    assert(SoundDirector.getMusicMode() === 'final_boss', 'SoundDirector must switch to final_boss music mode');
+    SoundDirector.setMusicMode('ambient', 1.0);
+    assert(SoundDirector.getMusicMode() === 'ambient', 'SoundDirector must restore ambient music mode');
+  }
+
+  console.log('ALL 8 SOUND DIRECTOR AUDIO TESTS PASSED');
 }
 
 runAudioDirectorTests();

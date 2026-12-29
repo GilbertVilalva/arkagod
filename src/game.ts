@@ -885,6 +885,14 @@ export class ArkagodEngine {
     };
 
     this.boss = this.level.boss ? this.createBoss(this.level.boss) : null;
+    SoundDirector.setMusicMode(
+      this.level.encounterKind === 'final_boss'
+        ? 'final_boss'
+        : this.level.encounterKind === 'sub_boss'
+          ? 'sub_boss'
+          : 'ambient',
+      1.0
+    );
 
     if (isIrisStage && irisZones && this.boss?.irisState) {
       // Mandatory load-time anti-overlap validation:
@@ -1377,6 +1385,7 @@ export class ArkagodEngine {
 
   public destroy(): void {
     this.stop();
+    SoundDirector.setMusicMode('ambient', 1.0);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('resize', this.handleResize);
@@ -2228,6 +2237,7 @@ export class ArkagodEngine {
   private onBossHpChanged(boss: Boss): void {
     if (boss.hp <= 0 || boss.maxHp <= 0) return;
     const hpRatio = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+    SoundDirector.setMusicIntensity(hpRatio);
 
     if (boss.isFinalBoss) {
       if (!this.activePoolPower && this.eligiblePoolPowers.length > 0) {
@@ -6414,6 +6424,9 @@ export class ArkagodEngine {
       return;
     }
     this.stageEndingLootWaitSec = 0;
+    if (kind === 'sub_boss' || kind === 'final_boss') {
+      SoundDirector.setMusicMode('ambient', 1.0);
+    }
 
     // Controlled cleanup: stop power scheduler & neutralize all lethal hazards/projectiles immediately
     this.chainStrikeQueue = null;
