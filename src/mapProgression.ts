@@ -1,4 +1,4 @@
-import { getStageProgress, isStageReachableByPath } from './storage';
+import { getStageProgress, isStageReachableByPath, isWorldUnlocked } from './storage';
 import type { GodThemeId, MapNodeDef, SaveData, WorldDef } from './types';
 
 export type BlockVisibilityState = 'visible' | 'veiled';
@@ -333,4 +333,52 @@ export function buildPantheonMapModel(save: SaveData, world: WorldDef): Pantheon
     cloudTransitionConfig: getPantheonCloudConfig(world.id),
     cloudGates,
   };
+}
+
+/**
+ * Returns the index of the most advanced unlocked playable Pantheon so initial launch
+ * and Battle quick-entry always start at the player's highest unlocked domain.
+ */
+export function getMostAdvancedUnlockedPantheonIndex(save: SaveData, worlds: WorldDef[]): number {
+  let bestIdx = 0;
+  for (let i = 0; i < worlds.length; i++) {
+    const w = worlds[i];
+    if (w.playable && isWorldUnlocked(save, w, worlds)) {
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/**
+ * Returns the stageId of the most advanced next playable stage in `world`:
+ * 1) Highest-levelId uncompleted stage on the campaign progression frontier (`isStageReachableByPath` & interactive).
+ * 2) If all frontier stages are already completed, falls back to the highest interactive stage (e.g. final boss).
+ */
+export function getMostAdvancedPlayableStageId(save: SaveData, world: WorldDef): string {
+  if (!world.mapNodes.length) {
+    return world.levels[0]?.stageId ?? 'gre_b1_01';
+  }
+
+  let bestFrontier: MapNodeDef | null = null;
+  let bestInteractive: MapNodeDef | null = null;
+
+  for (const node of world.mapNodes) {
+    if (!isMapNodeInteractive(save, world, node)) continue;
+    if (!bestInteractive || node.levelId > bestInteractive.levelId) {
+      bestInteractive = node;
+    }
+
+    const prog = getStageProgress(save, node.stageId);
+    const reachable = isStageReachableByPath(save, world, node.stageId);
+    if (!prog?.completed && reachable) {
+      if (!bestFrontier || node.levelId > bestFrontier.levelId) {
+        bestFrontier = node;
+      }
+    }
+  }
+
+  if (bestFrontier) return bestFrontier.stageId;
+  if (bestInteractive) return bestInteractive.stageId;
+  return world.levels[0]?.stageId ?? 'gre_b1_01';
 }

@@ -1,12 +1,12 @@
 {
-  "name": "ARKAGOD — Destruidor de Deuses",
-  "short_name": "Arkagod",
-  "description": "Arkagod — Destruidor de Deuses: Arkanoid mitológico para Android",
+  "name": "GodBreaker — Destruidor de Deuses",
+  "short_name": "GodBreaker",
+  "description": "GodBreaker — Destruidor de Deuses: Arkanoid mitológico para Android",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "portrait",
-  "background_color": "#0b0a14",
-  "theme_color": "#0b0a14",
+  "background_color": "#091326",
+  "theme_color": "#091326",
   "icons": [
     {
       "src": "./icon.svg",

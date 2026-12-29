@@ -2,17 +2,17 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.arkagod.game',
-  appName: 'Arkagod',
+  appName: 'GodBreaker',
   webDir: 'dist',
   android: {
-    backgroundColor: '#0b0a14',
+    backgroundColor: '#091326',
     allowMixedContent: false,
   },
   plugins: {
     StatusBar: {
       overlaysWebView: true,
       style: 'DARK',
-      backgroundColor: '#0b0a14',
+      backgroundColor: '#091326',
     },
   },
 };

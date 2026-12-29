@@ -34,6 +34,8 @@ import {
   buildPantheonMapModel,
   getBlockVisibilityState,
   getMaskedLoadoutUnlockLabel,
+  getMostAdvancedPlayableStageId,
+  getMostAdvancedUnlockedPantheonIndex,
   getSubBossRevealState,
   isMapNodeInteractive,
 } from './mapProgression';
@@ -112,6 +114,10 @@ class ArkagodApp {
     this.root = root;
     initAssets();
     this.save = loadSaveData();
+    this.carouselIndex = getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS);
+    const initialWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+    this.activeWorldId = initialWorld.id;
+    this.selectedStageId = getMostAdvancedPlayableStageId(this.save, initialWorld);
     this.applySettings();
     this.setupNativeIntegrations();
     this.render();
@@ -425,68 +431,136 @@ class ArkagodApp {
     }
   }
 
-  // Ultra-clean full-screen Domain Showcase Home Screen
+  private enterPantheonAtFrontier(targetWorld: (typeof WORLDS)[number]): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    this.activeWorldId = targetWorld.id;
+    this.selectedStageId = getMostAdvancedPlayableStageId(this.save, targetWorld);
+    this.navigate('levels');
+  }
+
+  // GodBreaker — Destruidor de Deuses Home Screen
   private renderMenu(): void {
     this.stopHomeFx();
     const world = WORLDS[this.carouselIndex] ?? WORLDS[0];
     const unlockedWorld = isWorldUnlocked(this.save, world, WORLDS);
-    const globalStars = WORLDS.reduce((acc, w) => acc + getWorldStats(this.save, w).totalStars, 0);
     const canEnter = world.playable && unlockedWorld;
+
+    const worldStats = getWorldStats(this.save, world);
+    let globalStars = 0;
+    let totalClearedPhases = 0;
+    let totalSubBossesDefeated = 0;
+    let maxUnlockedStars = 0;
+    for (const w of WORLDS) {
+      const st = getWorldStats(this.save, w);
+      globalStars += st.totalStars;
+      totalClearedPhases += st.phasesCompleted;
+      totalSubBossesDefeated += st.subBossesDefeated;
+      if (w.playable && isWorldUnlocked(this.save, w, WORLDS)) {
+        maxUnlockedStars += st.totalLevels * 3;
+      }
+    }
+    const playerRank = 1 + Math.floor(totalClearedPhases / 5) + totalSubBossesDefeated;
+    const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+    const pantheonRoman = romanNumerals[Math.max(0, (world.order || 1) - 1)] ?? String(world.order || 1);
+
     // Locked pantheons stay 100% hidden (NO image, NO backdrop, NO real name) until previous boss is defeated!
-    const displayName = unlockedWorld ? world.name : 'Panteão Oculto';
-    const lockedSubtitle = !world.playable
-      ? 'Portal Selado • Em breve'
-      : 'Derrote o chefe do panteão anterior para revelar';
-    const topColor = unlockedWorld ? world.theme.bgTop : '#050812';
+    const bannerTitle = unlockedWorld
+      ? `PANTEÃO ${pantheonRoman}: ${world.shortName.toUpperCase()}`
+      : 'PANTEÃO OCULTO';
+    const progressPct = unlockedWorld
+      ? Math.max(0, Math.min(100, Math.round((worldStats.phasesCompleted / 100) * 100)))
+      : 0;
+    const progressLabel = unlockedWorld
+      ? `${worldStats.phasesCompleted} / 100 FASES`
+      : !world.playable
+        ? 'EM BREVE'
+        : 'VENÇA O CHEFE ANTERIOR';
+
+    const abyssUnlocked = globalStars >= 30;
+    const topColor = unlockedWorld ? world.theme.bgTop : '#050914';
     const midColor = unlockedWorld ? world.theme.bgHex : '#0B132B';
-    const botColor = unlockedWorld ? world.theme.bgBottom : '#060A18';
+    const botColor = unlockedWorld ? world.theme.bgBottom : '#060B18';
     const accentColor = unlockedWorld ? world.theme.accent : '#64748B';
+
+    const coinSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><radialGradient id="gbCoinG" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#FFF7C2"/><stop offset="52%" stop-color="#F5C542"/><stop offset="100%" stop-color="#9A5B0A"/></radialGradient></defs><circle cx="14" cy="14" r="12" fill="url(#gbCoinG)" stroke="#FFE89E" stroke-width="1.6"/><circle cx="14" cy="14" r="8.2" fill="none" stroke="rgba(122,68,8,0.65)" stroke-width="1.4"/></svg>`;
+    const starSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><linearGradient id="gbStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF7BE"/><stop offset="55%" stop-color="#F7C23B"/><stop offset="100%" stop-color="#B86B0A"/></linearGradient></defs><path d="M14 2.4l3.4 6.9 7.6 1.1-5.5 5.4 1.3 7.6L14 19.8 7.2 23.4l1.3-7.6L3 10.4l7.6-1.1z" fill="url(#gbStarG)" stroke="#FFF2B8" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+    const trophySvg = `<svg viewBox="0 0 36 36" class="gb-trophy-svg" aria-hidden="true"><defs><linearGradient id="gbTrophyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF3B8"/><stop offset="55%" stop-color="#E4A832"/><stop offset="100%" stop-color="#8A510B"/></linearGradient></defs><path d="M11 7h14v7a7 7 0 0 1-14 0V7z" fill="url(#gbTrophyG)" stroke="#FFF0B0" stroke-width="1.3"/><path d="M11 9H7.5c0 4 1.6 6.2 4.2 6.8M25 9h3.5c0 4-1.6 6.2-4.2 6.8" fill="none" stroke="#EAB84E" stroke-width="2" stroke-linecap="round"/><rect x="15.5" y="21" width="5" height="5" fill="#C98A22"/><rect x="11.5" y="26" width="13" height="3.5" rx="1.4" fill="url(#gbTrophyG)" stroke="#FFF0B0" stroke-width="1"/></svg>`;
+    const chestSvg = `<svg viewBox="0 0 44 38" class="gb-chest-svg" aria-hidden="true"><defs><linearGradient id="gbChestWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#B06C2C"/><stop offset="100%" stop-color="#592E0D"/></linearGradient><linearGradient id="gbChestGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF2A8"/><stop offset="60%" stop-color="#E7AC36"/><stop offset="100%" stop-color="#8C530A"/></linearGradient></defs><path d="M5 13l4-8h26l4 8H5z" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.2" stroke-linejoin="round"/><rect x="5" y="13" width="34" height="20" rx="3" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.2"/><ellipse cx="22" cy="14" rx="11" ry="3.5" fill="#FFE67A" opacity="0.9"/><rect x="5" y="13" width="34" height="3.5" fill="url(#gbChestGold)"/><rect x="19" y="15" width="6" height="7" rx="1.4" fill="url(#gbChestGold)" stroke="#5E3507" stroke-width="1"/></svg>`;
+    const swordsSvg = `<svg viewBox="0 0 42 42" class="gb-swords-svg" aria-hidden="true"><defs><linearGradient id="gbBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="55%" stop-color="#CBD9EC"/><stop offset="100%" stop-color="#6F86A8"/></linearGradient><linearGradient id="gbHilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFE89A"/><stop offset="100%" stop-color="#A86914"/></linearGradient></defs><path d="M8 7l5 1 17 17-4 4L9 12z" fill="url(#gbBlade)" stroke="#16223B" stroke-width="1.3" stroke-linejoin="round"/><path d="M34 7l-5 1-17 17 4 4 17-17z" fill="url(#gbBlade)" stroke="#16223B" stroke-width="1.3" stroke-linejoin="round"/><path d="M26 27l7-7 2.5 2.5-7 7zM16 27l-7-7-2.5 2.5 7 7z" fill="url(#gbHilt)" stroke="#472804" stroke-width="1"/><path d="M30 30l4.5 4.5-2.5 2.5-4.5-4.5zM12 30l-4.5 4.5 2.5 2.5 4.5-4.5z" fill="#9E6216" stroke="#FFE596" stroke-width="1"/></svg>`;
 
     this.root.innerHTML = `
       <div
-        class="phone-shell cr-home-shell ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
+        class="phone-shell gb-home-shell ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
         style="--pantheon-top:${topColor}; --pantheon-mid:${midColor}; --pantheon-bot:${botColor}; --pantheon-accent:${accentColor};"
       >
-        <!-- Full-bleed Unified Living Pantheon Background (strictly omitted for locked pantheons!) -->
+        <!-- Deep Cosmic Starfield + Subtle Pantheon Atmosphere (strictly omitted for locked pantheons!) -->
         ${
           unlockedWorld && world.backdropImage
-            ? `<img class="cr-realm-backdrop-img" src="${world.backdropImage}" alt="" />`
+            ? `<img class="gb-realm-backdrop-img" src="${world.backdropImage}" alt="" />`
             : ''
         }
-        <div class="cr-realm-backdrop-grad"></div>
+        <div class="gb-cosmos-grad"></div>
         <canvas class="cr-home-fx-canvas" id="home-fx-canvas"></canvas>
 
-        <!-- Top Resource / Profile Bar -->
-        <div class="cr-topbar">
-          <div class="cr-brand">
-            <span class="cr-brand-title">ARKAGOD</span>
-            <span class="cr-brand-sub">DESTRUIDOR DE DEUSES</span>
+        <!-- 1. Top Metallic Resource Bar (GodBreaker Reference Style) -->
+        <header class="gb-res-bar">
+          <div class="gb-res-spacer"></div>
+          <div class="gb-res-group">
+            <div class="gb-res-pill" title="Tesouro (Dracmas)">
+              ${coinSvg}
+              <span class="gb-res-val">${this.save.drachmas.toLocaleString('pt-BR')}</span>
+              <span class="gb-res-plus" aria-hidden="true">+</span>
+            </div>
+            <div class="gb-res-pill" title="Estrelas conquistadas">
+              ${starSvg}
+              <span class="gb-res-val">${globalStars}/${Math.max(60, maxUnlockedStars)}</span>
+              <span class="gb-res-plus" aria-hidden="true">+</span>
+            </div>
           </div>
-          <div class="cr-resources">
-            <span class="cr-pill cr-pill-gold" title="Tesouro (Dracmas)">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
-            <span class="cr-pill" title="Estrelas">★ <strong>${globalStars}</strong></span>
+          <span class="gb-res-notch" aria-hidden="true"></span>
+        </header>
+
+        <!-- 2. Profile Crest (GODBREAKER — DESTRUIDOR DE DEUSES) + 3 Metallic Action Buttons -->
+        <div class="gb-profile-row">
+          <div class="gb-profile-card">
+            <div class="gb-rank-crest" title="Nível de Destruidor">
+              <span>${playerRank}</span>
+            </div>
+            <div class="gb-profile-meta">
+              <div class="gb-brand-name">GODBREAKER</div>
+              <div class="gb-brand-sub">DESTRUIDOR DE DEUSES</div>
+              <div class="gb-profile-stars">🏆 <span>${globalStars}</span> ★</div>
+            </div>
+          </div>
+
+          <div class="gb-header-actions">
+            <button class="gb-sq-action" data-nav="ranking" aria-label="Heróis e Ranking" title="Heróis">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </button>
+            <button class="gb-sq-action" data-action="open-missions" aria-label="Missões do Panteão" title="Missões">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+            </button>
+            <button class="gb-sq-action" data-nav="settings" aria-label="Opções" title="Opções">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
           </div>
         </div>
 
-        <!-- Clean Pantheon Title at Top + Centered Clickable Temple (or Sealed Shrouded Portal) -->
-        <div class="cr-arena-stage">
-          <div class="cr-domain-top-title">
-            <h2>${this.escapeHtml(displayName)}</h2>
-            ${!unlockedWorld ? `<div class="cr-portal-sub">${lockedSubtitle}</div>` : ''}
-          </div>
-
-          <div class="cr-arena-showcase">
-            <button class="cr-arrow-btn" data-carousel-dir="-1" aria-label="Panteão anterior">‹</button>
+        <!-- 3. Center Swipeable Floating Pantheon Stage + Progress Banner + Abismo Infinito -->
+        <div class="gb-stage cr-arena-stage">
+          <div class="gb-showcase">
+            <button class="gb-carousel-arrow" data-carousel-dir="-1" aria-label="Panteão anterior">‹</button>
             <button
-              class="cr-diorama-wrap ${canEnter ? 'clickable-diorama' : ''} ${!canEnter ? 'locked-diorama' : ''}"
+              class="gb-diorama-wrap cr-diorama-wrap ${canEnter ? 'clickable-diorama' : ''} ${!canEnter ? 'locked-diorama' : ''}"
               ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
-              aria-label="${canEnter ? `Entrar em ${this.escapeHtml(displayName)}` : 'Panteão oculto e bloqueado'}"
+              aria-label="${canEnter ? `Entrar em ${this.escapeHtml(bannerTitle)}` : 'Panteão oculto e bloqueado'}"
             >
               ${
                 unlockedWorld
                   ? `
                     <div class="cr-diorama-glow" style="--realm-accent:${world.theme.accent}"></div>
-                    <img class="cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
+                    <img class="gb-diorama-img cr-diorama-img" src="${world.arenaImage}" alt="${this.escapeHtml(world.name)}" draggable="false" />
                   `
                   : `
                     <div class="cr-sealed-portal" aria-hidden="true">
@@ -500,29 +574,64 @@ class ArkagodApp {
                   `
               }
             </button>
-            <button class="cr-arrow-btn" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
+            <button class="gb-carousel-arrow" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
           </div>
+
+          <!-- Pantheon Progress Ribbon Banner (also clickable to jump straight to frontier stage!) -->
+          <button
+            class="gb-pantheon-banner ${canEnter ? 'is-playable' : 'is-locked'}"
+            ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
+          >
+            <span class="gb-banner-trophy">${trophySvg}</span>
+            <span class="gb-banner-stack">
+              <span class="gb-banner-ribbon">${this.escapeHtml(bannerTitle)}</span>
+              <span class="gb-banner-track">
+                <span class="gb-banner-fill" style="width:${progressPct}%"></span>
+                <span class="gb-banner-label">${this.escapeHtml(progressLabel)}</span>
+              </span>
+            </span>
+          </button>
+
+          <!-- Abismo Infinito Prestige Card -->
+          <button class="gb-abyss-card" data-action="open-abyss" type="button">
+            <span class="gb-abyss-lock" aria-hidden="true">${abyssUnlocked ? '✦' : '🔒'}</span>
+            <span class="gb-abyss-copy">
+              <span class="gb-abyss-title">ABISMO INFINITO</span>
+              <span class="gb-abyss-sub">
+                ${abyssUnlocked ? 'DESBLOQUEADO • EM BREVE' : '30 ★ REQUERIDO'}
+              </span>
+            </span>
+            <span class="gb-abyss-chest" aria-hidden="true">${chestSvg}</span>
+          </button>
         </div>
 
-        <!-- Clean 4-Tab Bottom Navigation Bar -->
-        <nav class="cr-bottom-nav">
-          <button class="cr-nav-item active" data-nav="menu">
-            <span class="cr-nav-ico">🏛️</span>
-            <span class="cr-nav-txt">Panteões</span>
+        <!-- 4. 5-Tab Metallic Bottom Navigation Bar with Elevated Center BATALHA Hero Tab -->
+        <nav class="gb-bottom-nav">
+          <button class="gb-nav-tab" data-nav="shop">
+            <span class="gb-nav-ico">💰</span>
+            <span class="gb-nav-txt">LOJA</span>
           </button>
-          <button class="cr-nav-item" data-nav="shop">
-            <span class="cr-nav-ico">⚡</span>
-            <span class="cr-nav-txt">Poderes</span>
+          <button class="gb-nav-tab" data-nav="ranking">
+            <span class="gb-nav-ico">🪖</span>
+            <span class="gb-nav-txt">HERÓIS</span>
           </button>
-          <button class="cr-nav-item" data-nav="ranking">
-            <span class="cr-nav-ico">🏆</span>
-            <span class="cr-nav-txt">Heróis</span>
+          <button class="gb-nav-tab gb-nav-battle active" data-action="battle-now">
+            <span class="gb-battle-arrows left" aria-hidden="true">◂</span>
+            <span class="gb-battle-emblem">${swordsSvg}</span>
+            <span class="gb-nav-txt">BATALHA</span>
+            <span class="gb-battle-arrows right" aria-hidden="true">▸</span>
           </button>
-          <button class="cr-nav-item" data-nav="settings">
-            <span class="cr-nav-ico">⚙️</span>
-            <span class="cr-nav-txt">Opções</span>
+          <button class="gb-nav-tab" data-action="open-abyss">
+            <span class="gb-nav-ico">🌀</span>
+            <span class="gb-nav-txt">ABISMO</span>
+          </button>
+          <button class="gb-nav-tab" data-action="open-missions">
+            <span class="gb-nav-ico">📜</span>
+            <span class="gb-nav-txt">MISSÕES</span>
           </button>
         </nav>
+
+        <div id="home-modal-slot"></div>
       </div>
     `;
 
@@ -553,7 +662,7 @@ class ArkagodApp {
       let isHorizontalDrag = false;
 
       stageEl.addEventListener('pointerdown', (e) => {
-        if ((e.target as HTMLElement | null)?.closest('.cr-arrow-btn')) return;
+        if ((e.target as HTMLElement | null)?.closest('.gb-carousel-arrow, .gb-abyss-card')) return;
         swipePointerId = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
@@ -614,22 +723,85 @@ class ArkagodApp {
       stageEl.addEventListener('pointercancel', finishSwipe);
     }
 
-    this.root.querySelector('[data-action="enter-realm"]')?.addEventListener('click', (e) => {
-      if (suppressNextClick) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      this.activeWorldId = world.id;
-      this.navigate('levels');
+    // Clicking the floating Pantheon island OR its Progress Banner enters straight at the most advanced playable stage!
+    this.root.querySelectorAll<HTMLElement>('[data-action="enter-realm"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (suppressNextClick) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        this.enterPantheonAtFrontier(world);
+      });
+    });
+
+    // Clicking BATALHA enters the viewed unlocked Pantheon (or most advanced unlocked Pantheon) straight at its frontier stage!
+    this.root.querySelector('[data-action="battle-now"]')?.addEventListener('click', () => {
+      const targetWorld = canEnter
+        ? world
+        : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+      this.enterPantheonAtFrontier(targetWorld);
+    });
+
+    // Info modal for Abismo Infinito & Missões
+    const openHomeInfoModal = (title: string, bodyHtml: string): void => {
+      soundEngine.unlock();
+      soundEngine.playUiClick();
+      const slot = this.root.querySelector('#home-modal-slot');
+      if (!slot) return;
+      slot.innerHTML = `
+        <div class="modal-backdrop" data-home-modal-close>
+          <div class="modal-card gb-info-modal">
+            <h3 class="modal-title">${title}</h3>
+            <div class="gb-info-modal-body">${bodyHtml}</div>
+            <div class="modal-actions">
+              <button class="btn btn-primary" data-home-modal-close>Fechar</button>
+            </div>
+          </div>
+        </div>
+      `;
+      slot.querySelectorAll('[data-home-modal-close]').forEach((el) => {
+        el.addEventListener('click', (ev) => {
+          if (ev.target === el || (el as HTMLElement).tagName === 'BUTTON') {
+            slot.innerHTML = '';
+          }
+        });
+      });
+    };
+
+    this.root.querySelectorAll('[data-action="open-abyss"]').forEach((el) => {
+      el.addEventListener('click', () => {
+        openHomeInfoModal(
+          '🌀 Abismo Infinito',
+          `<p class="modal-sub">Modo de sobrevivência infinita contra ondas crescentes dos deuses com recompensas exclusivas.</p>
+           <div class="gb-mission-row"><span>Progresso de Estrelas</span><strong>${globalStars} / 30 ★</strong></div>
+           <p class="modal-sub" style="margin-top:8px">${abyssUnlocked ? 'Requisito atingido! Este modo chegará na próxima atualização.' : 'Conquiste 30 estrelas nos panteões para liberar o portal quando o modo abrir.'}</p>`
+        );
+      });
+    });
+
+    this.root.querySelectorAll('[data-action="open-missions"]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const refWorld = canEnter
+          ? world
+          : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+        const refStats = getWorldStats(this.save, refWorld);
+        const totalSubs = refWorld.blocks.filter((b) => Boolean(b.subBoss)).length;
+        openHomeInfoModal(
+          `📜 Missões • ${this.escapeHtml(refWorld.shortName)}`,
+          `<div class="gb-mission-list">
+            <div class="gb-mission-row"><span>Concluir Fases do Panteão</span><strong>${refStats.phasesCompleted} / 100</strong></div>
+            <div class="gb-mission-row"><span>Derrotar Subchefes</span><strong>${refStats.subBossesDefeated} / ${totalSubs}</strong></div>
+            <div class="gb-mission-row"><span>Conquistar Estrelas</span><strong>${refStats.totalStars} ★</strong></div>
+            <div class="gb-mission-row"><span>Derrotar Chefe Final</span><strong>${refStats.bossDefeated ? '✓ Concluído' : 'Pendente'}</strong></div>
+          </div>`
+        );
+      });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.nav as ScreenId;
-        if (target === 'levels') {
-          this.activeWorldId = 'greece';
-        }
         if (target !== 'menu') {
           this.navigate(target);
         }
@@ -992,12 +1164,16 @@ class ArkagodApp {
       this.mapClouds = new MapCloudGateController(cloudCanvases, mapModel.cloudTransitionConfig);
     }
 
-    // Scroll map smoothly to focus on the selected node
+    // Scroll map cleanly to focus right on the selected / next most advanced playable stage
     const viewport = this.root.querySelector<HTMLElement>('#map-viewport');
     const selectedNode = allNodes.find((n) => n.stageId === this.selectedStageId);
     if (viewport && selectedNode) {
-      const targetScroll = Math.max(0, selectedNode.y - viewport.clientHeight * 0.56);
-      viewport.scrollTop = targetScroll;
+      const scrollToSelected = () => {
+        const targetScroll = Math.max(0, selectedNode.y - viewport.clientHeight * 0.56);
+        viewport.scrollTop = targetScroll;
+      };
+      scrollToSelected();
+      requestAnimationFrame(scrollToSelected);
     }
 
     // Play full-screen 3-layer Cloud Portal transition when returning after defeating a Sub-Boss!
@@ -1740,7 +1916,10 @@ class ArkagodApp {
     this.root.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
       if (window.confirm('Deseja apagar todo o progresso no mapa e os recordes locais?')) {
         this.save = resetProgress(this.save);
-        this.selectedStageId = 'gre_b1_01';
+        this.carouselIndex = getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS);
+        const resetWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+        this.activeWorldId = resetWorld.id;
+        this.selectedStageId = getMostAdvancedPlayableStageId(this.save, resetWorld);
         soundEngine.playUiClick();
         this.renderSettings();
       }

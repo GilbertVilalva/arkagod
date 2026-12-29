@@ -39,12 +39,17 @@ import {
   isOrbUnlocked,
   isPaddleUnlocked,
 } from './loadout';
+import {
+  getMostAdvancedPlayableStageId,
+  getMostAdvancedUnlockedPantheonIndex,
+} from './mapProgression';
 import { DROP_UPGRADES, getLaserUpgradeParams, LASER_BALANCE_CONFIG } from './powers';
 import { resolveProjectileHazardInteractions } from './projectileHazards';
 import { StageClearSequence } from './stageClearSequence';
 import type { Brick, SaveData } from './types';
 import { AETHEL_WORLD } from './worlds/aethel';
 import { MESOPOTAMIA_WORLD } from './worlds/mesopotamia';
+import { WORLDS } from './worlds';
 import { ZEUS_WORLD } from './worlds/zeus';
 
 function assert(cond: boolean, message: string): void {
@@ -453,6 +458,38 @@ export function runAethelBossesTests(): { passed: number; summary: string[] } {
       }
     }
     summary.push('7. Velocidade da bola por panteão (325→435 px/s, reinicia em cada panteão; subchefes e chefes = 325 px/s): OK');
+  }
+
+  // 8) Smart Initial Pantheon & Frontier Stage Routing (GodBreaker)
+  {
+    const freshSave = makeSave([]);
+    assert(
+      getMostAdvancedUnlockedPantheonIndex(freshSave, WORLDS) === 0,
+      'Fresh save must boot on Pantheon I (Greece, index 0)'
+    );
+    assert(
+      getMostAdvancedPlayableStageId(freshSave, ZEUS_WORLD) === 'gre_b1_01',
+      'Fresh save must direct Greece Battle/Pantheon click to gre_b1_01'
+    );
+
+    const midGreeceSave = makeSave(['gre_b1_01', 'gre_b1_02', 'gre_b1_03']);
+    assert(
+      getMostAdvancedPlayableStageId(midGreeceSave, ZEUS_WORLD) === 'gre_b1_04',
+      'Clicking Battle/Pantheon must target next most advanced playable stage (gre_b1_04)'
+    );
+
+    const postZeusSave = makeSave(['gre_boss_final']);
+    assert(
+      getMostAdvancedUnlockedPantheonIndex(postZeusSave, WORLDS) === 1,
+      'Defeating Zeus must boot on Pantheon II (Mesopotamia, index 1)'
+    );
+
+    const postMardukSave = makeSave(['gre_boss_final', 'mes_boss_final']);
+    assert(
+      getMostAdvancedUnlockedPantheonIndex(postMardukSave, WORLDS) === 2,
+      'Defeating Marduk must boot on Pantheon III (Aethel, index 2)'
+    );
+    summary.push('8. Carregamento no panteão mais avançado e redirecionamento para próxima fase disponível: OK');
   }
 
   return { passed: summary.length, summary };
