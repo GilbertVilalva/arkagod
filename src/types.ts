@@ -899,7 +899,11 @@ export interface MesopotamiaSubBossState {
 }
 
 export type ArenaReorgStateName = 'idle' | 'telegraph' | 'transitioning';
-export type ArenaReorgMode = 'column_shift' | 'mirror_swap' | 'formation_reconfigure';
+export type ArenaReorgMode =
+  | 'column_shift'
+  | 'mirror_swap'
+  | 'formation_reconfigure'
+  | 'marduk_self_protect';
 
 export interface ArenaReorgRenderTarget {
   fromX: number;

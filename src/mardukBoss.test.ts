@@ -116,16 +116,16 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'Defeated final bosses must enter defeated state showing name + thumbnail'
     );
 
-    // Scope rule: Reorganization ONLY in Mesopotamia regular phases — NEVER on Final Boss or Sub-Bosses!
+    // Scope rule: Reorganization runs on Mesopotamia regular phases AND on Marduk (self-protection) — NEVER on Sub-Bosses or Greece!
     assert(shouldRunArenaReorganization('mesopotamia', 'phase') === true, 'Reorganization MUST run on Mesopotamia regular phases');
-    assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === false, 'Reorganization MUST NOT run on the Final Boss');
+    assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === true, 'Self-protection reorganization MUST run on Marduk Final Boss');
     assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === false, 'Reorganization MUST NOT run on Sub-Bosses');
     assert(shouldRunArenaReorganization('greece', 'phase') === false, 'Reorganization MUST NOT run on Greece');
     assert(
       computePhaseReorganizationIdleSec(0.05) > computePhaseReorganizationIdleSec(0.95),
       'Regular-phase reorganization cadence must scale smoothly with proximity to the final boss'
     );
-    summary.push('1. Revelação progressiva do Chefe Final (oculto → nome na luta → nome+thumbnail após derrota), HP 36, N-1 sem subchefe e Reorganização exclusiva das fases: OK');
+    summary.push('1. Revelação progressiva do Chefe Final, HP 36, N-1 sem subchefe e escopo de Reorganização (fases + auto-proteção em Marduk): OK');
   }
 
   // 2) ArenaReorganizationDirector — Regular-Phase Grid (topOffset=76), 3 Modes, Smooth Glide, Zero Overlap
@@ -167,6 +167,76 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       }
     }
     summary.push('2. ArenaReorganizationDirector nas fases do panteão (topOffset=76, 3 modos, transição suave, zero overlap): OK');
+  }
+
+  // 2b) Marduk Self-Protection Reorganization — Closes Breaches & Prioritizes Armored Bricks Under Marduk!
+  {
+    const finalStage = MESOPOTAMIA_WORLD.levels.find((l) => l.stageId === 'mes_boss_final')!;
+    const director = new ArenaReorganizationDirector(450, 800);
+    director.configureForStage(
+      director.zones.blocksTop + 6,
+      10,
+      MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec,
+      true
+    );
+    // Simulate a carved-out breach directly beneath Marduk on the right side (cols 7..10 wiped out in rows 0..4)
+    const allBricks = buildLevelBricks(finalStage, 450, director.spec.topOffset, director.spec.maxRows);
+    const breached = allBricks.filter((b) => !(b.col >= 7 && b.col <= 10 && b.row <= 4));
+    // Add an explosive brick near center to confirm Marduk pushes explosives outward away from his shield
+    breached.push({
+      id: 9999,
+      col: 8,
+      row: 6,
+      x: 280,
+      y: director.spec.topOffset + 6 * 24,
+      width: director.spec.brickWidth,
+      height: director.spec.brickHeight,
+      kind: 'explosive',
+      hp: 1,
+      maxHp: 1,
+      color: '#ff6430',
+      accent: '#ffe182',
+      points: 250,
+      hitFlash: 0,
+    });
+
+    const mardukX = 335; // Positioned over right columns (~col 8..9)
+    const started = director.triggerTelegraph(breached, undefined, mardukX);
+    assert(started && director.getState() === 'telegraph', 'Marduk self-protection must trigger telegraph when breached');
+    for (let f = 0; f < 180; f++) {
+      const ev = director.step(1 / 60, breached, [], 0.45, mardukX);
+      if (ev === 'transition_completed') break;
+    }
+    assert(director.getState() === 'idle', 'Marduk self-protection transition must finish cleanly');
+
+    // Verify top shield row (row 0) directly under Marduk (cols 7..10) is NOW SEALED with armored bricks!
+    const topUnderMarduk = breached.filter((b) => b.row === 0 && b.col >= 7 && b.col <= 10);
+    assert(
+      topUnderMarduk.length === 4,
+      `Marduk MUST seal all 4 top shield columns (7..10) directly beneath him, got ${topUnderMarduk.length}`
+    );
+    assert(
+      topUnderMarduk.every((b) => b.kind === 'obsidian' || b.kind === 'bronze'),
+      'Marduk top shield directly beneath him must prioritize obsidian/hardened armor blocks'
+    );
+    // Verify explosive was pushed away from Marduk's central shield axis
+    const movedExplosive = breached.find((b) => b.id === 9999)!;
+    assert(
+      movedExplosive.col <= 3,
+      `Marduk must push explosive bricks away from his shield axis (expected col <= 3, got col=${movedExplosive.col})`
+    );
+    // Verify zero overlap & strict blocksZone bounds
+    const seen = new Set<string>();
+    for (const b of breached) {
+      const key = `${b.col},${b.row}`;
+      assert(!seen.has(key), `Duplicate cell in Marduk self-protection: ${key}`);
+      seen.add(key);
+      assert(
+        b.y >= director.zones.blocksTop && b.y + b.height <= director.zones.blocksBottom,
+        `Brick escaped Marduk blocksZone: y=${b.y}`
+      );
+    }
+    summary.push('2b. Reorganização de Auto-Proteção do Marduk (fecha brechas sob o chefe, prioriza blindagem e afasta explosivos): OK');
   }
 
   // 3) Anti-Stuck-Ball Depenetration during Brick Glide

@@ -16,14 +16,31 @@ import type {
 export const MESO_FINAL_BOSS_CONFIG = mesopotamiaConfigJson.finalBoss;
 
 /**
- * Scope rule: **Arena Reorganization occurs ONLY in regular Mesopotamia Pantheon phases**,
- * NEVER during the Final Boss or Sub-Boss encounters!
+ * Scope rule:
+ * - Regular Mesopotamia Pantheon phases (`phase`): standard cyclic reorganization
+ * - Mesopotamia Final Boss — **Marduk** (`final_boss`): tactical **self-protection** reorganization
+ *   that closes gaps and concentrates hardened blocks directly beneath Marduk!
+ * - Sub-Bosses (`sub_boss`) and other Pantheons: NEVER run arena reorganization.
  */
 export function shouldRunArenaReorganization(
   worldId: GodThemeId,
   encounterKind: StageEncounterKind
 ): boolean {
-  return worldId === 'mesopotamia' && encounterKind === 'phase';
+  return (
+    worldId === 'mesopotamia' &&
+    (encounterKind === 'phase' || encounterKind === 'final_boss')
+  );
+}
+
+/**
+ * Scales Marduk's defensive self-protection cadence smoothly by remaining HP ratio
+ * (`1.0` full HP -> `idleMaxSec` ~8.4s; `0.0` critical HP -> `idleMinSec` ~5.6s).
+ */
+export function computeMardukDefenseIdleSec(hpRatio: number): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(hpRatio) ? hpRatio : 1));
+  const minIdle = MESO_FINAL_BOSS_CONFIG.reorganization.idleMinSec;
+  const maxIdle = MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec;
+  return Number((minIdle + (maxIdle - minIdle) * clamped).toFixed(2));
 }
 
 /**
@@ -261,6 +278,7 @@ export class ArenaReorganizationDirector {
   private cycleIndex = 0;
   private activeMode: ArenaReorgMode = 'column_shift';
   private shiftDirection: -1 | 1 = 1;
+  private protectiveBossMode = false;
   private plans: BrickMovePlan[] = [];
   private pulse = 0;
 
@@ -275,36 +293,44 @@ export class ArenaReorganizationDirector {
   }
 
   /**
-   * Configures exact brick grid origin (`topOffset`, `maxRows`) and initial cadence
-   * for regular Mesopotamia Pantheon phases (e.g., `topOffset = 76`, `maxRows = 11`).
+   * Configures exact brick grid origin (`topOffset`, `maxRows`), initial cadence,
+   * and whether tactical boss self-protection (`marduk_self_protect`) is active.
    */
   public configureForStage(
     topOffset: number,
     maxRows: number,
-    idleCooldownSec?: number
+    idleCooldownSec?: number,
+    protectiveBossMode = false
   ): void {
-    this.reset();
+    this.protectiveBossMode = protectiveBossMode;
     this.spec = {
       ...this.spec,
       topOffset,
       maxRows: Math.max(4, maxRows),
     };
+    this.reset();
     if (typeof idleCooldownSec === 'number' && Number.isFinite(idleCooldownSec)) {
       this.duration = Math.max(3.0, idleCooldownSec);
-      // Initial phase grace (~62% of full cooldown) so reorganization is perceptible early in the phase
-      this.timer = Number((this.duration * 0.62).toFixed(2));
+      // Initial phase/boss grace so reorganization kicks in once the player starts carving openings
+      this.timer = Number((this.duration * (protectiveBossMode ? 0.72 : 0.62)).toFixed(2));
     }
   }
 
   public reset(): void {
     this.fsmState = 'idle';
     this.cycleIndex = 0;
-    this.activeMode = 'column_shift';
+    this.activeMode = this.protectiveBossMode ? 'marduk_self_protect' : 'column_shift';
     this.shiftDirection = 1;
     this.plans = [];
     this.pulse = 0;
-    this.duration = computePhaseReorganizationIdleSec(0.5);
+    this.duration = this.protectiveBossMode
+      ? computeMardukDefenseIdleSec(1.0)
+      : computePhaseReorganizationIdleSec(0.5);
     this.timer = this.duration;
+  }
+
+  public isProtectiveBossMode(): boolean {
+    return this.protectiveBossMode;
   }
 
   public getState(): ArenaReorgStateName {
@@ -341,8 +367,15 @@ export class ArenaReorganizationDirector {
   /**
    * Computes a strictly collision-free 1-to-1 target grid placement inside `blocksZone`
    * for all surviving bricks!
+   * When `mode === 'marduk_self_protect'`, always packs surviving bricks defensively
+   * directly beneath Marduk's X position — closing openings in the top shield rows first,
+   * prioritizing obsidian/granite/bronze armor in front of Marduk, and pushing explosives outward!
    */
-  public planReorganization(bricks: Brick[], mode: ArenaReorgMode): BrickMovePlan[] {
+  public planReorganization(
+    bricks: Brick[],
+    mode: ArenaReorgMode,
+    bossCenterX?: number
+  ): BrickMovePlan[] {
     if (bricks.length === 0) return [];
     const maxRowIndex = Math.max(0, this.spec.maxRows - 1);
     const plans: BrickMovePlan[] = [];
@@ -372,6 +405,139 @@ export class ArenaReorganizationDirector {
       }
       return { col: wrappedCol, row: clampedRow };
     };
+
+    if (mode === 'marduk_self_protect') {
+      const colStep = this.spec.brickWidth + this.spec.gap;
+      const targetX =
+        typeof bossCenterX === 'number' && Number.isFinite(bossCenterX)
+          ? bossCenterX
+          : this.worldWidth * 0.5;
+      const bossCenterCol = Math.max(
+        1.5,
+        Math.min(
+          GRID_COLS - 2.5,
+          (targetX - this.spec.marginX - this.spec.brickWidth * 0.5) / Math.max(1, colStep)
+        )
+      );
+
+      // Rank defensive value: Obsidian > Granite (3+ HP) > Bronze/Relic (2 HP) > Marble (1 HP) > Explosive (pushed away!)
+      const defenseScore = (b: Brick): number => {
+        if (b.kind === 'obsidian') return 100;
+        if (b.kind === 'explosive') return 1;
+        if (b.kind === 'bronze' && b.hp >= 3) return 55 + b.hp * 5;
+        if (b.kind === 'bronze' || b.kind === 'relic') return 30 + b.hp * 5;
+        return 12 + b.hp * 3;
+      };
+
+      const sortedBricks = [...bricks].sort((a, b) => {
+        const diff = defenseScore(b) - defenseScore(a);
+        if (diff !== 0) return diff;
+        const da = Math.abs(a.col - bossCenterCol) + a.row * 0.35;
+        const db = Math.abs(b.col - bossCenterCol) + b.row * 0.35;
+        if (Math.abs(da - db) > 1e-4) return da - db;
+        return a.id - b.id;
+      });
+
+      // Build dome/bastion slot priority directly beneath Marduk:
+      // Top rows (row 0, 1, 2...) directly under bossCenterCol fill FIRST to seal every breach!
+      const allSlots: Array<{ col: number; row: number; score: number }> = [];
+      for (let r = 0; r <= maxRowIndex; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          const distFromBoss = Math.abs(c - bossCenterCol);
+          // Slight arch weighting: seals directly beneath Marduk first, then reinforces row 0..2 wide shield
+          const score = r * 3.15 + distFromBoss * 1.0 + (r === 0 && distFromBoss <= 2.6 ? -1.4 : 0);
+          allSlots.push({ col: c, row: r, score });
+        }
+      }
+      allSlots.sort((a, b) => a.score - b.score || a.row - b.row || a.col - b.col);
+
+      // Separate explosives so Marduk keeps volatile blocks away from his core shield
+      const defenders = sortedBricks.filter((b) => b.kind !== 'explosive');
+      const explosives = sortedBricks.filter((b) => b.kind === 'explosive');
+
+      const obsidianRowCols = new Map<number, Set<number>>();
+      const hasAdjacentObsidian = (row: number, col: number): boolean => {
+        const cols = obsidianRowCols.get(row);
+        if (!cols) return false;
+        return cols.has(col - 1) || cols.has(col + 1);
+      };
+      const markObsidian = (row: number, col: number): void => {
+        let cols = obsidianRowCols.get(row);
+        if (!cols) {
+          cols = new Set<number>();
+          obsidianRowCols.set(row, cols);
+        }
+        cols.add(col);
+      };
+
+      const assignedTargets = new Map<number, { col: number; row: number }>();
+
+      // Place hardened & obsidian defenders into the highest-priority protective shield slots under Marduk!
+      for (const b of defenders) {
+        let chosen: { col: number; row: number } | null = null;
+        if (b.kind === 'obsidian') {
+          // Space obsidians slightly so they deflect direct shots under Marduk without soft-locking 100% of a row
+          for (const slot of allSlots) {
+            const k = `${slot.col},${slot.row}`;
+            if (occupied.has(k)) continue;
+            if (!hasAdjacentObsidian(slot.row, slot.col)) {
+              occupied.add(k);
+              markObsidian(slot.row, slot.col);
+              chosen = { col: slot.col, row: slot.row };
+              break;
+            }
+          }
+        }
+        if (!chosen) {
+          for (const slot of allSlots) {
+            const k = `${slot.col},${slot.row}`;
+            if (!occupied.has(k)) {
+              occupied.add(k);
+              if (b.kind === 'obsidian') markObsidian(slot.row, slot.col);
+              chosen = { col: slot.col, row: slot.row };
+              break;
+            }
+          }
+        }
+        const dest = chosen ?? claimFreeCell(b.col, b.row);
+        assignedTargets.set(b.id, dest);
+      }
+
+      // Push explosive blocks to the outermost flanks away from Marduk's central defense
+      const outerSlots = [...allSlots].sort(
+        (a, b) => Math.abs(b.col - bossCenterCol) - Math.abs(a.col - bossCenterCol) || a.row - b.row
+      );
+      for (const b of explosives) {
+        let chosen: { col: number; row: number } | null = null;
+        for (const slot of outerSlots) {
+          const k = `${slot.col},${slot.row}`;
+          if (!occupied.has(k)) {
+            occupied.add(k);
+            chosen = { col: slot.col, row: slot.row };
+            break;
+          }
+        }
+        const dest = chosen ?? claimFreeCell(b.col, b.row);
+        assignedTargets.set(b.id, dest);
+      }
+
+      for (const b of bricks) {
+        const dest = assignedTargets.get(b.id) ?? { col: b.col, row: b.row };
+        const pos = gridCellToXY(dest.col, dest.row, this.spec);
+        plans.push({
+          brickId: b.id,
+          fromCol: b.col,
+          fromRow: b.row,
+          toCol: dest.col,
+          toRow: dest.row,
+          fromX: b.x,
+          fromY: b.y,
+          toX: pos.x,
+          toY: pos.y,
+        });
+      }
+      return plans;
+    }
 
     if (mode === 'column_shift') {
       const shift = this.shiftDirection * 2;
@@ -463,14 +629,31 @@ export class ArenaReorganizationDirector {
   }
 
   /** Forces an immediate telegraphed reorganization (also used by tests). */
-  public triggerTelegraph(bricks: Brick[], forcedMode?: ArenaReorgMode): boolean {
+  public triggerTelegraph(
+    bricks: Brick[],
+    forcedMode?: ArenaReorgMode,
+    bossCenterX?: number
+  ): boolean {
     if (bricks.length === 0) return false;
     const modes = MESO_FINAL_BOSS_CONFIG.reorganization.modes as ArenaReorgMode[];
-    this.activeMode = forcedMode ?? modes[this.cycleIndex % modes.length] ?? 'column_shift';
+    this.activeMode =
+      forcedMode ??
+      (this.protectiveBossMode
+        ? 'marduk_self_protect'
+        : modes[this.cycleIndex % modes.length] ?? 'column_shift');
     this.cycleIndex++;
     this.shiftDirection = this.cycleIndex % 2 === 0 ? -1 : 1;
-    this.plans = this.planReorganization(bricks, this.activeMode);
+    this.plans = this.planReorganization(bricks, this.activeMode, bossCenterX);
     if (this.plans.length === 0) return false;
+
+    // In Marduk self-protection mode, skip idle telegraph if every brick is already in its optimal shield cell!
+    if (
+      this.activeMode === 'marduk_self_protect' &&
+      !this.plans.some((p) => p.fromCol !== p.toCol || p.fromRow !== p.toRow)
+    ) {
+      this.plans = [];
+      return false;
+    }
 
     this.fsmState = 'telegraph';
     this.duration = MESO_FINAL_BOSS_CONFIG.reorganization.telegraphDurationSec;
@@ -486,7 +669,8 @@ export class ArenaReorganizationDirector {
     dt: number,
     bricks: Brick[],
     balls: Ball[],
-    bossHpRatio: number
+    progressOrHpRatio: number,
+    bossCenterX?: number
   ): 'none' | 'telegraph_started' | 'transition_started' | 'transition_completed' {
     this.pulse += dt;
 
@@ -500,10 +684,10 @@ export class ArenaReorganizationDirector {
       if (bricks.length === 0) return 'none';
       this.timer -= dt;
       if (this.timer <= 0) {
-        if (this.triggerTelegraph(bricks)) {
+        if (this.triggerTelegraph(bricks, undefined, bossCenterX)) {
           return 'telegraph_started';
         }
-        this.timer = 3.0;
+        this.timer = this.protectiveBossMode ? 2.4 : 3.0;
       }
       return 'none';
     }
@@ -512,7 +696,9 @@ export class ArenaReorganizationDirector {
       this.timer -= dt;
       if (this.plans.length === 0) {
         this.fsmState = 'idle';
-        this.timer = MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec;
+        this.timer = this.protectiveBossMode
+          ? computeMardukDefenseIdleSec(progressOrHpRatio)
+          : MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec;
         return 'none';
       }
       if (this.timer <= 0) {
@@ -557,7 +743,9 @@ export class ArenaReorganizationDirector {
     if (this.timer <= 0) {
       this.plans = [];
       this.fsmState = 'idle';
-      this.duration = computePhaseReorganizationIdleSec(bossHpRatio);
+      this.duration = this.protectiveBossMode
+        ? computeMardukDefenseIdleSec(progressOrHpRatio)
+        : computePhaseReorganizationIdleSec(progressOrHpRatio);
       this.timer = this.duration;
       return 'transition_completed';
     }

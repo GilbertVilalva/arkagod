@@ -870,19 +870,33 @@ export class ArkagodEngine {
       this.level.id,
       Math.max(1, this.world.levels.length - 1)
     );
-    // Arena Reorganization runs ONLY in regular Mesopotamia Pantheon phases — NEVER on the Final Boss or Sub-Bosses!
+    // Arena Reorganization runs in regular Mesopotamia Pantheon phases (standard cycle)
+    // AND on Marduk Final Boss (strictly tactical self-protection closing gaps beneath him!) — NEVER on Sub-Bosses!
     this.arenaReorgEnabled = shouldRunArenaReorganization(
       this.world.id,
       this.level.encounterKind
     );
     if (this.arenaReorgEnabled) {
-      this.arenaReorg.configureForStage(
-        76,
-        11,
-        computePhaseReorganizationIdleSec(this.destinyProximity.progress)
-      );
+      if (this.level.encounterKind === 'final_boss') {
+        const mZones = computeMesopotamiaLayoutZones(WORLD_H);
+        const topY = mZones.blocksTop + 6;
+        const maxRows = Math.max(4, Math.floor((mZones.blocksBottom - topY) / 24));
+        this.arenaReorg.configureForStage(
+          topY,
+          maxRows,
+          MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec,
+          true
+        );
+      } else {
+        this.arenaReorg.configureForStage(
+          76,
+          11,
+          computePhaseReorganizationIdleSec(this.destinyProximity.progress),
+          false
+        );
+      }
     } else {
-      this.arenaReorg.reset();
+      this.arenaReorg.configureForStage(76, 11, computePhaseReorganizationIdleSec(0.5), false);
     }
     this.chainStrikeQueue = null;
     this.bossDamageSinceDrop = 0;
@@ -5637,19 +5651,30 @@ export class ArkagodEngine {
   }
 
   /**
-   * Mesopotamia Pantheon Regular-Phase Domain Mechanic (`ArenaReorganizationDirector`):
-   * Runs ONLY on regular Mesopotamia phases (`!this.boss`), NEVER on the Final Boss or Sub-Bosses!
+   * Mesopotamia Pantheon Arena Reorganization (`ArenaReorganizationDirector`):
+   * - Regular Mesopotamia phases (`!this.boss`): cyclic Babylonian shifts
+   * - Marduk Final Boss (`this.boss.kind === 'marduk'`): tactical self-protection closing breaches
+   *   and concentrating armored bricks directly beneath Marduk's current X position!
+   * - Sub-Bosses: NEVER runs.
    */
   private updateMesopotamiaPhaseReorganization(dt: number): void {
-    if (!this.arenaReorgEnabled || this.boss || this.stageClear.blocksPowerScheduler()) return;
+    const isMardukBoss = this.boss?.kind === 'marduk';
+    if (!this.arenaReorgEnabled || (this.boss && !isMardukBoss) || this.stageClear.blocksPowerScheduler()) {
+      return;
+    }
     if (this.balls.every((b) => b.stuckToPaddle)) return;
     if (this.bricks.length === 0) return;
+
+    const progressOrHp = isMardukBoss && this.boss
+      ? Math.max(0, Math.min(1, this.boss.hp / Math.max(1, this.boss.maxHp)))
+      : this.destinyProximity.progress;
 
     const ev = this.arenaReorg.step(
       dt,
       this.bricks,
       this.balls,
-      this.destinyProximity.progress
+      progressOrHp,
+      isMardukBoss && this.boss ? this.boss.x : undefined
     );
     if (ev === 'telegraph_started') {
       SoundDirector.onArenaReorganize('telegraph');
