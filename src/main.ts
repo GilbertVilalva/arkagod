@@ -61,6 +61,7 @@ import {
 import {
   addTreasuryLoot,
   buyPowerUpgrade,
+  getPantheonUnlockStatus,
   getStageProgress,
   getWorldStats,
   isStageReachableByPath,
@@ -577,14 +578,14 @@ class ArkagodApp {
     for (const w of WORLDS) {
       totalStars += getWorldStats(this.save, w).totalStars;
       if (!w.playable || !supportedIds.includes(w.id as PantheonId)) continue;
-      // Strict anti-bypass check: pantheon unlocks ONLY after previous pantheon's final boss is defeated!
-      if (!w.unlockAfterWorldId) {
+      // Consistent with casual 70% star progression (ignoring test unlockAllLevels bypass)
+      const st = getPantheonUnlockStatus(
+        { ...this.save, settings: { ...this.save.settings, unlockAllLevels: false } },
+        w,
+        WORLDS
+      );
+      if (st.unlocked) {
         unlockedPantheons.push(w.id as PantheonId);
-      } else {
-        const prev = WORLDS.find((pw) => pw.id === w.unlockAfterWorldId);
-        if (prev && this.save.stages?.[prev.finalBossId]?.completed) {
-          unlockedPantheons.push(w.id as PantheonId);
-        }
       }
     }
 
@@ -845,7 +846,8 @@ class ArkagodApp {
   private renderMenu(): void {
     this.stopHomeFx();
     const world = WORLDS[this.carouselIndex] ?? WORLDS[0];
-    const unlockedWorld = isWorldUnlocked(this.save, world, WORLDS);
+    const unlockStatus = getPantheonUnlockStatus(this.save, world, WORLDS);
+    const unlockedWorld = unlockStatus.unlocked;
     const canEnter = world.playable && unlockedWorld;
 
     const worldStats = getWorldStats(this.save, world);
@@ -866,18 +868,24 @@ class ArkagodApp {
     const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
     const pantheonRoman = romanNumerals[Math.max(0, (world.order || 1) - 1)] ?? String(world.order || 1);
 
-    // Locked pantheons stay 100% hidden (NO image, NO backdrop, NO real name) until previous boss is defeated!
+    // Locked pantheons hide real name & colors while preserving their unique island silhouette
+    // and showing clear 70% cumulative star unlock progress!
     const bannerTitle = unlockedWorld
       ? `PANTEÃO ${pantheonRoman}: ${world.shortName.toUpperCase()}`
-      : 'PANTEÃO OCULTO';
+      : `PANTEÃO ${pantheonRoman}: ???`;
     const progressPct = unlockedWorld
       ? Math.max(0, Math.min(100, Math.round((worldStats.phasesCompleted / 100) * 100)))
-      : 0;
+      : world.playable && unlockStatus.requiredStars > 0
+        ? Math.max(
+            0,
+            Math.min(100, Math.round((unlockStatus.currentStars / unlockStatus.requiredStars) * 100))
+          )
+        : 0;
     const progressLabel = unlockedWorld
       ? `${worldStats.phasesCompleted} / 100 FASES`
       : !world.playable
         ? 'EM BREVE'
-        : 'VENÇA O CHEFE ANTERIOR';
+        : `${unlockStatus.currentStars} / ${unlockStatus.requiredStars} ★ (FALTAM ${unlockStatus.missingStars} ★)`;
 
     const abyssProgress = this.buildAbyssProgressSnapshot();
     const abyssHub = getAbyssHubLabel(abyssProgress);
@@ -1011,13 +1019,14 @@ class ArkagodApp {
                     </div>
                   `
                   : `
-                    <div class="cr-sealed-portal" aria-hidden="true">
-                      <div class="cr-sealed-ring outer"></div>
-                      <div class="cr-sealed-ring inner"></div>
-                      <div class="cr-sealed-core">
-                        <span class="cr-sealed-q">?</span>
-                        <span class="cr-sealed-lock">🔒</span>
-                      </div>
+                    <div class="gb-silhouette-aura" aria-hidden="true"></div>
+                    <div class="gb-diorama-shadow" aria-hidden="true"></div>
+                    <div class="gb-diorama-bob">
+                      <img class="gb-diorama-img cr-diorama-img is-silhouette" src="${world.arenaImage}" alt="Silhueta de panteão oculto" draggable="false" />
+                    </div>
+                    <div class="gb-silhouette-lock-badge" aria-hidden="true">
+                      <span class="gb-silhouette-lock-ico">🔒</span>
+                      <span class="gb-silhouette-lock-q">?</span>
                     </div>
                   `
               }
@@ -1419,15 +1428,25 @@ class ArkagodApp {
           if (finalState === 'revealed') {
             return `
               <button
-                class="map-boss-node revealed ${stateClass} ${isSelected ? 'selected' : ''}"
+                class="map-boss-node has-portrait revealed ${stateClass} ${isSelected ? 'selected' : ''}"
                 style="left:${node.x}%; top:${node.y}px; --boss-accent:${bossAccent}"
                 data-map-stage="${node.stageId}"
                 ${playable ? '' : 'disabled'}
               >
                 <div class="map-boss-halo"></div>
-                <div class="map-boss-crest">
-                  <span class="classified-sigil">⚡</span>
-                </div>
+                ${
+                  portraitSrc
+                    ? `
+                      <div class="map-boss-portrait-ring">
+                        <img src="${portraitSrc}" alt="${this.escapeHtml(bossDisplayName)}" />
+                      </div>
+                    `
+                    : `
+                      <div class="map-boss-crest">
+                        <span class="classified-sigil">⚡</span>
+                      </div>
+                    `
+                }
                 <div class="map-boss-label">${this.escapeHtml(bossDisplayName)}</div>
                 <div class="map-boss-sub">CHEFE FINAL • DESAFIAR</div>
               </button>
@@ -1494,7 +1513,7 @@ class ArkagodApp {
                   `
               }
               <div class="map-subboss-label">${this.escapeHtml(lvl?.boss?.name ?? 'SUBCHEFE')}</div>
-              <div class="map-subboss-sub">${completed ? 'DERROTADO' : 'SUBCHEFE'}</div>
+              <div class="map-subboss-sub">${completed ? 'DERROTADO' : 'SUBCHEFE • DESAFIAR'}</div>
               ${completed ? renderStarsMarkup(prog?.stars ?? 0, 'map-boss-stars') : ''}
             </button>
           `;

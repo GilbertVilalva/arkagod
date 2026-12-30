@@ -1,7 +1,8 @@
 import { SoundDirector, SoundDirectorCore } from './audio';
 import { computeDestinyProximityState } from './destinyProximity';
 import { buildLevelBricks } from './levels';
-import { getFinalBossRevealState } from './mapProgression';
+import { getFinalBossRevealState, getSubBossRevealState } from './mapProgression';
+import { getPantheonUnlockStatus, isWorldUnlocked } from './storage';
 import {
   ArenaReorganizationDirector,
   computePaddleTargetWithInversion,
@@ -18,6 +19,7 @@ import {
   getEligibleSubBossPowersForStage,
 } from './subBossPowerPool';
 import type { Ball, SaveData } from './types';
+import { AETHEL_WORLD } from './worlds/aethel';
 import { MESOPOTAMIA_WORLD } from './worlds/mesopotamia';
 import { ZEUS_WORLD } from './worlds/zeus';
 
@@ -426,6 +428,78 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     const allLabels = [s1.label, s25.label, s50.label, s75.label, s100.label].join(' ');
     assert(!/marduk/i.test(allLabels), 'DestinyProximityIndicator labels must NEVER leak boss name');
     summary.push('5. DestinyProximityIndicator (escala progressiva F1→F100, runas/pulso/tremor de borda, zero vazamento de nome): OK');
+  }
+
+  // 6) Sub-Boss Reach-Reveal + Casual 70% Cumulative Star Pantheon Unlocking (No Final Boss Required!)
+  {
+    const worlds = [ZEUS_WORLD, MESOPOTAMIA_WORLD, AETHEL_WORLD];
+    const baseSave = {
+      stages: {},
+      levels: {},
+      settings: { unlockAllLevels: false },
+    } as unknown as SaveData;
+
+    // Sub-boss stays hidden until its stage is actually reached (after Phase 20), then reveals BEFORE defeat!
+    assert(
+      getSubBossRevealState(baseSave, ZEUS_WORLD, 1) === 'hidden',
+      'Block 1 Sub-Boss (Iris) must stay hidden before Phase 20 is cleared'
+    );
+    const reachedIrisSave = {
+      ...baseSave,
+      stages: { gre_b1_20: { completed: true, stars: 3, bestScore: 3000 } },
+    } as unknown as SaveData;
+    assert(
+      getSubBossRevealState(reachedIrisSave, ZEUS_WORLD, 1) === 'revealed',
+      'Block 1 Sub-Boss (Iris) must reveal photo/name the instant her stage is reached'
+    );
+
+    // 70% cumulative star unlock: Greece=0★, Mesopotamia=221★ (70% of 315★), Aethel=441★ (70% of 630★)
+    const mesoEmpty = getPantheonUnlockStatus(baseSave, MESOPOTAMIA_WORLD, worlds);
+    assert(
+      !mesoEmpty.unlocked && mesoEmpty.requiredStars === 221,
+      `Mesopotamia must require 221★ (70% of 315★), got ${mesoEmpty.requiredStars}`
+    );
+
+    // Award 221 stars across Greece regular phases WITHOUT beating Zeus!
+    const greecePhases = ZEUS_WORLD.levels.filter((l) => l.encounterKind === 'phase');
+    const mesoStages: Record<string, { completed: boolean; stars: number; bestScore: number }> = {};
+    for (let i = 0; i < 74; i++) {
+      // 73 * 3 + 2 = 221 stars (74th stage gets 2 stars)
+      mesoStages[greecePhases[i].stageId] = {
+        completed: true,
+        stars: i === 73 ? 2 : 3,
+        bestScore: 5000,
+      };
+    }
+    const save221 = { ...baseSave, stages: mesoStages } as unknown as SaveData;
+    assert(
+      isWorldUnlocked(save221, MESOPOTAMIA_WORLD, worlds),
+      'Mesopotamia must unlock at 221★ (70%) WITHOUT defeating Zeus'
+    );
+    assert(
+      !isWorldUnlocked(save221, AETHEL_WORLD, worlds),
+      'Aethel must remain locked at 221★'
+    );
+
+    // Award 220 more stars in Mesopotamia (total 441★ = 70% of 630★) WITHOUT beating Zeus or Marduk!
+    const mesoPhases = MESOPOTAMIA_WORLD.levels.filter((l) => l.encounterKind === 'phase');
+    const aethelStages = { ...mesoStages };
+    for (let i = 0; i < 74; i++) {
+      // 73 * 3 + 1 = 220 stars -> 221 + 220 = 441 stars total
+      aethelStages[mesoPhases[i].stageId] = {
+        completed: true,
+        stars: i === 73 ? 1 : 3,
+        bestScore: 5000,
+      };
+    }
+    const save441 = { ...baseSave, stages: aethelStages } as unknown as SaveData;
+    const aethelStatus = getPantheonUnlockStatus(save441, AETHEL_WORLD, worlds);
+    assert(
+      aethelStatus.unlocked && aethelStatus.requiredStars === 441,
+      `Aethel must unlock at 441★ (70% of 630★) WITHOUT defeating final bosses (got ${aethelStatus.currentStars}/${aethelStatus.requiredStars})`
+    );
+
+    summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 441★): OK');
   }
 
   return { passed: summary.length, summary };

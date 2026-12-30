@@ -171,9 +171,10 @@ export function getFinalEncounterVisibilityState(
 }
 
 /**
- * Sub-Boss Identity Secrecy Rule:
- * - Never expose name, portrait, identifiable silhouette, or title of Block k's Sub-Boss
- *   until Block (k - 1)'s Sub-Boss has been defeated!
+ * Sub-Boss Identity & Portrait Reveal Rule:
+ * - Stays `'hidden'` while not yet reached on the Saga Map.
+ * - Becomes `'revealed'` the moment the player reaches that Sub-Boss stage (showing portrait + name!).
+ * - Becomes `'defeated'` once beaten (showing portrait + name + earned stars!).
  */
 export function getSubBossRevealState(
   save: SaveData,
@@ -185,11 +186,12 @@ export function getSubBossRevealState(
   if (getStageProgress(save, block.subBoss.stageId)?.completed) {
     return 'defeated';
   }
-  if (blockIndex <= 1) {
-    return 'revealed';
-  }
-  const prevVis = getBlockVisibilityState(save, world, blockIndex);
-  return prevVis === 'visible' ? 'revealed' : 'hidden';
+  const blockVis = getBlockVisibilityState(save, world, blockIndex);
+  if (blockVis !== 'visible') return 'hidden';
+  const reached =
+    save.settings.unlockAllLevels ||
+    isStageReachableByPath(save, world, block.subBoss.stageId);
+  return reached ? 'revealed' : 'hidden';
 }
 
 /**

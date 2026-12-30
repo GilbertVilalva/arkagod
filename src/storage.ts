@@ -189,17 +189,72 @@ export function isStagePlayable(data: SaveData, world: WorldDef, stageId: string
   return isStageReachableByPath(data, world, stageId);
 }
 
+/** Casual pantheon unlock threshold: 70% of max cumulative stars across all prior pantheons */
+export const PANTHEON_UNLOCK_STAR_RATIO = 0.7;
+
+export interface PantheonUnlockStatus {
+  unlocked: boolean;
+  requiredStars: number;
+  currentStars: number;
+  missingStars: number;
+  maxPriorStars: number;
+  ratio: number;
+}
+
+export function getWorldMaxStars(world: WorldDef): number {
+  const stageCount = world.levels.length > 0 ? world.levels.length : 105;
+  return stageCount * 3;
+}
+
+export function getGlobalEarnedStars(data: SaveData, allWorlds: WorldDef[]): number {
+  let total = 0;
+  for (const w of allWorlds) {
+    total += getWorldStats(data, w).totalStars;
+  }
+  return total;
+}
+
+/**
+ * Evaluates casual star-based Pantheon unlocking (70% of the cumulative max stars
+ * across all preceding Pantheons — defeating the previous Final Boss is NOT required!).
+ * - Pantheon I (Grécia): 0 ★
+ * - Pantheon II (Mesopotâmia): 70% of 315 ★ = 221 ★
+ * - Pantheon III (Aethel): 70% of (315 + 315) ★ = 441 ★
+ */
+export function getPantheonUnlockStatus(
+  data: SaveData,
+  world: WorldDef,
+  allWorlds: WorldDef[]
+): PantheonUnlockStatus {
+  const currentStars = getGlobalEarnedStars(data, allWorlds);
+  const priorWorlds = allWorlds.filter((w) => w.order < world.order);
+  const maxPriorStars = priorWorlds.reduce((sum, w) => sum + getWorldMaxStars(w), 0);
+  const requiredStars =
+    world.order <= 1 || !world.unlockAfterWorldId
+      ? 0
+      : Math.ceil(maxPriorStars * PANTHEON_UNLOCK_STAR_RATIO);
+  const missingStars = Math.max(0, requiredStars - currentStars);
+
+  const unlocked =
+    world.playable &&
+    (data.settings.unlockAllLevels || requiredStars === 0 || currentStars >= requiredStars);
+
+  return {
+    unlocked,
+    requiredStars,
+    currentStars,
+    missingStars,
+    maxPriorStars,
+    ratio: PANTHEON_UNLOCK_STAR_RATIO,
+  };
+}
+
 export function isWorldUnlocked(
   data: SaveData,
   world: WorldDef,
   allWorlds: WorldDef[]
 ): boolean {
-  if (!world.playable) return false;
-  if (data.settings.unlockAllLevels) return true;
-  if (!world.unlockAfterWorldId) return true;
-  const prevWorld = allWorlds.find((w) => w.id === world.unlockAfterWorldId);
-  if (!prevWorld) return true;
-  return Boolean(data.stages?.[prevWorld.finalBossId]?.completed);
+  return getPantheonUnlockStatus(data, world, allWorlds).unlocked;
 }
 
 export function loadSaveData(): SaveData {
