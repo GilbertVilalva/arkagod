@@ -77,7 +77,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
       intervalMax: Number((32.0 - t * 4.0).toFixed(2)), // 32s -> 28s
       warningDuration: Number((2.3 - t * 0.12).toFixed(2)), // 2.30s -> 2.18s
       boltWidth: 20,
-      stunDuration: Number((0.5 + t * 0.08).toFixed(2)), // 0.50s -> 0.58s
+      stunDuration: Number((0.28 + t * 0.04).toFixed(2)), // 0.28s -> 0.32s
       doubleChance: 0,
       aimBias: Number((0.05 + t * 0.04).toFixed(2)),
     };
@@ -91,7 +91,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
       intervalMax: Number((26.0 - t * 4.0).toFixed(2)), // 26.0s -> 22.0s
       warningDuration: Number((2.1 - t * 0.15).toFixed(2)), // 2.10s -> 1.95s
       boltWidth: Math.round(21 + t * 2), // 21px -> 23px
-      stunDuration: Number((0.6 + t * 0.1).toFixed(2)), // 0.60s -> 0.70s
+      stunDuration: Number((0.33 + t * 0.05).toFixed(2)), // 0.33s -> 0.38s
       doubleChance: 0,
       aimBias: Number((0.1 + t * 0.06).toFixed(2)), // 10% -> 16%
     };
@@ -104,7 +104,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
   const intervalMax = Number((21.0 - curve * 14.0).toFixed(2)); // 21.0s -> 7.0s
   const warningDuration = Number((1.85 - curve * 0.87).toFixed(2)); // 1.85s -> 0.98s
   const boltWidth = Math.round(24 + curve * 14); // 24px -> 38px
-  const stunDuration = Number((0.72 + curve * 0.63).toFixed(2)); // 0.72s -> 1.35s
+  const stunDuration = Number((0.38 + curve * 0.24).toFixed(2)); // 0.38s -> 0.62s
   const doubleChance =
     phaseNumber < 25 ? 0 : Number(Math.min(0.45, 0.08 + (phaseNumber - 25) * 0.005).toFixed(2));
   const aimBias = Number((0.18 + curve * 0.44).toFixed(2)); // 18% -> 62%
@@ -1067,7 +1067,7 @@ const FINAL_BOSS_STAGE: LevelDef = {
     intervalMax: 10.6,
     warningDuration: 1.35,
     boltWidth: 26,
-    stunDuration: 0.9,
+    stunDuration: 0.48,
     doubleChance: 0.18,
     aimBias: 0.42,
   },

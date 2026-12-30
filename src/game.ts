@@ -2652,7 +2652,7 @@ export class ArkagodEngine {
 
   private handleLightningPaddleHit(hitX: number): void {
     const ward = getStormWardParams(this.powerLevels.storm_ward ?? 0);
-    const hazardDur = (this.level.zeusHazard?.stunDuration ?? 0.95) * ward.stunScale;
+    const hazardDur = (this.level.zeusHazard?.stunDuration ?? 0.45) * ward.stunScale;
 
     // Mesopotamia phases use Ziggurat Embers -> brief Thermal Shrink (keeps full paddle control!)
     if (this.world.id === 'mesopotamia') {
@@ -6111,7 +6111,7 @@ export class ArkagodEngine {
             soundEngine.playExplosion();
             triggerHaptic('medium');
           } else {
-            this.paddle.stunTimer = (proj.kind === 'forked_bolt' ? 1.05 : 0.78) * ward.stunScale;
+            this.paddle.stunTimer = (proj.kind === 'forked_bolt' ? 0.5 : 0.38) * ward.stunScale;
             this.paddle.invulnTimer = this.paddle.stunTimer + 0.6;
             this.shakeMagnitude = 11;
             this.skyFlash = Math.max(this.skyFlash, 0.5);
