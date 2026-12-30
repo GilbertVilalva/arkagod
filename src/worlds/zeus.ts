@@ -624,20 +624,21 @@ const RAW_ZEUS_STAGES: RawZeusStage[] = [
       '.HHHHHHHHHH.',
     ],
   },
-  // 33 — FINAL ENCOUNTER LAYOUT
+  // 33 — FINAL ENCOUNTER LAYOUT (Dense 9-row Olympian fortress blocking early boss hits!)
   {
     name: 'Santuário do Cume',
     subtitle: 'Encontro Final • Pós-Fase 100',
     boss: 'zeus',
     layout: [
-      '............',
-      '............',
-      '............',
-      '............',
-      '............',
-      '.O.GGBBGG.O.',
-      'BB.X.HH.X.BB',
-      '.VV..GG..VV.',
+      'HHHHBHHBHHHH',
+      'BGOHGGGGHOGB',
+      'HVVHBHHBHVVH',
+      'OBBGBRRBGBBO',
+      'HAAHBBBBHAAH',
+      'BGGOBWWBOGGB',
+      'VVBBGHHGBBVV',
+      'BWWABBBBAWWB',
+      '.GGBBHHBBGG.',
     ],
   },
 ];

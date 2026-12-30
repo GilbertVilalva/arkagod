@@ -82,11 +82,14 @@
     "fullRepulsion": true
   },
   "vanguardLayout": [
-    ".G.B.GG.B.G.",
-    "A.WW....WW.A",
-    ".B.O.GG.O.B.",
-    "..A.B..B.A..",
-    "....G..G...."
+    "HHHHBBBBHHHH",
+    "BGOBGGGGBOGB",
+    "HWWHBHHBHWWH",
+    "OBBGBRRBGBBO",
+    "GAAHBBBBHAAG",
+    "BWWOAGGAOWWB",
+    "GGBBWWWWBBGG",
+    ".AABBGGBBAA."
   ],
   "rewards": {
     "drachmasBonus": 130,

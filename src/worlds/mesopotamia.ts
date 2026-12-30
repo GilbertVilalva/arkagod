@@ -282,11 +282,15 @@ const MESO_SUB_BOSS_DIALOGUES: Record<
 };
 
 const MARDUK_FINAL_LAYOUT = [
-  '.H.G.B..B.G.H.',
-  'G.AW.B..B.WA.G',
-  '.B.G.H..H.G.B.',
-  '..A.B.GG.B.A..',
-  '...G.O..O.G...',
+  'HHHHBHHBHHHH',
+  'BGOBGGGGBOGB',
+  'HAAHBHHBHAAH',
+  'OBBGBRRBGBBO',
+  'HGGHBBBBHGGH',
+  'BAAOBHHBOAAB',
+  'GGBBWWWWBBGG',
+  'BHHAGGGGAHHB',
+  '.GGBBHHBBGG.',
 ];
 
 const MESO_BLOCK_TITLES = [

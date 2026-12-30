@@ -45,11 +45,13 @@
     "secondaryColor": "#E2E8F0"
   },
   "vanguardLayout": [
-    "..A..BB..A..",
-    ".GW.A..A.WG.",
-    "..B.GWWG.B..",
-    ".O..A..A..O.",
-    "....G..G...."
+    "HBBHBBBBHBBH",
+    "BVOBVVVVBOVB",
+    "WVVHBHHBHVVW",
+    "OBBAVRRVABBO",
+    "GVVBBBBBBVVG",
+    "BWWAVVVVAWWB",
+    ".VVABBBBAVV."
   ],
   "rewards": {
     "drachmasBonus": 85,

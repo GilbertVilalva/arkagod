@@ -50,11 +50,13 @@
     "minVerticalVelocityRatio": 0.42
   },
   "vanguardLayout": [
-    "..G..AA..G..",
-    ".AW.GWWG.WA.",
-    "..A.BWWB.A..",
-    ".O..GWWG..O.",
-    "....A..A...."
+    "BBHBBBBBBHBB",
+    "AGOBGGGGBOGA",
+    "BWWBAAAABWWB",
+    "GAAHBRRBHAAG",
+    "O.BBGGGGBB.O",
+    "AWWBAWWBAWWA",
+    ".GGAABBAAGG."
   ],
   "rewards": {
     "drachmasBonus": 60,

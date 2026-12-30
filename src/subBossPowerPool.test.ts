@@ -293,12 +293,13 @@ export function runSubBossPowerPoolTests(): { passed: number; summary: string[] 
     subTide.resetOnLifeLost
   );
   assert(preservedSubY === subTide.currentWaterY, 'Life loss must preserve established water level');
-  // Eliminate water via mix of brick hits (16px) & boss hits (26px)
-  applyHitReductionToPersistentTide(subTide, 'brick');
-  applyHitReductionToPersistentTide(subTide, 'brick');
-  applyHitReductionToPersistentTide(subTide, 'boss');
-  applyHitReductionToPersistentTide(subTide, 'boss');
-  applyHitReductionToPersistentTide(subTide, 'brick');
+  assert(
+    pCfg.brickHitReducePx === 8 && pCfg.bossHitReducePx === 13,
+    `Poseidon sea recede per hit must be halved (expected 8/13, got ${pCfg.brickHitReducePx}/${pCfg.bossHitReducePx})`
+  );
+  // Eliminate water via mix of brick hits (8px) & boss hits (13px): 6*8 + 4*13 = 100 >= 96
+  for (let i = 0; i < 6; i++) applyHitReductionToPersistentTide(subTide, 'brick');
+  for (let i = 0; i < 4; i++) applyHitReductionToPersistentTide(subTide, 'boss');
   assert(subTide.targetWaterY === subTide.baseWaterY, 'Valid brick/boss hits must fully eliminate water layer');
   for (let i = 0; i < 60; i++) stepPersistentPoolTide(subTide, 0.1);
   assert(subTide.currentWaterY === subTide.baseWaterY, 'Water must smoothly clear to baseWaterY');

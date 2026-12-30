@@ -36,10 +36,10 @@
     "constantRiseSpeed": 0,
     "establishedRisePx": 132,
     "subsequentEstablishedRisePx": 96,
-    "brickHitReducePx": 16,
-    "bossHitReducePx": 26,
-    "blockBreakRecede": 16,
-    "bossHitRecede": 26,
+    "brickHitReducePx": 8,
+    "bossHitReducePx": 13,
+    "blockBreakRecede": 8,
+    "bossHitRecede": 13,
     "reestablishCooldownSec": 6.5,
     "shieldCouplingRatio": 0.88,
     "baseWaterY": 774,
@@ -62,11 +62,14 @@
     "crestColor": "#99F6E4"
   },
   "vanguardLayout": [
-    "..B..GG..B..",
-    ".AW.B..B.WA.",
-    "..G.AWWA.G..",
-    ".O..B..B..O.",
-    "....A..A...."
+    "HHBHHHHHHBHH",
+    "ABOBAAAABOBA",
+    "WAAHBHHBHAAW",
+    "OBBGBRRBGBBO",
+    "GAABBBBBBAAG",
+    "BWWAAOOAAWWB",
+    "AAWBBBBBBWAA",
+    ".GGAABBAAGG."
   ],
   "rewards": {
     "drachmasBonus": 110,

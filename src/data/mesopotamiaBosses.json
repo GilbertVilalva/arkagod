@@ -33,11 +33,13 @@
         "activeDurationSec": 6.4
       },
       "vanguardLayout": [
-        "..G..AA..G..",
-        ".AW.G..G.WA.",
-        "..G.BWWB.G..",
-        ".O..A..A..O.",
-        "....G..G...."
+        "BBHBBBBBBHBB",
+        "AGOBGGGGBOGA",
+        "BGGHBHHBHGGB",
+        "O.BBARRABB.O",
+        "GAABBBBBBAAG",
+        "BWWAGGGGAWWB",
+        ".GGAABBAAGG."
       ],
       "rewards": {
         "drachmasBonus": 70,
@@ -73,11 +75,14 @@
         "activeDurationSec": 5.8
       },
       "vanguardLayout": [
-        "..A..GG..A..",
-        ".GB.W..W.BG.",
-        "..A.GWWG.A..",
-        ".O..B..B..O.",
-        "....A..A...."
+        "HBBHHHHHHBBH",
+        "ABOBAAAABOBA",
+        "BGGHBHHBHGGB",
+        "OBBAVRRVABBO",
+        "GAAHBBBBHAAG",
+        "BWWAGOOGAWWB",
+        "AAWBBBBBBWAA",
+        ".GGAAWWAAGG."
       ],
       "rewards": {
         "drachmasBonus": 95,
@@ -110,11 +115,14 @@
         "activeDurationSec": 5.8
       },
       "vanguardLayout": [
-        ".G.B.AA.B.G.",
-        "A.WW....WW.A",
-        ".B.G.WW.G.B.",
-        ".O..A..A..O.",
-        "....G..G...."
+        "HHHBHHHHBHHH",
+        "BGOBGGGGBOGB",
+        "HWWHBHHBHWWH",
+        "OBBGBRRBGBBO",
+        "HAAHBBBBHAAH",
+        "BGGOBWWBOGGB",
+        "GGBBAAAABBGG",
+        ".BBGGBBGGBB."
       ],
       "rewards": {
         "drachmasBonus": 120,
@@ -146,11 +154,14 @@
         "activeDurationSec": 6.2
       },
       "vanguardLayout": [
-        "..B.GHHG.B..",
-        "..AW.BB.WA..",
-        "..G.OAAO.G..",
-        "...B.GG.B...",
-        "....A..A...."
+        "GHHBHHHHBHHG",
+        "ABOBCCCCBOBA",
+        "BCHHBHHBHHCB",
+        "GBBOBRRBOBBG",
+        "HCCBBBBBBCCH",
+        "BGGOAXXAOGGB",
+        "ACBBBBBBBBCA",
+        ".GGBBHHBBGG."
       ],
       "rewards": {
         "drachmasBonus": 145,

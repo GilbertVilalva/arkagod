@@ -73,10 +73,13 @@
         "usesWallNarrowing": false
       },
       "vanguardLayout": [
-        "..B.BBBBB.B..",
-        ".S..M.R.M..S.",
-        "..S.M.E.M.S..",
-        ".O..S...S..O."
+        "BBHBBBBBBHBB",
+        "AMOBAAAABOMA",
+        "BGGHBHHBHGGB",
+        "O.BBMRRMBB.O",
+        "GAABBBBBBAAG",
+        "BWWAMMMMAWWB",
+        ".GGAABBAAGG."
       ],
       "rewards": { "drachmasBonus": 80 }
     },
@@ -115,10 +118,14 @@
         "preventsBallLoop": true
       },
       "vanguardLayout": [
-        ".S.B.M.M.B.S.",
-        "..M.R.E.R.M..",
-        ".B..S...S..B.",
-        "..O..M.M..O.."
+        "HBBHHHHHHBBH",
+        "AMOBVVVVBOMA",
+        "BMMHBHHBHMMB",
+        "OBBAVRRVABBO",
+        "GAAHBBBBHAAG",
+        "BWWAMOOMAWWB",
+        "AAWBBBBBBWAA",
+        ".VVAAWWAAVV."
       ],
       "rewards": { "drachmasBonus": 105 }
     },
@@ -148,10 +155,14 @@
         "paddleControlInversionAllowed": false
       },
       "vanguardLayout": [
-        ".O.B.M.M.B.O.",
-        ".S.R.B.B.R.S.",
-        "..M..E.E..M..",
-        ".B..S...S..B."
+        "HHHBHHHHBHHH",
+        "BVOBMMMMBOVB",
+        "HVVHBHHBHVVH",
+        "OBBGBRRBGBBO",
+        "HAAHBBBBHAAH",
+        "BVVOBWWBOVVB",
+        "GGBBAAAABBGG",
+        ".BBVVBBVVBB."
       ],
       "rewards": { "drachmasBonus": 130 }
     },
@@ -188,10 +199,14 @@
         "usesTidalDrag": false
       },
       "vanguardLayout": [
-        ".B.M.S.S.M.B.",
-        ".O.B.R.R.B.O.",
-        "..S.M.E.M.S..",
-        ".M..B...B..M."
+        "HHHHBBBBHHHH",
+        "BVOBVVVVBOVB",
+        "HMMHBHHBHMMH",
+        "OBBAVRRVABBO",
+        "HVVHBBBBHVVH",
+        "BMMOAGGAOMMB",
+        "VVBBBBBBBBVV",
+        ".GGBBHHBBGG."
       ],
       "rewards": { "drachmasBonus": 155 }
     }
@@ -222,11 +237,15 @@
       "paddleControlInversionAllowed": false
     },
     "vanguardLayout": [
-      ".O.B.M.M.B.O.",
-      ".B.R.S.S.R.B.",
-      ".S.M.E.E.M.S.",
-      "..B..S.S..B..",
-      ".M..O...O..M."
+      "HHHHBHHBHHHH",
+      "BGOBMMMMBOGB",
+      "HVVHBHHBHVVH",
+      "OBBGBRRBGBBO",
+      "HGGHBBBBHGGH",
+      "BMMOBHHBOMMB",
+      "VVBBGHHGBBVV",
+      "BHHAMMMMAHHB",
+      ".GGBBHHBBGG."
     ],
     "rewards": { "drachmasBonus": 120 }
   },
