@@ -556,10 +556,7 @@ function drawZeusBackdrop(
     const dy = (WORLD_H - dh) / 2;
 
     ctx.save();
-    ctx.filter = isMesopotamia
-      ? 'saturate(0.36) brightness(0.46) contrast(1.08)'
-      : 'saturate(0.28) brightness(0.48) contrast(1.06)';
-    ctx.globalAlpha = 0.74;
+    ctx.globalAlpha = isMesopotamia ? 0.42 : 0.46;
     ctx.drawImage(activeBg, dx, dy, dw, dh);
     ctx.restore();
 
@@ -1306,10 +1303,12 @@ function drawPaddle(
     const drawY = top - 3;
 
     ctx.save();
-    if (paddle.hitFlash > 0) {
-      ctx.filter = `brightness(${1 + paddle.hitFlash * 0.7})`;
-    }
     ctx.drawImage(classicalBossSprite, drawX, drawY, drawW, drawH);
+    if (paddle.hitFlash > 0.04) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.55, paddle.hitFlash * 0.55);
+      ctx.drawImage(classicalBossSprite, drawX, drawY, drawW, drawH);
+    }
     ctx.restore();
     ctx.shadowBlur = 0;
 
@@ -2318,108 +2317,57 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     drawAethelCounterRotatingRings(ctx, boss.kind, time, charge, boss.hitFlash);
   }
 
+  // GPU-fast additive flash helper (ZERO `ctx.filter` software pixel-shader fallback on mobile/tablet WebViews!)
+  const drawBossSpriteFast = (
+    sprite: HTMLCanvasElement | HTMLImageElement,
+    drawSize: number,
+    flashBoost: number
+  ): void => {
+    const half = drawSize / 2;
+    ctx.drawImage(sprite, -half, -half, drawSize, drawSize);
+    if (flashBoost > 0.04) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.68, flashBoost);
+      ctx.drawImage(sprite, -half, -half, drawSize, drawSize);
+      ctx.restore();
+    }
+  };
+
   if (boss.kind === 'iris' && irisBossMasked) {
-    const drawSize = 148;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      const bright = 1 + boss.hitFlash * 1.05 + charge * 0.22;
-      ctx.filter = `brightness(${bright}) contrast(1.06)`;
-    }
-    ctx.drawImage(irisBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(irisBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.16 : 0));
   } else if (boss.kind === 'hades' && hadesBossMasked) {
-    const drawSize = 148;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      const bright = 1 + boss.hitFlash * 1.05 + charge * 0.2;
-      ctx.filter = `brightness(${bright}) contrast(1.06)`;
-    }
-    ctx.drawImage(hadesBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(hadesBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.15 : 0));
   } else if (boss.kind === 'poseidon' && poseidonBossMasked) {
-    const drawSize = 148;
-    if (boss.hitFlash > 0) {
-      const bright = 1 + boss.hitFlash * 1.05;
-      ctx.filter = `brightness(${bright}) contrast(1.06)`;
-    }
-    ctx.drawImage(poseidonBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(poseidonBossMasked, 148, boss.hitFlash * 0.65);
   } else if (boss.kind === 'athena' && athenaBossMasked) {
-    const drawSize = 148;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      const bright = 1 + boss.hitFlash * 1.05 + charge * 0.18;
-      ctx.filter = `brightness(${bright}) contrast(1.06)`;
-    }
-    ctx.drawImage(athenaBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(athenaBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'pazuzu' && pazuzuBossMasked) {
-    const drawSize = 152;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.18}) contrast(1.06)`;
-    }
-    ctx.drawImage(pazuzuBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(pazuzuBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'ishtar' && ishtarBossMasked) {
-    const drawSize = 150;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.18}) contrast(1.06)`;
-    }
-    ctx.drawImage(ishtarBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(ishtarBossMasked, 150, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'gilgamesh' && gilgameshBossMasked) {
-    const drawSize = 152;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.18}) contrast(1.06)`;
-    }
-    ctx.drawImage(gilgameshBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(gilgameshBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'tiamat' && tiamatBossMasked) {
-    const drawSize = 154;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.2}) contrast(1.06)`;
-    }
-    ctx.drawImage(tiamatBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(tiamatBossMasked, 154, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.16 : 0));
   } else if (boss.kind === 'marduk' && mardukBossMasked) {
-    const drawSize = 194;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.2 + charge * 0.26}) contrast(1.08)`;
-    }
-    ctx.drawImage(mardukBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(mardukBossMasked, 194, boss.hitFlash * 0.72 + (charge > 0.2 ? charge * 0.2 : 0));
   } else if (boss.kind === 'vaelen' && vaelenBossMasked) {
-    const drawSize = 152;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.18}) contrast(1.06)`;
-    }
-    ctx.drawImage(vaelenBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(vaelenBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'soryn' && sorynBossMasked) {
-    const drawSize = 152;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.18}) contrast(1.06)`;
-    }
-    ctx.drawImage(sorynBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(sorynBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
   } else if (boss.kind === 'kaelor' && kaelorBossMasked) {
-    const drawSize = 172;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 0.95 + charge * 0.22}) contrast(1.06)`;
-    }
-    ctx.drawImage(kaelorBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
-    ctx.filter = 'none';
+    drawBossSpriteFast(kaelorBossMasked, 172, boss.hitFlash * 0.62 + (charge > 0.2 ? charge * 0.16 : 0));
     drawAethelDissolveBaseEffect(ctx, 'kaelor', time, charge);
   } else if (boss.kind === 'nyra' && nyraBossMasked) {
-    const drawSize = 172;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 0.95 + charge * 0.22}) contrast(1.06)`;
-    }
-    ctx.drawImage(nyraBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
-    ctx.filter = 'none';
+    drawBossSpriteFast(nyraBossMasked, 172, boss.hitFlash * 0.62 + (charge > 0.2 ? charge * 0.16 : 0));
     drawAethelDissolveBaseEffect(ctx, 'nyra', time, charge);
   } else if (boss.kind === 'archon_solis' && archonSolisBossMasked) {
-    const drawSize = 192;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      ctx.filter = `brightness(${1 + boss.hitFlash * 1.05 + charge * 0.26}) contrast(1.08)`;
-    }
-    ctx.drawImage(archonSolisBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
-    ctx.filter = 'none';
+    drawBossSpriteFast(archonSolisBossMasked, 192, boss.hitFlash * 0.68 + (charge > 0.2 ? charge * 0.2 : 0));
     drawAethelDissolveBaseEffect(ctx, 'archon_solis', time, charge);
   } else if (boss.kind === 'zeus' && zeusBossMasked) {
     // Explicit ZEUS — God of Thunder sprite (`zeus-boss.jpg`: laurel crown, electric eyes, lightning spear!)
-    const drawSize = 194;
-    if (boss.hitFlash > 0 || charge > 0.2) {
-      const bright = 1 + boss.hitFlash * 1.2 + charge * 0.28;
-      ctx.filter = `brightness(${bright}) contrast(1.08)`;
-    }
-    ctx.drawImage(zeusBossMasked, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    drawBossSpriteFast(zeusBossMasked, 194, boss.hitFlash * 0.72 + (charge > 0.2 ? charge * 0.22 : 0));
   } else {
     // Sculpted high-contrast Divine Sub-Boss Crest (Ares, Ártemis, Apolo, Atena, Poseidon)
     const accent = boss.accentColor || '#F5C542';
@@ -2629,34 +2577,41 @@ function drawConcaveRainbowArc(
   ctx.restore();
 
   // 5 fine discreet concentric rainbow bands (outer -> inner)
+  // ZERO `ctx.shadowBlur` on giant radius-376px arcs (major tablet/Android WebView Skia GPU lag fix!):
+  // Instead, render a soft wider translucent glow stroke + sharp core stroke in one pass!
   const layers: Array<{ dr: number; color: string; alpha: number; width: number }> = [
-    { dr: halfT - 1.5, color: '#FF4D6D', alpha: 0.36, width: 2.2 },
-    { dr: halfT * 0.45, color: '#F5C542', alpha: 0.38, width: 2.1 },
-    { dr: 0, color: '#38E8B0', alpha: 0.34, width: 2.0 },
-    { dr: -halfT * 0.48, color: '#00D4FF', alpha: 0.48, width: 2.2 },
-    { dr: -(halfT - 1.5), color: '#C084FC', alpha: 0.42, width: 2.1 },
+    { dr: halfT - 1.5, color: '#FF4D6D', alpha: 0.42, width: 2.2 },
+    { dr: halfT * 0.45, color: '#F5C542', alpha: 0.44, width: 2.1 },
+    { dr: 0, color: '#38E8B0', alpha: 0.38, width: 2.0 },
+    { dr: -halfT * 0.48, color: '#00D4FF', alpha: 0.54, width: 2.2 },
+    { dr: -(halfT - 1.5), color: '#C084FC', alpha: 0.46, width: 2.1 },
   ];
 
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.shadowBlur = 0;
   for (const layer of layers) {
-    ctx.save();
+    const rBand = radius + layer.dr;
     ctx.strokeStyle = layer.color;
-    ctx.globalAlpha = layer.alpha * fadeOut;
-    ctx.shadowColor = layer.color;
-    ctx.shadowBlur = 6;
-    ctx.lineWidth = layer.width;
-    ctx.lineCap = 'round';
+    // Soft bloom pass (zero blur allocation!)
+    ctx.globalAlpha = layer.alpha * 0.26 * fadeOut;
+    ctx.lineWidth = layer.width * 2.8;
     ctx.beginPath();
-    ctx.arc(centerX, centerY, radius + layer.dr, startAngle, endAngle);
+    ctx.arc(centerX, centerY, rBand, startAngle, endAngle);
     ctx.stroke();
-    ctx.restore();
+
+    // Crisp core rainbow filament
+    ctx.globalAlpha = layer.alpha * fadeOut;
+    ctx.lineWidth = layer.width;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, rBand, startAngle, endAngle);
+    ctx.stroke();
   }
 
   // Crisp outer top white specular filament along the upper crest of the `∩` bridge
-  ctx.save();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.globalAlpha = 0.72 * fadeOut;
   ctx.lineWidth = 1.15;
-  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(centerX, centerY, radius + halfT, startAngle, endAngle);
   ctx.stroke();
@@ -2675,14 +2630,17 @@ function drawConcaveRainbowArc(
     ctx.fill();
   }
 
-  // Compact prismatic diamond end-anchors at both lifted tips of the concave arc
-  ctx.fillStyle = '#FFFFFF';
-  ctx.shadowColor = '#00D4FF';
-  ctx.shadowBlur = 7;
+  // Compact prismatic diamond end-anchors at both lifted tips of the concave arc (soft halo circle, zero shadowBlur!)
   for (const [ax, ay] of [
     [tipLeftX, tipLeftY],
     [tipRightX, tipRightY],
   ]) {
+    ctx.fillStyle = 'rgba(0, 212, 255, 0.28)';
+    ctx.beginPath();
+    ctx.arc(ax, ay, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.moveTo(ax, ay - 5.5);
     ctx.lineTo(ax + 4, ay);
@@ -2691,7 +2649,6 @@ function drawConcaveRainbowArc(
     ctx.closePath();
     ctx.fill();
   }
-  ctx.shadowBlur = 0;
 
   // Crisp refraction ripple at exact curved contact point when Orb deflects
   if (lastCrossFlash > 0 && lastCrossX !== null) {
@@ -2959,10 +2916,12 @@ function drawAthenaShield(
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1, flipY);
-    if (hitFlash > 0.08) {
-      ctx.filter = `brightness(${1 + hitFlash * 0.45}) contrast(1.06)`;
-    }
     ctx.drawImage(sprite, -rx, -ry, width, height);
+    if (hitFlash > 0.08) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.45, hitFlash * 0.45);
+      ctx.drawImage(sprite, -rx, -ry, width, height);
+    }
     ctx.restore();
   } else {
     ctx.save();

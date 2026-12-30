@@ -416,6 +416,10 @@ export class ArkagodEngine {
   private pointerActive = false;
   private pointerId: number | null = null;
   private lastPointerWorldX = WORLD_W / 2;
+  private lastPointerWorldY = WORLD_H / 2;
+  private pointerDragDistance = 0;
+  private pointerStartedWithStuckBall = false;
+  private pointerDownOnStuckBall = false;
   private bossDamageSinceDrop = 0;
 
   constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks) {
@@ -7372,23 +7376,6 @@ export class ArkagodEngine {
       const wx = this.clientToWorldX(e.clientX);
       const wy = this.clientToWorldY(e.clientY);
 
-      // Before the phase starts: clicking directly on the resting ball opens the all-orbs selector!
-      if (!this.phaseStarted) {
-        const stuckBall = this.balls.find((b) => b.stuckToPaddle);
-        if (stuckBall) {
-          const dist = Math.hypot(wx - stuckBall.x, wy - stuckBall.y);
-          if (dist <= stuckBall.radius + 26) {
-            if (this.callbacks.onBallTapPreLaunch) {
-              soundEngine.playUiClick();
-              this.callbacks.onBallTapPreLaunch();
-            } else {
-              this.cycleBall(1);
-            }
-            return;
-          }
-        }
-      }
-
       // During gameplay: tapping the blinking charged paddle unleashes its power!
       if (this.phaseStarted && !this.stageClear.blocksCombatInput()) {
         const chargeSpec = this.getPaddleChargeSpec();
@@ -7404,27 +7391,39 @@ export class ArkagodEngine {
         }
       }
 
+      const stuckBall = this.balls.find((b) => b.stuckToPaddle);
+      this.pointerStartedWithStuckBall = Boolean(stuckBall);
+      this.pointerDownOnStuckBall = Boolean(
+        !this.phaseStarted &&
+          stuckBall &&
+          Math.hypot(wx - stuckBall.x, wy - stuckBall.y) <= stuckBall.radius + 26
+      );
+      this.pointerDragDistance = 0;
+
       this.canvas.setPointerCapture(e.pointerId);
       this.pointerActive = true;
       this.pointerId = e.pointerId;
       this.lastPointerWorldX = wx;
+      this.lastPointerWorldY = wy;
       this.lastMouseHoverWorldX = wx;
-      // Mobile/Tap-to-move disabled: tapping NEVER teleports or jumps the paddle; only dragging moves it!
-      if (this.balls.some((b) => b.stuckToPaddle)) {
-        this.launchStuckBalls();
-      }
+      // Ball is NEVER launched on pointerdown: user can drag to position the paddle first,
+      // then tap-and-release (pointerup without drag) to launch the docked ball!
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (this.status !== 'playing') return;
-      // Keep paddle centered cleanly between side arrows before initial launch!
-      if (!this.phaseStarted) return;
       const wx = this.clientToWorldX(e.clientX);
+      const wy = this.clientToWorldY(e.clientY);
       const halfW = this.paddle.width * 0.5;
       const minX = this.arenaBounds.getLeftWallX(this.paddle.y) + halfW + 4;
       const maxX = this.arenaBounds.getRightWallX(this.paddle.y) - halfW - 4;
 
       if (e.pointerType === 'mouse' && !this.pointerActive) {
+        // Don't drift the paddle on passive mouse hover before launch; require active drag to aim pre-launch
+        if (!this.phaseStarted) {
+          this.lastMouseHoverWorldX = wx;
+          return;
+        }
         if (this.controlMode === 'direct') {
           if (this.paddleInversion.inverted) {
             const prev = this.lastMouseHoverWorldX ?? wx;
@@ -7444,8 +7443,16 @@ export class ArkagodEngine {
       }
       if (!this.pointerActive || e.pointerId !== this.pointerId) return;
 
-      // Pure predictable drag movement (zero tap-to-jump on mobile touch or pointer drag!)
-      const rawDelta = (wx - this.lastPointerWorldX) * 1.18;
+      const stepDx = wx - this.lastPointerWorldX;
+      const stepDy = wy - this.lastPointerWorldY;
+      this.pointerDragDistance += Math.hypot(stepDx, stepDy);
+
+      // Pure predictable drag movement (also works pre-launch so player can position the paddle & docked ball!)
+      if (this.pointerDragDistance >= 6 && this.ballPickerOpen) {
+        this.ballPickerOpen = false;
+      }
+
+      const rawDelta = stepDx * 1.18;
       if (this.paddleInversion.inverted) {
         // Inverted toggle mode: dragging right moves paddle left smoothly without teleporting!
         this.paddle.targetX = computePaddleTargetWithInversion(
@@ -7459,17 +7466,49 @@ export class ArkagodEngine {
         this.paddle.targetX = Math.max(minX, Math.min(maxX, this.paddle.targetX + rawDelta));
       }
       this.lastPointerWorldX = wx;
+      this.lastPointerWorldY = wy;
       this.lastMouseHoverWorldX = wx;
     });
 
-    const endPointer = (e: PointerEvent) => {
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== this.pointerId) return;
+      const wasTap = this.pointerDragDistance < 10;
+      const startedWithStuck = this.pointerStartedWithStuckBall;
+      const tappedStuckBall = this.pointerDownOnStuckBall;
+
+      this.pointerActive = false;
+      this.pointerId = null;
+      this.pointerDragDistance = 0;
+      this.pointerStartedWithStuckBall = false;
+      this.pointerDownOnStuckBall = false;
+
+      if (this.status !== 'playing' || !wasTap) return;
+
+      // Tap-and-release directly on the resting ball before launch opens the orb selector
+      if (!this.phaseStarted && tappedStuckBall) {
+        if (this.callbacks.onBallTapPreLaunch) {
+          soundEngine.playUiClick();
+          this.callbacks.onBallTapPreLaunch();
+        } else {
+          this.cycleBall(1);
+        }
+        return;
+      }
+
+      // Clean tap-and-release anywhere else launches the docked ball from the positioned paddle!
+      if (startedWithStuck && !this.ballPickerOpen && this.balls.some((b) => b.stuckToPaddle)) {
+        this.launchStuckBalls();
+      }
+    });
+
+    this.canvas.addEventListener('pointercancel', (e) => {
       if (e.pointerId === this.pointerId) {
         this.pointerActive = false;
         this.pointerId = null;
+        this.pointerDragDistance = 0;
+        this.pointerStartedWithStuckBall = false;
+        this.pointerDownOnStuckBall = false;
       }
-    };
-
-    this.canvas.addEventListener('pointerup', endPointer);
-    this.canvas.addEventListener('pointercancel', endPointer);
+    });
   }
 }
