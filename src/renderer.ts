@@ -1149,7 +1149,12 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
   let styleKey: 'obsidian' | 'amethyst' | 'sapphire' | 'marble' | 'relic' | 'gold' = 'gold';
   if (kind === 'obsidian') {
     styleKey = 'obsidian';
-  } else if (kind === 'explosive' || variant === 'explosive_amber' || variant === 'stone_crimson') {
+  } else if (
+    (kind === 'bronze' && brick.maxHp >= 5) ||
+    kind === 'explosive' ||
+    variant === 'explosive_amber' ||
+    variant === 'stone_crimson'
+  ) {
     styleKey = 'amethyst';
   } else if (
     kind === 'mirror' ||
@@ -1242,10 +1247,29 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     ctx.restore();
   }
 
+  // Armor reinforcement corner rivets for heavy multi-HP bricks (3-HP Granite, 4-HP Deep Steel, 5-HP Mythic Alloy)
+  if (kind === 'bronze' && brick.maxHp >= 3) {
+    const rivetColor =
+      brick.maxHp >= 5 ? '#FFE599' : brick.maxHp === 4 ? '#A8D4FF' : '#D5E1F2';
+    ctx.fillStyle = rivetColor;
+    const inset = 3.2;
+    ctx.fillRect(x + inset, y + inset, 2.2, 2.2);
+    ctx.fillRect(x + w - inset - 2.2, y + inset, 2.2, 2.2);
+    ctx.fillRect(x + inset, y + h - inset - 2.2, 2.2, 2.2);
+    ctx.fillRect(x + w - inset - 2.2, y + h - inset - 2.2, 2.2, 2.2);
+    if (brick.maxHp >= 4) {
+      // Subtle metallic center crest bar distinguishing 4-HP & 5-HP fortified stones
+      ctx.strokeStyle = brick.maxHp >= 5 ? 'rgba(255, 224, 130, 0.78)' : 'rgba(155, 210, 255, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    }
+  }
+
   // Delicate branching hairline cracks ONLY when a multi-hit brick has been damaged
   if (kind !== 'obsidian' && brick.hp < brick.maxHp) {
-    ctx.strokeStyle = 'rgba(8, 12, 22, 0.82)';
-    ctx.lineWidth = 1.25;
+    const hitsTaken = brick.maxHp - brick.hp;
+    ctx.strokeStyle = 'rgba(8, 12, 22, 0.86)';
+    ctx.lineWidth = hitsTaken >= 3 ? 1.55 : 1.25;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(x + w * 0.34, y + 3);
@@ -1253,10 +1277,15 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     ctx.lineTo(x + w * 0.39, y + h * 0.74);
     ctx.moveTo(x + w * 0.44, y + h * 0.42);
     ctx.lineTo(x + w * 0.56, y + h * 0.56);
-    if (brick.maxHp - brick.hp >= 2) {
+    if (hitsTaken >= 2) {
       ctx.moveTo(x + w * 0.7, y + 3);
       ctx.lineTo(x + w * 0.62, y + h * 0.48);
       ctx.lineTo(x + w * 0.68, y + h - 3);
+    }
+    if (hitsTaken >= 3) {
+      ctx.moveTo(x + w * 0.2, y + h * 0.55);
+      ctx.lineTo(x + w * 0.44, y + h * 0.42);
+      ctx.lineTo(x + w * 0.82, y + h * 0.64);
     }
     ctx.stroke();
   }

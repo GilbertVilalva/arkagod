@@ -19,11 +19,17 @@ const CHAR_MAP: Record<string, BrickStyle> = {
   V: { kind: 'marble', hp: 1, color: '#8f5de6', accent: '#dec4ff', points: 130 },
   B: { kind: 'bronze', hp: 2, color: '#c47c3e', accent: '#ffd39e', points: 220 },
   H: { kind: 'bronze', hp: 3, color: '#738299', accent: '#d8e3f2', points: 320 },
+  D: { kind: 'bronze', hp: 4, color: '#4c5f8a', accent: '#9bc4ff', points: 440 },
+  K: { kind: 'bronze', hp: 5, color: '#9c3e5a', accent: '#ffd6a5', points: 580 },
   O: { kind: 'obsidian', hp: 999, color: '#090a0e', accent: '#3a4050', points: 0 },
   X: { kind: 'explosive', hp: 1, color: '#ff6430', accent: '#ffe182', points: 250 },
   R: { kind: 'relic', hp: 2, color: '#f5c749', accent: '#ffffff', points: 300 },
   M: { kind: 'mirror', hp: 1, color: '#00d4ff', accent: '#ffffff', points: 260 },
 };
+
+export function isValidBrickChar(ch: string): boolean {
+  return Object.prototype.hasOwnProperty.call(CHAR_MAP, ch);
+}
 
 export function buildLevelBricks(
   level: LevelDef,

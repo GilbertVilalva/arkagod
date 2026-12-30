@@ -1,6 +1,7 @@
 import { AETHEL_BOSSES_CONFIG, type AethelSubBossKind } from '../aethelBosses';
 import { getPantheonBossBallSpeed, getPantheonPhaseBallSpeed } from '../ballSpeed';
 import pantheonsData from '../data/pantheons.json';
+import { escalatePhaseLayout } from '../stageDifficulty';
 import type {
   BossConfig,
   BossDialogueLine,
@@ -13,85 +14,86 @@ import type {
 
 const aethelJson = pantheonsData.pantheons.find((p) => p.id === 'aethel')!;
 
+// 12-column valid astral architectures (100% valid CHAR_MAP tokens — ZERO invalid S/E chars!)
 const AETHEL_BASE_TEMPLATES: Array<{ name: string; layout: string[] }> = [
   {
     name: 'Anéis do Horizonte',
     layout: [
-      '...BBBBBBB...',
-      '..S.M.R.M.S..',
-      '.B.S..M..S.B.',
-      '..S.M.M.M.S..',
-      '...BBBBBBB...',
+      '..BBBBBBBB..',
+      '.AAVMWRMVAA.',
+      '.BV.A..A.VB.',
+      '.AAVMVVMVAA.',
+      '..BBBBBBBB..',
     ],
   },
   {
     name: 'Compasso de Bronze',
     layout: [
-      '.B.S.MMM.S.B.',
-      '..M..B.B..M..',
-      '.S.B.R.R.B.S.',
-      '..M..B.B..M..',
-      '.B.S.MMM.S.B.',
+      '.BAVWWWWVAB.',
+      '.AM.BBBB.MA.',
+      '.VABMRRMABV.',
+      '.AM.BBBB.MA.',
+      '.BAVWWWWVAB.',
     ],
   },
   {
     name: 'Lente do Vácuo',
     layout: [
-      '..O.BBBBB.O..',
-      '.S.M.S.S.M.S.',
-      '..M.B.E.B.M..',
-      '.S.M.S.S.M.S.',
-      '...B.M.M.B...',
+      '.O.BBBBBB.O.',
+      '.AVMAAAAMVA.',
+      '.AMVBXXBVMA.',
+      '.AVMAAAAMVA.',
+      '..BBVMMVBB..',
     ],
   },
   {
     name: 'Pêndulo de Ouro',
     layout: [
-      '.BBBB.R.BBBB.',
-      '..S.M.B.M.S..',
-      '...S.M.M.S...',
-      '..B..E.E..B..',
-      '.S.M.B.B.M.S.',
+      '.BBBB..BBBB.',
+      '.AAVMBRMVAA.',
+      '..VAMVVMAV..',
+      '.BBVXAAVXB..',
+      '.AVMBBBBMVA.',
     ],
   },
   {
     name: 'Prisma de Aethel',
     layout: [
-      '....B.M.B....',
-      '...S.R.R.S...',
-      '..M.B.E.B.M..',
-      '.S.M.S.S.M.S.',
-      '..O.BBBBB.O..',
+      '...BVMMVB...',
+      '..AARVVRAA..',
+      '.VMABXXBAMV.',
+      '.AVMAAAAMVA.',
+      '.O.BBBBBB.O.',
     ],
   },
   {
     name: 'Coroa Partida',
     layout: [
-      '.B.O.M.M.O.B.',
-      '.S.B.R.R.B.S.',
-      '..M.S.E.S.M..',
-      '.B.M.B.B.M.B.',
-      '..S..M.M..S..',
+      '.BOVMMMMVOB.',
+      '.AVBMRRMBVA.',
+      '.AMVAXVAVMA.',
+      '.BVMABBMVMB.',
+      '..AVVMMVVA..',
     ],
   },
   {
     name: 'Maré de Cinzas',
     layout: [
-      '..SSSSSSSSS..',
-      '.B.M.B.B.M.B.',
-      '.S.R.M.M.R.S.',
-      '..B.E.S.E.B..',
-      '...M.BBB.M...',
+      '.AAAAAAAAAA.',
+      '.BVMABBMVMB.',
+      '.AVRMVVMRVA.',
+      '.BBXAVVAXBB.',
+      '..VMBBBBMV..',
     ],
   },
   {
     name: 'Órbita Silenciosa',
     layout: [
-      '.S.BB.M.BB.S.',
-      '.M.O..R..O.M.',
-      '..S.B.E.B.S..',
-      '.M.B.M.M.B.M.',
-      '..S..BBB..S..',
+      '.AVBBMMBBVA.',
+      '.MO.VRRV.OM.',
+      '.AVBBXXBBVA.',
+      '.MVBAVVABVM.',
+      '..AVBBBBVA..',
     ],
   },
 ];
@@ -222,16 +224,13 @@ function getAethelBallSpeed(phaseNum: number): number {
   return getPantheonPhaseBallSpeed(phaseNum);
 }
 
-function adaptAethelLayout(base: string[], blockIdx: number, phaseInBlock: number): string[] {
-  return base.map((row, rIdx) => {
-    const chars = row.split('');
-    if (blockIdx >= 3 && rIdx === 0 && phaseInBlock % 3 === 0) {
-      for (let c = 0; c < chars.length; c++) {
-        if (chars[c] === 'S' && c % 4 === 0) chars[c] = 'B';
-      }
-    }
-    return chars.join('');
-  });
+function adaptAethelLayout(
+  base: string[],
+  blockIdx: number,
+  phaseInBlock: number,
+  globalPhase: number
+): string[] {
+  return escalatePhaseLayout(base, 'aethel', globalPhase, blockIdx, phaseInBlock);
 }
 
 const PHASE_STEP_Y = 76;
@@ -283,7 +282,7 @@ for (let bIdx = 1; bIdx <= totalBlocks; bIdx++) {
       maxDrops: 6,
       starThresholds: [baseStar, Math.round(baseStar * 1.55), Math.round(baseStar * 2.2)],
       zeusHazard: null,
-      layout: adaptAethelLayout(tpl.layout, bIdx, p),
+      layout: adaptAethelLayout(tpl.layout, bIdx, p, globalPhase),
     });
 
     phaseStageIds.push(stageId);

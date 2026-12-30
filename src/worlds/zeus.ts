@@ -4,6 +4,7 @@ import pantheonsData from '../data/pantheons.json';
 import { HADES_SUB_BOSS_CONFIG } from '../hadesBoss';
 import { IRIS_SUB_BOSS_CONFIG } from '../irisBoss';
 import { POSEIDON_SUB_BOSS_CONFIG } from '../poseidonBoss';
+import { escalatePhaseLayout } from '../stageDifficulty';
 import type {
   BossConfig,
   LevelDef,
@@ -832,26 +833,16 @@ const BLOCK_TITLES = [
 ];
 
 /**
- * Escalates brick hardness slightly on higher blocks (2..5) while preserving
- * each handcrafted Greek architectural silhouette.
+ * Escalates brick count, formation depth (rows), and armor hardness smoothly from Phase 1 -> 100
+ * while preserving each handcrafted Greek architectural silhouette.
  */
-function adaptLayoutForBlock(baseLayout: string[], blockIndex: number, inBlockIndex: number): string[] {
-  if (blockIndex === 1) return baseLayout;
-  return baseLayout.map((row, rIdx) => {
-    let out = '';
-    for (let c = 0; c < row.length; c++) {
-      let ch = row[c];
-      if (blockIndex >= 3 && (ch === 'W' || ch === 'G') && (rIdx + c + inBlockIndex) % 9 === 0) {
-        ch = 'B';
-      } else if (blockIndex >= 4 && ch === 'B' && (rIdx + c + blockIndex) % 7 === 0) {
-        ch = 'H';
-      } else if (blockIndex === 5 && ch === 'A' && (rIdx + c) % 10 === 0) {
-        ch = 'C';
-      }
-      out += ch;
-    }
-    return out;
-  });
+function adaptLayoutForBlock(
+  baseLayout: string[],
+  blockIndex: number,
+  inBlockIndex: number,
+  globalPhase: number
+): string[] {
+  return escalatePhaseLayout(baseLayout, 'greece', globalPhase, blockIndex, inBlockIndex);
 }
 
 const greeceJson = pantheonsData.pantheons.find((p) => p.id === 'greece')!;
@@ -915,7 +906,7 @@ for (const rawBlock of greeceJson.blocks) {
       maxDrops: 6,
       starThresholds: [baseStar, Math.round(baseStar * 1.55), Math.round(baseStar * 2.2)],
       zeusHazard: getZeusHazard(globalPhase, false),
-      layout: adaptLayoutForBlock(tpl.layout, bIdx, p),
+      layout: adaptLayoutForBlock(tpl.layout, bIdx, p, globalPhase),
     });
 
     phaseStageIds.push(stageId);

@@ -1,6 +1,7 @@
 import { getPantheonBossBallSpeed, getPantheonPhaseBallSpeed } from '../ballSpeed';
 import pantheonsData from '../data/pantheons.json';
 import { MESOPOTAMIA_BOSSES_CONFIG } from '../mesopotamiaBosses';
+import { escalatePhaseLayout } from '../stageDifficulty';
 import type {
   BossConfig,
   BossDialogueLine,
@@ -301,23 +302,13 @@ const MESO_BLOCK_TITLES = [
   'Zigurate Supremo',
 ];
 
-function adaptMesoLayout(baseLayout: string[], blockIndex: number, inBlockIndex: number): string[] {
-  if (blockIndex === 1) return baseLayout;
-  return baseLayout.map((row, rIdx) => {
-    let out = '';
-    for (let c = 0; c < row.length; c++) {
-      let ch = row[c];
-      if (blockIndex >= 3 && (ch === 'W' || ch === 'G') && (rIdx + c + inBlockIndex) % 8 === 0) {
-        ch = 'B';
-      } else if (blockIndex >= 4 && ch === 'B' && (rIdx + c + blockIndex) % 7 === 0) {
-        ch = 'H';
-      } else if (blockIndex === 5 && ch === 'A' && (rIdx + c) % 9 === 0) {
-        ch = 'C';
-      }
-      out += ch;
-    }
-    return out;
-  });
+function adaptMesoLayout(
+  baseLayout: string[],
+  blockIndex: number,
+  inBlockIndex: number,
+  globalPhase: number
+): string[] {
+  return escalatePhaseLayout(baseLayout, 'mesopotamia', globalPhase, blockIndex, inBlockIndex);
 }
 
 const mesoJson = pantheonsData.pantheons.find((p) => p.id === 'mesopotamia')!;
@@ -374,7 +365,7 @@ for (const rawBlock of mesoJson.blocks) {
       maxDrops: 6,
       starThresholds: [baseStar, Math.round(baseStar * 1.55), Math.round(baseStar * 2.2)],
       zeusHazard: null,
-      layout: adaptMesoLayout(tpl.layout, bIdx, p),
+      layout: adaptMesoLayout(tpl.layout, bIdx, p, globalPhase),
     });
 
     phaseStageIds.push(stageId);
