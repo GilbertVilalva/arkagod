@@ -499,7 +499,25 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       `Aethel must unlock at 441★ (70% of 630★) WITHOUT defeating final bosses (got ${aethelStatus.currentStars}/${aethelStatus.requiredStars})`
     );
 
-    summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 441★): OK');
+    // Defeating previous Final Boss MUST ALSO unlock the next pantheon even with fewer than 70% stars!
+    const zeusOnlySave = {
+      ...baseSave,
+      stages: { gre_boss_final: { completed: true, stars: 1, bestScore: 9000 } },
+    } as unknown as SaveData;
+    assert(
+      isWorldUnlocked(zeusOnlySave, MESOPOTAMIA_WORLD, worlds),
+      'Defeating Zeus must unlock Mesopotamia even with fewer than 221★'
+    );
+    const mardukOnlySave = {
+      ...baseSave,
+      stages: { mes_boss_final: { completed: true, stars: 1, bestScore: 9000 } },
+    } as unknown as SaveData;
+    assert(
+      isWorldUnlocked(mardukOnlySave, AETHEL_WORLD, worlds),
+      'Defeating Marduk must unlock Aethel even with fewer than 441★'
+    );
+
+    summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 441★) OU chefão anterior: OK');
   }
 
   return { passed: summary.length, summary };

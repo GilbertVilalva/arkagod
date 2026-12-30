@@ -198,6 +198,7 @@ export interface PantheonUnlockStatus {
   currentStars: number;
   missingStars: number;
   maxPriorStars: number;
+  prevBossDefeated: boolean;
   ratio: number;
 }
 
@@ -215,11 +216,10 @@ export function getGlobalEarnedStars(data: SaveData, allWorlds: WorldDef[]): num
 }
 
 /**
- * Evaluates casual star-based Pantheon unlocking (70% of the cumulative max stars
- * across all preceding Pantheons — defeating the previous Final Boss is NOT required!).
- * - Pantheon I (Grécia): 0 ★
- * - Pantheon II (Mesopotâmia): 70% of 315 ★ = 221 ★
- * - Pantheon III (Aethel): 70% of (315 + 315) ★ = 441 ★
+ * Evaluates casual Pantheon unlocking via EITHER path:
+ * 1) Reaching 70% of the cumulative max stars across all preceding Pantheons
+ *    (Grécia: 0 ★ | Mesopotâmia: 221 ★ | Aethel: 441 ★), OR
+ * 2) Defeating the Final Boss of the previous Pantheon (even with fewer stars!).
  */
 export function getPantheonUnlockStatus(
   data: SaveData,
@@ -235,9 +235,17 @@ export function getPantheonUnlockStatus(
       : Math.ceil(maxPriorStars * PANTHEON_UNLOCK_STAR_RATIO);
   const missingStars = Math.max(0, requiredStars - currentStars);
 
+  const prevWorld = world.unlockAfterWorldId
+    ? allWorlds.find((w) => w.id === world.unlockAfterWorldId)
+    : undefined;
+  const prevBossDefeated = Boolean(prevWorld && data.stages?.[prevWorld.finalBossId]?.completed);
+
   const unlocked =
     world.playable &&
-    (data.settings.unlockAllLevels || requiredStars === 0 || currentStars >= requiredStars);
+    (data.settings.unlockAllLevels ||
+      requiredStars === 0 ||
+      currentStars >= requiredStars ||
+      prevBossDefeated);
 
   return {
     unlocked,
@@ -245,6 +253,7 @@ export function getPantheonUnlockStatus(
     currentStars,
     missingStars,
     maxPriorStars,
+    prevBossDefeated,
     ratio: PANTHEON_UNLOCK_STAR_RATIO,
   };
 }

@@ -885,7 +885,7 @@ class ArkagodApp {
       ? `${worldStats.phasesCompleted} / 100 FASES`
       : !world.playable
         ? 'EM BREVE'
-        : `${unlockStatus.currentStars} / ${unlockStatus.requiredStars} ★ (FALTAM ${unlockStatus.missingStars} ★)`;
+        : `${unlockStatus.currentStars} / ${unlockStatus.requiredStars} ★ OU CHEFE ANTERIOR`;
 
     const abyssProgress = this.buildAbyssProgressSnapshot();
     const abyssHub = getAbyssHubLabel(abyssProgress);
