@@ -13,7 +13,7 @@ import {
   REWARDED_AD_DURATION_SECONDS,
   showRewardedExtraLifeAd,
 } from './ads';
-import { initAssets } from './assets';
+import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
 import { SoundDirector, soundEngine } from './audio';
 import { buildBossHpSquaresMarkup, computeBossHpSquareModel } from './bossHud';
 import { MapCloudGateController, playCloudTransitionOverlay } from './cloudRenderer';
@@ -152,8 +152,8 @@ class ArkagodApp {
     this.selectedStageId = getMostAdvancedPlayableStageId(this.save, initialWorld);
     this.applySettings();
     this.setupNativeIntegrations();
-    this.render();
 
+    let launchedDevStage = false;
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
       const devStage = new URLSearchParams(window.location.search).get('devStage');
       if (devStage) {
@@ -163,11 +163,111 @@ class ArkagodApp {
             this.activeWorldId = w.id;
             this.selectedStageId = target.stageId;
             this.startLevel(w.id, target.stageId);
+            launchedDevStage = true;
             break;
           }
         }
       }
     }
+
+    if (!launchedDevStage) {
+      this.renderBootLoadingScreen(initialWorld);
+    }
+  }
+
+  private renderBootLoadingScreen(initialWorld: (typeof WORLDS)[number]): void {
+    this.root.innerHTML = `
+      <div class="phone-shell gb-splash-shell" id="gb-splash-shell" role="status" aria-label="Carregando GodBreaker">
+        <img
+          src="./assets/loading-screen.jpg"
+          alt="GodBreaker — Destruidor de Deuses"
+          class="gb-splash-art"
+          decoding="async"
+        />
+        <div class="gb-splash-bottom-vignette" aria-hidden="true"></div>
+        <div class="gb-splash-progress-wrap">
+          <div class="gb-splash-progress-track">
+            <div class="gb-splash-progress-fill" id="gb-splash-fill"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const shellEl = this.root.querySelector<HTMLElement>('#gb-splash-shell');
+    const fillEl = this.root.querySelector<HTMLElement>('#gb-splash-fill');
+
+    // Warm up the active pantheon's key assets so the Hub renders immediately with zero pop-in
+    getWorldBgAsset(initialWorld.id);
+    getPaddleSpriteAsset(this.save.selectedPaddle);
+
+    const urlsToPreload = Array.from(
+      new Set(
+        [
+          './assets/loading-screen.jpg',
+          initialWorld.arenaImage,
+          initialWorld.mapBgImage,
+        ].filter((u): u is string => Boolean(u))
+      )
+    );
+
+    let loadedCount = 0;
+    const totalCount = Math.max(1, urlsToPreload.length);
+    let assetsReady = false;
+    let finished = false;
+    const startTs = performance.now();
+    const minDisplayMs = 1700;
+    const maxDisplayMs = 3200;
+
+    const preloadOne = (src: string) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        const done = () => {
+          loadedCount++;
+          resolve();
+        };
+        img.onload = done;
+        img.onerror = done;
+        img.src = src;
+        if (img.complete) done();
+      });
+
+    Promise.all(urlsToPreload.map(preloadOne)).then(() => {
+      assetsReady = true;
+    });
+
+    const enterHub = () => {
+      if (finished) return;
+      finished = true;
+      if (fillEl) fillEl.style.transform = 'scaleX(1)';
+      if (shellEl) {
+        shellEl.classList.add('gb-splash-fadeout');
+        window.setTimeout(() => {
+          this.render();
+        }, 360);
+      } else {
+        this.render();
+      }
+    };
+
+    const tick = (now: number) => {
+      if (finished) return;
+      const elapsed = now - startTs;
+      const timeRatio = Math.min(1, elapsed / minDisplayMs);
+      const assetRatio = loadedCount / totalCount;
+      const visualProgress = Math.min(1, timeRatio * 0.65 + assetRatio * 0.35);
+
+      if (fillEl) {
+        fillEl.style.transform = `scaleX(${Math.max(0.06, visualProgress).toFixed(3)})`;
+      }
+
+      if ((assetsReady && elapsed >= minDisplayMs) || elapsed >= maxDisplayMs) {
+        enterHub();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+
+    requestAnimationFrame(tick);
   }
 
   private applySettings(): void {
