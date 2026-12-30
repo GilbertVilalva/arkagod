@@ -877,12 +877,12 @@ export class ArkagodEngine {
       this.level.id,
       Math.max(1, this.world.levels.length - 1)
     );
-    // Arena Reorganization runs in regular Mesopotamia Pantheon phases (standard cycle)
-    // AND on Marduk Final Boss (strictly tactical self-protection closing gaps beneath him!) — NEVER on Sub-Bosses!
-    this.arenaReorgEnabled = shouldRunArenaReorganization(
-      this.world.id,
-      this.level.encounterKind
-    );
+    // Arena Reorganization runs across the ENTIRE Mesopotamia Pantheon (disabled in Endless Abyss):
+    // - Regular phases (`phase`) & Sub-Bosses (`sub_boss`): fair randomized reorganization (`random_shuffle`)
+    // - Marduk Final Boss (`final_boss`): tactical self-protection + instant Row-0 reclose (`marduk_self_protect`)
+    this.arenaReorgEnabled =
+      !this.abyssTier &&
+      shouldRunArenaReorganization(this.world.id, this.level.encounterKind);
     if (this.arenaReorgEnabled) {
       if (this.level.encounterKind === 'final_boss') {
         const mZones = computeMesopotamiaLayoutZones(WORLD_H);
@@ -894,6 +894,12 @@ export class ArkagodEngine {
           MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec,
           true
         );
+      } else if (this.level.encounterKind === 'sub_boss') {
+        const mZones = computeMesopotamiaLayoutZones(WORLD_H);
+        const topY = mZones.blocksTop + 6;
+        const maxRows = Math.max(4, Math.floor((mZones.blocksBottom - topY) / 24));
+        // Calm, non-oppressive randomized cadence for Mesopotamia Sub-Bosses (~10.5s)
+        this.arenaReorg.configureForStage(topY, maxRows, 10.5, false);
       } else {
         this.arenaReorg.configureForStage(
           76,
@@ -5658,30 +5664,58 @@ export class ArkagodEngine {
   }
 
   /**
-   * Mesopotamia Pantheon Arena Reorganization (`ArenaReorganizationDirector`):
-   * - Regular Mesopotamia phases (`!this.boss`): cyclic Babylonian shifts
-   * - Marduk Final Boss (`this.boss.kind === 'marduk'`): tactical self-protection closing breaches
-   *   and concentrating armored bricks directly beneath Marduk's current X position!
-   * - Sub-Bosses: NEVER runs.
+   * Mesopotamia Pantheon-Wide Arena Reorganization (`ArenaReorganizationDirector`):
+   * - Regular phases & Sub-Bosses (`phase`, `sub_boss`): randomized shuffle (`random_shuffle`) respecting walls & blocksZone
+   * - Marduk Final Boss (`final_boss`): tactical self-protection + upper-ball expulsion + instant Row-0 reclose
    */
   private updateMesopotamiaPhaseReorganization(dt: number): void {
-    const isMardukBoss = this.boss?.kind === 'marduk';
-    if (!this.arenaReorgEnabled || (this.boss && !isMardukBoss) || this.stageClear.blocksPowerScheduler()) {
+    if (!this.arenaReorgEnabled || this.stageClear.blocksPowerScheduler()) {
       return;
     }
     if (this.balls.every((b) => b.stuckToPaddle)) return;
     if (this.bricks.length === 0) return;
 
-    const progressOrHp = isMardukBoss && this.boss
-      ? Math.max(0, Math.min(1, this.boss.hp / Math.max(1, this.boss.maxHp)))
-      : this.destinyProximity.progress;
+    const isMardukBoss = this.boss?.kind === 'marduk';
+    const progressOrHp =
+      isMardukBoss && this.boss
+        ? Math.max(0, Math.min(1, this.boss.hp / Math.max(1, this.boss.maxHp)))
+        : this.level.encounterKind === 'sub_boss'
+          ? 0.35
+          : this.destinyProximity.progress;
+
+    // Respect Tiamat's narrowed lateral walls so shuffled bricks never clip inside active stone walls!
+    const walls = this.arenaBounds.getWallsSnapshot();
+    let safeCols: { minCol: number; maxCol: number } | undefined;
+    if (walls && walls.activeSolid) {
+      const sampleY = this.arenaReorg.spec.topOffset + 40;
+      const leftWallX = this.arenaBounds.getLeftWallX(sampleY);
+      const rightWallX = this.arenaBounds.getRightWallX(sampleY);
+      if (leftWallX > 14 || rightWallX < WORLD_W - 14) {
+        const colStep = this.arenaReorg.spec.brickWidth + this.arenaReorg.spec.gap;
+        const minC = Math.max(
+          0,
+          Math.ceil((leftWallX + 4 - this.arenaReorg.spec.marginX) / Math.max(1, colStep))
+        );
+        const maxC = Math.min(
+          11,
+          Math.floor(
+            (rightWallX - 4 - this.arenaReorg.spec.marginX - this.arenaReorg.spec.brickWidth) /
+              Math.max(1, colStep)
+          )
+        );
+        if (maxC - minC >= 5) {
+          safeCols = { minCol: minC, maxCol: maxC };
+        }
+      }
+    }
 
     const ev = this.arenaReorg.step(
       dt,
       this.bricks,
       this.balls,
       progressOrHp,
-      isMardukBoss && this.boss ? this.boss.x : undefined
+      isMardukBoss && this.boss ? this.boss.x : undefined,
+      safeCols
     );
     if (ev === 'telegraph_started') {
       SoundDirector.onArenaReorganize('telegraph');

@@ -17,10 +17,10 @@ export const MESO_FINAL_BOSS_CONFIG = mesopotamiaConfigJson.finalBoss;
 
 /**
  * Scope rule:
- * - Regular Mesopotamia Pantheon phases (`phase`): standard cyclic reorganization
- * - Mesopotamia Final Boss — **Marduk** (`final_boss`): tactical **self-protection** reorganization
- *   that closes gaps and concentrates hardened blocks directly beneath Marduk!
- * - Sub-Bosses (`sub_boss`) and other Pantheons: NEVER run arena reorganization.
+ * - **Entire Mesopotamia Pantheon** (`phase`, `sub_boss`, and `final_boss`):
+ *   - Regular phases (`phase`) & Sub-Bosses (`sub_boss`): randomized, non-punitive reorganization (`random_shuffle`)
+ *   - Final Boss — **Marduk** (`final_boss`): tactical self-protection + instant first-line shield reclose (`marduk_self_protect`)
+ * - Other Pantheons (Greece, Aethel): NEVER run Mesopotamia reorganization.
  */
 export function shouldRunArenaReorganization(
   worldId: GodThemeId,
@@ -28,7 +28,7 @@ export function shouldRunArenaReorganization(
 ): boolean {
   return (
     worldId === 'mesopotamia' &&
-    (encounterKind === 'phase' || encounterKind === 'final_boss')
+    (encounterKind === 'phase' || encounterKind === 'sub_boss' || encounterKind === 'final_boss')
   );
 }
 
@@ -276,7 +276,7 @@ export class ArenaReorganizationDirector {
   private timer: number;
   private duration: number;
   private cycleIndex = 0;
-  private activeMode: ArenaReorgMode = 'column_shift';
+  private activeMode: ArenaReorgMode = 'random_shuffle';
   private shiftDirection: -1 | 1 = 1;
   private protectiveBossMode = false;
   private awaitingBallDescentReclose = false;
@@ -321,7 +321,7 @@ export class ArenaReorganizationDirector {
   public reset(): void {
     this.fsmState = 'idle';
     this.cycleIndex = 0;
-    this.activeMode = this.protectiveBossMode ? 'marduk_self_protect' : 'column_shift';
+    this.activeMode = this.protectiveBossMode ? 'marduk_self_protect' : 'random_shuffle';
     this.shiftDirection = 1;
     this.awaitingBallDescentReclose = false;
     this.activePlanIsExpulsion = false;
@@ -403,16 +403,21 @@ export class ArenaReorganizationDirector {
     bricks: Brick[],
     mode: ArenaReorgMode,
     bossCenterX?: number,
-    balls: Ball[] = []
+    balls: Ball[] = [],
+    rng: () => number = Math.random,
+    safeCols?: { minCol: number; maxCol: number }
   ): BrickMovePlan[] {
     if (bricks.length === 0) return [];
     const maxRowIndex = Math.max(0, this.spec.maxRows - 1);
     const plans: BrickMovePlan[] = [];
     const occupied = new Set<string>();
+    const minCol = Math.max(0, Math.min(GRID_COLS - 1, safeCols?.minCol ?? 0));
+    const maxCol = Math.max(minCol, Math.min(GRID_COLS - 1, safeCols?.maxCol ?? GRID_COLS - 1));
 
     const claimFreeCell = (prefCol: number, prefRow: number): { col: number; row: number } => {
       const clampedRow = Math.max(0, Math.min(maxRowIndex, prefRow));
-      const wrappedCol = ((prefCol % GRID_COLS) + GRID_COLS) % GRID_COLS;
+      const span = Math.max(1, maxCol - minCol + 1);
+      const wrappedCol = minCol + ((((prefCol - minCol) % span) + span) % span);
       const key = `${wrappedCol},${clampedRow}`;
       if (!occupied.has(key)) {
         occupied.add(key);
@@ -421,7 +426,7 @@ export class ArenaReorganizationDirector {
       // Deterministic spiral search inside blocksZone guaranteeing zero overlap
       for (let dist = 1; dist <= GRID_COLS + maxRowIndex; dist++) {
         for (let r = 0; r <= maxRowIndex; r++) {
-          for (let c = 0; c < GRID_COLS; c++) {
+          for (let c = minCol; c <= maxCol; c++) {
             if (Math.abs(c - wrappedCol) + Math.abs(r - clampedRow) === dist) {
               const k = `${c},${r}`;
               if (!occupied.has(k)) {
@@ -434,6 +439,92 @@ export class ArenaReorganizationDirector {
       }
       return { col: wrappedCol, row: clampedRow };
     };
+
+    if (mode === 'random_shuffle') {
+      // Fair, non-punitive randomized reorganization for Mesopotamia phases & sub-bosses:
+      // Uniformly shuffles surviving bricks into valid random cells inside the active grid window
+      // (never clustering armor defensively and never dropping bricks closer to the paddle than the stage's safe depth!).
+      const maxPresentRow = Math.min(
+        maxRowIndex,
+        bricks.reduce((acc, b) => Math.max(acc, b.row), 0)
+      );
+      const colsSpan = Math.max(1, maxCol - minCol + 1);
+      const minRowsForCount = Math.ceil(bricks.length / colsSpan);
+      // Keep a comfortable vertical breathing ceiling so random shuffles feel lively & varied without being oppressive
+      const shuffleMaxRow = Math.min(
+        maxRowIndex,
+        Math.max(minRowsForCount, Math.min(maxPresentRow + 1, Math.max(5, maxPresentRow)))
+      );
+
+      const candidateCells: Array<{ col: number; row: number }> = [];
+      for (let r = 0; r <= shuffleMaxRow; r++) {
+        for (let c = minCol; c <= maxCol; c++) {
+          candidateCells.push({ col: c, row: r });
+        }
+      }
+      // Expand downward if narrowed walls + high brick count need extra rows
+      if (candidateCells.length < bricks.length) {
+        for (let r = shuffleMaxRow + 1; r <= maxRowIndex; r++) {
+          for (let c = minCol; c <= maxCol; c++) {
+            candidateCells.push({ col: c, row: r });
+          }
+        }
+      }
+
+      // True Fisher-Yates uniform shuffle
+      for (let i = candidateCells.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = candidateCells[i];
+        candidateCells[i] = candidateCells[j];
+        candidateCells[j] = tmp;
+      }
+
+      // Assign each brick to a shuffled cell (preferring a cell different from its current one)
+      const shuffledBricks = [...bricks];
+      for (let i = shuffledBricks.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = shuffledBricks[i];
+        shuffledBricks[i] = shuffledBricks[j];
+        shuffledBricks[j] = tmp;
+      }
+
+      const targetMap = new Map<number, { col: number; row: number }>();
+      let cursor = 0;
+      for (const b of shuffledBricks) {
+        // Pick next unused random cell, swapping with next candidate if identical to current position
+        let picked = candidateCells[cursor];
+        if (
+          picked &&
+          picked.col === b.col &&
+          picked.row === b.row &&
+          cursor + 1 < candidateCells.length
+        ) {
+          candidateCells[cursor] = candidateCells[cursor + 1];
+          candidateCells[cursor + 1] = picked;
+          picked = candidateCells[cursor];
+        }
+        cursor++;
+        const dest = picked ? claimFreeCell(picked.col, picked.row) : claimFreeCell(b.col, b.row);
+        targetMap.set(b.id, dest);
+      }
+
+      for (const b of bricks) {
+        const dest = targetMap.get(b.id) ?? { col: b.col, row: b.row };
+        const pos = gridCellToXY(dest.col, dest.row, this.spec);
+        plans.push({
+          brickId: b.id,
+          fromCol: b.col,
+          fromRow: b.row,
+          toCol: dest.col,
+          toRow: dest.row,
+          fromX: b.x,
+          fromY: b.y,
+          toX: pos.x,
+          toY: pos.y,
+        });
+      }
+      return plans;
+    }
 
     if (mode === 'marduk_self_protect') {
       const colStep = this.spec.brickWidth + this.spec.gap;
@@ -778,18 +869,19 @@ export class ArenaReorganizationDirector {
     bricks: Brick[],
     forcedMode?: ArenaReorgMode,
     bossCenterX?: number,
-    balls: Ball[] = []
+    balls: Ball[] = [],
+    rng: () => number = Math.random,
+    safeCols?: { minCol: number; maxCol: number }
   ): boolean {
     if (bricks.length === 0) return false;
-    const modes = MESO_FINAL_BOSS_CONFIG.reorganization.modes as ArenaReorgMode[];
+    // Regular Mesopotamia phases & Sub-Bosses prioritize fair randomness (`random_shuffle`)!
+    // Marduk Final Boss uses tactical self-protection (`marduk_self_protect`)!
     this.activeMode =
       forcedMode ??
-      (this.protectiveBossMode
-        ? 'marduk_self_protect'
-        : modes[this.cycleIndex % modes.length] ?? 'column_shift');
+      (this.protectiveBossMode ? 'marduk_self_protect' : 'random_shuffle');
     this.cycleIndex++;
     this.shiftDirection = this.cycleIndex % 2 === 0 ? -1 : 1;
-    this.plans = this.planReorganization(bricks, this.activeMode, bossCenterX, balls);
+    this.plans = this.planReorganization(bricks, this.activeMode, bossCenterX, balls, rng, safeCols);
     if (this.plans.length === 0) return false;
 
     // In Marduk self-protection mode, skip idle telegraph if every brick is already in its optimal cell!
@@ -855,7 +947,8 @@ export class ArenaReorganizationDirector {
     bricks: Brick[],
     balls: Ball[],
     progressOrHpRatio: number,
-    bossCenterX?: number
+    bossCenterX?: number,
+    safeCols?: { minCol: number; maxCol: number }
   ): 'none' | 'telegraph_started' | 'transition_started' | 'transition_completed' {
     this.pulse += dt;
 
@@ -891,7 +984,7 @@ export class ArenaReorganizationDirector {
       }
       this.timer -= dt;
       if (this.timer <= 0) {
-        if (this.triggerTelegraph(bricks, undefined, bossCenterX, balls)) {
+        if (this.triggerTelegraph(bricks, undefined, bossCenterX, balls, Math.random, safeCols)) {
           return 'telegraph_started';
         }
         this.timer = this.protectiveBossMode ? 2.0 : 3.0;

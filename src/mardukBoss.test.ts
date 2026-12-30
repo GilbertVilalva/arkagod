@@ -116,16 +116,16 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'Defeated final bosses must enter defeated state showing name + thumbnail'
     );
 
-    // Scope rule: Reorganization runs on Mesopotamia regular phases AND on Marduk (self-protection) — NEVER on Sub-Bosses or Greece!
+    // Scope rule: Reorganization runs across the ENTIRE Mesopotamia Pantheon (phases, sub-bosses, and Marduk) — NEVER on Greece!
     assert(shouldRunArenaReorganization('mesopotamia', 'phase') === true, 'Reorganization MUST run on Mesopotamia regular phases');
+    assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === true, 'Randomized reorganization MUST run on Mesopotamia Sub-Bosses');
     assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === true, 'Self-protection reorganization MUST run on Marduk Final Boss');
-    assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === false, 'Reorganization MUST NOT run on Sub-Bosses');
     assert(shouldRunArenaReorganization('greece', 'phase') === false, 'Reorganization MUST NOT run on Greece');
     assert(
       computePhaseReorganizationIdleSec(0.05) > computePhaseReorganizationIdleSec(0.95),
       'Regular-phase reorganization cadence must scale smoothly with proximity to the final boss'
     );
-    summary.push('1. Revelação progressiva do Chefe Final, HP 36, N-1 sem subchefe e escopo de Reorganização (fases + auto-proteção em Marduk): OK');
+    summary.push('1. Revelação progressiva do Chefe Final, HP 36, N-1 sem subchefe e Reorganização em todo o Panteão Mesopotâmia: OK');
   }
 
   // 2) ArenaReorganizationDirector — Regular-Phase Grid (topOffset=76), 3 Modes, Smooth Glide, Zero Overlap
@@ -136,7 +136,26 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     const bricks = buildLevelBricks(regularStage, 450, 76);
     assert(bricks.length >= 16, `Expected full regular-phase brick grid, got ${bricks.length}`);
 
-    for (const mode of ['column_shift', 'mirror_swap', 'formation_reconfigure'] as const) {
+    // Default phase reorganization prioritizes true randomness (`random_shuffle`) to stay fun & non-punitive!
+    const snapshotA = buildLevelBricks(regularStage, 450, 76);
+    const snapshotB = buildLevelBricks(regularStage, 450, 76);
+    let seedA = 1337;
+    const rngA = () => {
+      seedA = (seedA * 1664525 + 1013904223) % 4294967296;
+      return seedA / 4294967296;
+    };
+    let seedB = 98765;
+    const rngB = () => {
+      seedB = (seedB * 1664525 + 1013904223) % 4294967296;
+      return seedB / 4294967296;
+    };
+    const planA = director.planReorganization(snapshotA, 'random_shuffle', undefined, [], rngA);
+    const planB = director.planReorganization(snapshotB, 'random_shuffle', undefined, [], rngB);
+    const sigA = planA.map((p) => `${p.toCol},${p.toRow}`).join('|');
+    const sigB = planB.map((p) => `${p.toCol},${p.toRow}`).join('|');
+    assert(sigA !== sigB, 'random_shuffle MUST produce genuinely different randomized layouts across seeds');
+
+    for (const mode of ['random_shuffle', 'column_shift', 'mirror_swap', 'formation_reconfigure'] as const) {
       const triggered = director.triggerTelegraph(bricks, mode);
       assert(triggered && director.getState() === 'telegraph', `Failed to enter telegraph for mode=${mode}`);
       const renderTel = director.getRenderState();

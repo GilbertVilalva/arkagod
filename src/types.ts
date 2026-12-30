@@ -900,6 +900,7 @@ export interface MesopotamiaSubBossState {
 
 export type ArenaReorgStateName = 'idle' | 'telegraph' | 'transitioning';
 export type ArenaReorgMode =
+  | 'random_shuffle'
   | 'column_shift'
   | 'mirror_swap'
   | 'formation_reconfigure'
