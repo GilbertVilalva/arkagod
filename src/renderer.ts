@@ -950,25 +950,40 @@ function drawShieldBarrier(
   ctx.restore();
 }
 
-function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): void {
-  const { x, y, width: w, height: h, kind } = brick;
-  ctx.save();
+// =========================================================================
+// OFFSCREEN 2X BRICK SPRITE CACHE (Eliminates 100+ ctx.clip() & 200+ gradients/frame!)
+// =========================================================================
+const brickSpriteCache = new Map<string, HTMLCanvasElement>();
 
-  const variant = resolveBrickVariant(kind, brick.color, brick.maxHp);
+function getCachedBrickSprite(
+  styleKey: 'obsidian' | 'amethyst' | 'sapphire' | 'marble' | 'relic' | 'gold',
+  w: number,
+  h: number
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const rw = Math.max(8, Math.round(w));
+  const rh = Math.max(8, Math.round(h));
+  const cacheKey = `${styleKey}:${rw}x${rh}`;
+  const existing = brickSpriteCache.get(cacheKey);
+  if (existing) return existing;
 
-  // Reference-inspired jeweled faceted Greek temple blocks:
-  // Gold gilded tablets, crystalline ice-cyan blocks, royal amethyst crystals, & forged obsidian steel!
-  let topCol = '#FFF5B8';
-  let midCol = '#E8B838';
-  let botCol = '#8A560C';
-  let bevelLight = 'rgba(255, 250, 220, 0.85)';
-  let bevelDark = 'rgba(54, 30, 4, 0.65)';
+  const scale = 2;
+  const off = document.createElement('canvas');
+  off.width = rw * scale;
+  off.height = rh * scale;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  octx.scale(scale, scale);
+
+  let topCol = '#FFF4B8';
+  let midCol = '#DDA52A';
+  let botCol = '#7C4B0A';
+  let bevelLight = 'rgba(255, 248, 204, 0.9)';
+  let bevelDark = 'rgba(66, 36, 4, 0.66)';
   let rimCol = '#F5C542';
-  let glintCol = '#FFFFFF';
   let isJeweled = true;
 
-  if (kind === 'obsidian') {
-    // Strictly pure jet-black forged obsidian (unmistakably unbreakable, never gray!)
+  if (styleKey === 'obsidian') {
     topCol = '#161921';
     midCol = '#07080C';
     botCol = '#010103';
@@ -976,119 +991,155 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     bevelDark = 'rgba(0, 0, 0, 0.96)';
     rimCol = '#3B4254';
     isJeweled = false;
-  } else if (kind === 'explosive' || variant === 'explosive_amber' || variant === 'stone_crimson') {
-    // Crystalline royal amethyst special block (matching the purple crystal blocks in the reference!)
+  } else if (styleKey === 'amethyst') {
     topCol = '#F5D0FE';
     midCol = '#A855F7';
     botCol = '#581C87';
     bevelLight = 'rgba(250, 232, 255, 0.88)';
     bevelDark = 'rgba(46, 16, 101, 0.72)';
     rimCol = '#D8B4FE';
-    glintCol = '#FAE8FF';
-  } else if (
-    kind === 'mirror' ||
-    variant === 'stone_slate' ||
-    variant === 'stone_basalt' ||
-    variant === 'granite_heavy'
-  ) {
-    // Gleaming crystalline ice-cyan / silver sapphire block (matching the pale ice-blue crystal blocks!)
+  } else if (styleKey === 'sapphire') {
     topCol = '#E0F7FF';
     midCol = '#38BDF8';
     botCol = '#075985';
     bevelLight = 'rgba(240, 250, 255, 0.92)';
     bevelDark = 'rgba(8, 47, 73, 0.68)';
     rimCol = '#7DD3FC';
-    glintCol = '#FFFFFF';
-  } else if (variant === 'stone_marble') {
-    // Frosted silver-white crystal marble block (high-contrast silver-ice facet)
+  } else if (styleKey === 'marble') {
     topCol = '#F8FAFC';
     midCol = '#94C5E8';
     botCol = '#2C5278';
     bevelLight = 'rgba(255, 255, 255, 0.94)';
     bevelDark = 'rgba(15, 34, 62, 0.62)';
     rimCol = '#CBE8FF';
-    glintCol = '#FFFFFF';
-  } else {
-    // Lustrous antique gold / gilded bronze block (gold, ochre, bronze, relic)
-    topCol = '#FFF4B8';
-    midCol = kind === 'relic' ? '#F5C542' : '#DDA52A';
-    botCol = '#7C4B0A';
-    bevelLight = 'rgba(255, 248, 204, 0.9)';
-    bevelDark = 'rgba(66, 36, 4, 0.66)';
-    rimCol = '#F5C542';
-    glintCol = '#FFFBEB';
+  } else if (styleKey === 'relic') {
+    midCol = '#F5C542';
   }
 
-  // 1. Base metallic/crystal body gradient
-  const bodyGrad = ctx.createLinearGradient(x, y, x, y + h);
+  // 1. Base metallic/crystal body gradient (rendered ONCE into offscreen cache!)
+  const bodyGrad = octx.createLinearGradient(0, 0, 0, rh);
   bodyGrad.addColorStop(0, topCol);
   bodyGrad.addColorStop(0.42, midCol);
   bodyGrad.addColorStop(1, botCol);
-  ctx.fillStyle = bodyGrad;
-  roundRectPath(ctx, x, y, w, h, 2.5);
-  ctx.fill();
+  octx.fillStyle = bodyGrad;
+  roundRectPath(octx, 0, 0, rw, rh, 2.5);
+  octx.fill();
 
-  // 2. Sculpted 4-sided crystal chamfer bevels (gives rich 3D faceted gem depth!)
+  // 2. Sculpted 4-sided crystal chamfer bevels
   const b = 4.2;
-  // Top bright chamfer
-  ctx.fillStyle = bevelLight;
-  ctx.beginPath();
-  ctx.moveTo(x + 1, y + 1);
-  ctx.lineTo(x + w - 1, y + 1);
-  ctx.lineTo(x + w - b, y + b);
-  ctx.lineTo(x + b, y + b);
-  ctx.closePath();
-  ctx.fill();
+  octx.fillStyle = bevelLight;
+  octx.beginPath();
+  octx.moveTo(1, 1);
+  octx.lineTo(rw - 1, 1);
+  octx.lineTo(rw - b, b);
+  octx.lineTo(b, b);
+  octx.closePath();
+  octx.fill();
 
-  // Left soft specular chamfer
-  ctx.fillStyle = kind === 'obsidian' ? 'rgba(120, 130, 152, 0.14)' : 'rgba(255, 255, 255, 0.24)';
-  ctx.beginPath();
-  ctx.moveTo(x + 1, y + 1);
-  ctx.lineTo(x + b, y + b);
-  ctx.lineTo(x + b, y + h - b);
-  ctx.lineTo(x + 1, y + h - 1);
-  ctx.closePath();
-  ctx.fill();
+  octx.fillStyle = styleKey === 'obsidian' ? 'rgba(120, 130, 152, 0.14)' : 'rgba(255, 255, 255, 0.24)';
+  octx.beginPath();
+  octx.moveTo(1, 1);
+  octx.lineTo(b, b);
+  octx.lineTo(b, rh - b);
+  octx.lineTo(1, rh - 1);
+  octx.closePath();
+  octx.fill();
 
-  // Bottom shadow chamfer
-  ctx.fillStyle = bevelDark;
-  ctx.beginPath();
-  ctx.moveTo(x + b, y + h - b);
-  ctx.lineTo(x + w - b, y + h - b);
-  ctx.lineTo(x + w - 1, y + h - 1);
-  ctx.lineTo(x + 1, y + h - 1);
-  ctx.closePath();
-  ctx.fill();
+  octx.fillStyle = bevelDark;
+  octx.beginPath();
+  octx.moveTo(b, rh - b);
+  octx.lineTo(rw - b, rh - b);
+  octx.lineTo(rw - 1, rh - 1);
+  octx.lineTo(1, rh - 1);
+  octx.closePath();
+  octx.fill();
 
-  // Right shadow chamfer
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-  ctx.beginPath();
-  ctx.moveTo(x + w - b, y + b);
-  ctx.lineTo(x + w - 1, y + 1);
-  ctx.lineTo(x + w - 1, y + h - 1);
-  ctx.lineTo(x + w - b, y + h - b);
-  ctx.closePath();
-  ctx.fill();
+  octx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  octx.beginPath();
+  octx.moveTo(rw - b, b);
+  octx.lineTo(rw - 1, 1);
+  octx.lineTo(rw - 1, rh - 1);
+  octx.lineTo(rw - b, rh - b);
+  octx.closePath();
+  octx.fill();
 
-  // 3. Diagonal crystal light-sheen sweep + subtle 4-point star glint on jeweled blocks!
+  // 3. Pre-baked crystal diagonal sheen OR forged obsidian recessed face with corner rivets
   if (isJeweled) {
-    ctx.save();
-    roundRectPath(ctx, x + 2, y + 2, w - 4, h - 4, 1.5);
-    ctx.clip();
-    const diagGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    diagGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+    const diagGrad = octx.createLinearGradient(0, 0, rw, rh);
+    diagGrad.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
     diagGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.08)');
-    diagGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.28)');
+    diagGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.26)');
     diagGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = diagGrad;
-    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    octx.fillStyle = diagGrad;
+    octx.fillRect(2, 2, rw - 4, rh - 4);
+  } else {
+    octx.fillStyle = '#040508';
+    octx.fillRect(b, b, rw - b * 2, rh - b * 2);
+    octx.strokeStyle = 'rgba(92, 102, 124, 0.36)';
+    octx.lineWidth = 0.9;
+    octx.strokeRect(b + 0.5, b + 0.5, rw - b * 2 - 1, rh - b * 2 - 1);
+    octx.fillStyle = '#6C768D';
+    for (const [rx, ry] of [
+      [b + 2.4, b + 2.4],
+      [rw - b - 2.4, b + 2.4],
+      [b + 2.4, rh - b - 2.4],
+      [rw - b - 2.4, rh - b - 2.4],
+    ]) {
+      octx.beginPath();
+      octx.arc(rx, ry, 1.15, 0, Math.PI * 2);
+      octx.fill();
+    }
+  }
 
-    // Subtle crisp 4-point star shimmer on gleaming blocks
-    const shimmer = 0.4 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.6 + brick.id * 1.7), 2);
+  // 4. Outer metallic rim contour
+  octx.strokeStyle = rimCol;
+  octx.lineWidth = styleKey === 'obsidian' ? 1.2 : 1.35;
+  roundRectPath(octx, 0.7, 0.7, rw - 1.4, rh - 1.4, 2.2);
+  octx.stroke();
+
+  brickSpriteCache.set(cacheKey, off);
+  return off;
+}
+
+function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): void {
+  const { x, y, width: w, height: h, kind } = brick;
+  const variant = resolveBrickVariant(kind, brick.color, brick.maxHp);
+
+  let styleKey: 'obsidian' | 'amethyst' | 'sapphire' | 'marble' | 'relic' | 'gold' = 'gold';
+  if (kind === 'obsidian') {
+    styleKey = 'obsidian';
+  } else if (kind === 'explosive' || variant === 'explosive_amber' || variant === 'stone_crimson') {
+    styleKey = 'amethyst';
+  } else if (
+    kind === 'mirror' ||
+    variant === 'stone_slate' ||
+    variant === 'stone_basalt' ||
+    variant === 'granite_heavy'
+  ) {
+    styleKey = 'sapphire';
+  } else if (variant === 'stone_marble') {
+    styleKey = 'marble';
+  } else if (kind === 'relic') {
+    styleKey = 'relic';
+  }
+
+  // Ultra-fast single GPU drawImage from pre-baked 2x sprite cache (zero clip, zero per-brick gradients!)
+  const cached = getCachedBrickSprite(styleKey, w, h);
+  if (cached) {
+    ctx.drawImage(cached, x, y, w, h);
+  } else {
+    ctx.fillStyle = brick.color;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  // Subtle animated star glint ONLY on special relic/explosive bricks (zero ctx.clip!)
+  if (kind === 'relic' || kind === 'explosive') {
+    const shimmer = 0.4 + 0.6 * Math.pow(0.5 + 0.5 * Math.sin(time * 2.8 + brick.id * 1.7), 2);
     const gx = x + w * 0.5;
     const gy = y + h * 0.5;
-    ctx.fillStyle = glintCol;
-    ctx.globalAlpha = (kind === 'relic' || kind === 'explosive' ? 0.72 : 0.42) * shimmer;
+    ctx.save();
+    ctx.fillStyle = kind === 'explosive' ? '#FAE8FF' : '#FFFBEB';
+    ctx.globalAlpha = 0.72 * shimmer;
     ctx.beginPath();
     ctx.moveTo(gx, gy - 4.5);
     ctx.lineTo(gx + 1.1, gy - 1.1);
@@ -1101,39 +1152,7 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-  } else if (kind === 'obsidian') {
-    // Pure black obsidian unbreakable signature: recessed pitch-black inner face + 4 steel corner rivets
-    ctx.save();
-    ctx.fillStyle = '#040508';
-    ctx.fillRect(x + b, y + b, w - b * 2, h - b * 2);
-    ctx.strokeStyle = 'rgba(92, 102, 124, 0.36)';
-    ctx.lineWidth = 0.9;
-    ctx.strokeRect(x + b + 0.5, y + b + 0.5, w - b * 2 - 1, h - b * 2 - 1);
-
-    ctx.fillStyle = '#6C768D';
-    for (const [rx, ry] of [
-      [x + b + 2.4, y + b + 2.4],
-      [x + w - b - 2.4, y + b + 2.4],
-      [x + b + 2.4, y + h - b - 2.4],
-      [x + w - b - 2.4, y + h - b - 2.4],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(rx, ry, 1.15, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
   }
-
-  // 4. Crisp luminous outer metallic contour
-  ctx.save();
-  if (kind === 'relic' || kind === 'explosive') {
-    ctx.shadowColor = rimCol;
-  }
-  ctx.strokeStyle = rimCol;
-  ctx.lineWidth = kind === 'obsidian' ? 1.2 : 1.35;
-  roundRectPath(ctx, x + 0.7, y + 0.7, w - 1.4, h - 1.4, 2.2);
-  ctx.stroke();
-  ctx.restore();
 
   // Hit flash highlight
   if (brick.hitFlash > 0) {
@@ -1147,22 +1166,12 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     const hFlash = brick.hardenedFlash ?? 0;
     const shimmer = 0.65 + 0.35 * Math.sin(time * 4.4 + brick.id * 1.1);
     ctx.save();
+    ctx.fillStyle = `rgba(125, 232, 255, ${(0.22 + hFlash * 0.35).toFixed(3)})`;
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
 
-    // Crystalline translucent cyan-gold armor glaze
-    const crystalGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    crystalGrad.addColorStop(0, `rgba(125, 232, 255, ${(0.22 + hFlash * 0.38).toFixed(3)})`);
-    crystalGrad.addColorStop(0.5, `rgba(255, 255, 255, ${(0.08 + hFlash * 0.25).toFixed(3)})`);
-    crystalGrad.addColorStop(1, `rgba(245, 185, 66, ${(0.22 + hFlash * 0.32).toFixed(3)})`);
-    ctx.fillStyle = crystalGrad;
-    roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 2);
-    ctx.fill();
-
-    // Crisp luminous cyan-gold double crystal frame + corner crystal facets
     ctx.strokeStyle = hFlash > 0.2 ? '#FFFFFF' : `rgba(125, 232, 255, ${(0.78 + 0.2 * shimmer).toFixed(3)})`;
-    ctx.shadowColor = '#7DE8FF';
     ctx.lineWidth = 1.8;
-    roundRectPath(ctx, x + 0.8, y + 0.8, w - 1.6, h - 1.6, 2);
-    ctx.stroke();
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
 
     // 4 sculpted amber-gold crystal corner brackets
     const cb = 5;
@@ -1210,8 +1219,6 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     }
     ctx.stroke();
   }
-
-  ctx.restore();
 }
 
 function drawPaddle(
@@ -2186,72 +2193,53 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
 
   ctx.translate(cx, cy);
 
-  // 1. Atmospheric Aura — ZEUS Storm Clouds & Electric Blue/Gold Thunder Aura (ZERO rainbow / sub-boss elements!)
+  // 1. Atmospheric Aura — GPU-fast translucent halos (ZERO per-frame RadialGradients on Zeus clouds/aura!)
   if (boss.kind === 'zeus') {
-    // Charged dark storm clouds billowing behind the Thunder King
-    ctx.save();
     const cloudDrift = Math.sin(time * 1.4) * 6;
-    const clouds: Array<[number, number, number, string]> = [
-      [-64 + cloudDrift, 12, 48, 'rgba(13, 24, 52, 0.72)'],
-      [62 - cloudDrift, 14, 50, 'rgba(13, 24, 52, 0.72)'],
-      [0, 26, 68, 'rgba(10, 19, 44, 0.78)'],
-      [-36, -12, 42, 'rgba(20, 42, 82, 0.42)'],
-      [38, -10, 42, 'rgba(20, 42, 82, 0.42)'],
-    ];
-    for (const [bx, by, br, col] of clouds) {
-      const cg = ctx.createRadialGradient(bx, by, br * 0.15, bx, by, br);
-      cg.addColorStop(0, col);
-      cg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.arc(bx, by, br, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    ctx.fillStyle = 'rgba(13, 24, 52, 0.36)';
+    ctx.beginPath();
+    ctx.arc(-60 + cloudDrift, 14, 46, 0, Math.PI * 2);
+    ctx.arc(58 - cloudDrift, 16, 48, 0, Math.PI * 2);
+    ctx.arc(0, 26, 62, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const auraR =
     isIris || isHades || isPoseidon || isAthena || isMesoSub
-      ? 82
-      : Math.max(hw, hh) * (1.46 + charge * 0.34);
-  const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, auraR);
-  if (isIris) {
-    const segColor =
-      boss.irisState?.segments[boss.irisState.activeSegmentIndex]?.color ?? '#00D4FF';
-    aura.addColorStop(0, `${segColor}44`);
-    aura.addColorStop(0.55, 'rgba(232, 74, 255, 0.14)');
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else if (isHades) {
-    aura.addColorStop(0, `rgba(168, 85, 247, ${0.34 + charge * 0.22})`);
-    aura.addColorStop(0.55, 'rgba(226, 232, 240, 0.12)');
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else if (isPoseidon) {
-    aura.addColorStop(0, 'rgba(0, 212, 255, 0.34)');
-    aura.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else if (isAthena) {
-    aura.addColorStop(0, `rgba(245, 197, 66, ${0.34 + charge * 0.2})`);
-    aura.addColorStop(0.55, 'rgba(0, 212, 255, 0.12)');
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else if (isMesoSub) {
-    const accent = boss.accentColor || '#F59E0B';
-    aura.addColorStop(0, `${accent}52`);
-    aura.addColorStop(0.55, 'rgba(20, 184, 166, 0.14)');
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else if (isMarduk) {
-    // Marduk King of Babylon amber-solar fire + turquoise rune aura
-    aura.addColorStop(0, `rgba(245, 158, 11, ${0.42 + charge * 0.34})`);
-    aura.addColorStop(0.5, `rgba(20, 184, 166, ${0.2 + charge * 0.22})`);
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  } else {
-    // Explicit Zeus Thunder God electric-blue (#00D4FF) + storm-gold (#F5C542) lighting!
-    aura.addColorStop(0, `rgba(0, 212, 255, ${0.38 + charge * 0.36})`);
-    aura.addColorStop(0.48, `rgba(245, 197, 66, ${0.18 + charge * 0.24})`);
-    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  }
-  ctx.fillStyle = aura;
+      ? 78
+      : Math.max(hw, hh) * (1.35 + charge * 0.25);
+  const outerAuraColor = isIris
+    ? 'rgba(232, 74, 255, 0.12)'
+    : isHades
+      ? 'rgba(168, 85, 247, 0.14)'
+      : isPoseidon
+        ? 'rgba(0, 212, 255, 0.14)'
+        : isAthena
+          ? 'rgba(245, 197, 66, 0.14)'
+          : isMesoSub
+            ? 'rgba(245, 158, 11, 0.14)'
+            : isMarduk
+              ? `rgba(245, 158, 11, ${(0.14 + charge * 0.12).toFixed(3)})`
+              : `rgba(0, 212, 255, ${(0.14 + charge * 0.14).toFixed(3)})`;
+  const innerAuraColor = isIris
+    ? 'rgba(0, 212, 255, 0.16)'
+    : isHades
+      ? `rgba(168, 85, 247, ${(0.18 + charge * 0.12).toFixed(3)})`
+      : isPoseidon
+        ? 'rgba(56, 189, 248, 0.18)'
+        : isAthena
+          ? `rgba(245, 197, 66, ${(0.18 + charge * 0.12).toFixed(3)})`
+          : isMarduk
+            ? `rgba(20, 184, 166, ${(0.18 + charge * 0.12).toFixed(3)})`
+            : `rgba(245, 197, 66, ${(0.14 + charge * 0.14).toFixed(3)})`;
+
+  ctx.fillStyle = outerAuraColor;
   ctx.beginPath();
   ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = innerAuraColor;
+  ctx.beginPath();
+  ctx.arc(0, 0, auraR * 0.62, 0, Math.PI * 2);
   ctx.fill();
 
   // Final Boss Attack Telegraph (Zeus lightning OR Marduk Babylonian solar-fire)

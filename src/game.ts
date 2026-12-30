@@ -2537,7 +2537,9 @@ export class ArkagodEngine {
 
   private updateZeusSkyLightning(dt: number): void {
     const cfg = this.level.zeusHazard;
-    if (!cfg || this.boss) return;
+    // Mandatory Rule: Sky Lightning runs in regular Greece phases AND on Final Boss Zeus — NEVER on Sub-Bosses!
+    const allowOnBoss = this.boss?.kind === 'zeus';
+    if (!cfg || (this.boss && !allowOnBoss) || this.stageClear.blocksPowerScheduler()) return;
 
     // Wait until the ball is actively launched before scheduling new bolts
     const ballActive = this.balls.some((b) => !b.stuckToPaddle);
@@ -2650,7 +2652,7 @@ export class ArkagodEngine {
 
   private handleLightningPaddleHit(hitX: number): void {
     const ward = getStormWardParams(this.powerLevels.storm_ward ?? 0);
-    const hazardDur = (this.level.zeusHazard?.stunDuration ?? 1.5) * ward.stunScale;
+    const hazardDur = (this.level.zeusHazard?.stunDuration ?? 0.95) * ward.stunScale;
 
     // Mesopotamia phases use Ziggurat Embers -> brief Thermal Shrink (keeps full paddle control!)
     if (this.world.id === 'mesopotamia') {
@@ -5136,8 +5138,8 @@ export class ArkagodEngine {
     const desiredTilt = boss.vx * 0.00085;
     boss.tilt += (desiredTilt - boss.tilt) * Math.min(1, dt * 6);
 
-    // Emit subtle flowing storm plasma wisps behind Zeus as he moves
-    if (Math.random() < (boss.phase === 2 ? 0.55 : 0.3)) {
+    // Emit subtle flowing storm plasma wisps behind Zeus as he moves (strictly capped for 60 FPS!)
+    if (this.particles.length < 100 && Math.random() < (boss.phase === 2 ? 0.35 : 0.2)) {
       this.particles.push({
         x: boss.x + (Math.random() - 0.5) * 76,
         y: boss.y + 18 + (Math.random() - 0.5) * 32,
@@ -6109,7 +6111,7 @@ export class ArkagodEngine {
             soundEngine.playExplosion();
             triggerHaptic('medium');
           } else {
-            this.paddle.stunTimer = (proj.kind === 'forked_bolt' ? 1.55 : 1.15) * ward.stunScale;
+            this.paddle.stunTimer = (proj.kind === 'forked_bolt' ? 1.05 : 0.78) * ward.stunScale;
             this.paddle.invulnTimer = this.paddle.stunTimer + 0.6;
             this.shakeMagnitude = 11;
             this.skyFlash = Math.max(this.skyFlash, 0.5);
@@ -7328,7 +7330,7 @@ export class ArkagodEngine {
       totalLevels: this.world.levels.length,
       levelName: this.level.name,
       combo: this.combo,
-      hazardActive: this.level.zeusHazard !== null && !this.boss,
+      hazardActive: this.level.zeusHazard !== null && (!this.boss || this.boss.kind === 'zeus'),
       hazardWarningActive: this.skyLightnings.some((s) => s.state === 'warning'),
       bossName: this.boss ? `${this.boss.name} — ${this.boss.subtitle}` : null,
       bossHp: this.boss?.hp ?? 0,

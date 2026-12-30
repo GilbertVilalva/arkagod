@@ -122,12 +122,18 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === true, 'Self-protection reorganization MUST run on Marduk Final Boss');
     assert(shouldRunArenaReorganization('greece', 'phase') === false, 'Reorganization MUST NOT run on Greece');
     assert(shouldRunArenaReorganization('greece', 'sub_boss') === false, 'Reorganization MUST NOT run on Greece Sub-Bosses');
-    // Verify Greece & Mesopotamia sub-bosses NEVER carry Zeus's final-boss lightning hazard either
+    // Verify Greece & Mesopotamia sub-bosses NEVER carry Zeus's final-boss lightning hazard,
+    // AND Greece Final Boss (Zeus) MUST carry his own phase domain superpower (`zeusHazard !== null`) with moderated stun!
     for (const lvl of [...ZEUS_WORLD.levels, ...MESOPOTAMIA_WORLD.levels]) {
       if (lvl.encounterKind === 'sub_boss') {
         assert(lvl.zeusHazard === null, `Sub-Boss ${lvl.stageId} must NEVER have Final Boss zeusHazard`);
       }
     }
+    const zeusFinalStage = ZEUS_WORLD.levels.find((l) => l.stageId === 'gre_boss_final');
+    assert(
+      Boolean(zeusFinalStage?.zeusHazard && zeusFinalStage.zeusHazard.stunDuration <= 1.0),
+      'MANDATORY RULE: Final Boss Zeus MUST carry his sky-lightning phase superpower with moderated stun (<= 1.0s)'
+    );
     assert(
       computePhaseReorganizationIdleSec(0.05) > computePhaseReorganizationIdleSec(0.95),
       'Regular-phase reorganization cadence must scale smoothly with proximity to the final boss'

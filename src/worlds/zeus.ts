@@ -63,7 +63,7 @@ function getZeusPalette(phaseNumber: number, isBoss: boolean): LevelDef['palette
 }
 
 function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig | null {
-  if (isBoss) return null; // Sub-bosses & Final Boss have their own mechanics
+  if (isBoss) return null; // Sub-bosses NEVER receive Final Boss sky lightning; Zeus (final_boss) defines its own balanced zeusHazard
 
   // Phases 1–3: pure core-loop onboarding (no sky lightning yet!)
   if (phaseNumber <= 3) return null;
@@ -76,7 +76,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
       intervalMax: Number((32.0 - t * 4.0).toFixed(2)), // 32s -> 28s
       warningDuration: Number((2.3 - t * 0.12).toFixed(2)), // 2.30s -> 2.18s
       boltWidth: 20,
-      stunDuration: Number((0.7 + t * 0.1).toFixed(2)), // 0.70s -> 0.80s
+      stunDuration: Number((0.5 + t * 0.08).toFixed(2)), // 0.50s -> 0.58s
       doubleChance: 0,
       aimBias: Number((0.05 + t * 0.04).toFixed(2)),
     };
@@ -90,7 +90,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
       intervalMax: Number((26.0 - t * 4.0).toFixed(2)), // 26.0s -> 22.0s
       warningDuration: Number((2.1 - t * 0.15).toFixed(2)), // 2.10s -> 1.95s
       boltWidth: Math.round(21 + t * 2), // 21px -> 23px
-      stunDuration: Number((0.85 + t * 0.12).toFixed(2)), // 0.85s -> 0.97s
+      stunDuration: Number((0.6 + t * 0.1).toFixed(2)), // 0.60s -> 0.70s
       doubleChance: 0,
       aimBias: Number((0.1 + t * 0.06).toFixed(2)), // 10% -> 16%
     };
@@ -103,7 +103,7 @@ function getZeusHazard(phaseNumber: number, isBoss: boolean): ZeusHazardConfig |
   const intervalMax = Number((21.0 - curve * 14.0).toFixed(2)); // 21.0s -> 7.0s
   const warningDuration = Number((1.85 - curve * 0.87).toFixed(2)); // 1.85s -> 0.98s
   const boltWidth = Math.round(24 + curve * 14); // 24px -> 38px
-  const stunDuration = Number((1.05 + curve * 1.0).toFixed(2)); // 1.05s -> 2.05s
+  const stunDuration = Number((0.72 + curve * 0.63).toFixed(2)); // 0.72s -> 1.35s
   const doubleChance =
     phaseNumber < 25 ? 0 : Number(Math.min(0.45, 0.08 + (phaseNumber - 25) * 0.005).toFixed(2));
   const aimBias = Number((0.18 + curve * 0.44).toFixed(2)); // 18% -> 62%
@@ -1070,7 +1070,16 @@ const FINAL_BOSS_STAGE: LevelDef = {
   dropChance: 0.16,
   maxDrops: 7,
   starThresholds: [8500, 12000, 16000],
-  zeusHazard: null,
+  // Regra de paridade: o superpoder de domínio do chefe final (Raios de Zeus) aparece nas fases e no próprio Zeus, nunca nos subchefes
+  zeusHazard: {
+    intervalMin: 7.2,
+    intervalMax: 10.6,
+    warningDuration: 1.35,
+    boltWidth: 26,
+    stunDuration: 0.9,
+    doubleChance: 0.18,
+    aimBias: 0.42,
+  },
   boss: {
     kind: 'zeus',
     name: 'ZEUS',
