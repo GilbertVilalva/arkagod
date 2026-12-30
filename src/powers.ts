@@ -50,7 +50,7 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     accent: '#5ce1ff',
     kind: 'passive',
     description:
-      'Solta até 3 bolas ao mesmo tempo na fase. Evoluir aumenta a chance de esse bônus cair dos blocos.',
+      'Multiplica por 3 cada bola que estiver em campo. Evoluir aumenta a chance de esse bônus cair dos blocos.',
     levels: [
       { level: 1, cost: 340, summary: 'Aparece um pouco mais fácil (+7% chance)' },
       { level: 2, cost: 720, summary: 'Aparece mais fácil (+14% chance)' },

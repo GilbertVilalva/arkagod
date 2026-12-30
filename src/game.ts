@@ -6377,24 +6377,35 @@ export class ArkagodEngine {
     }
 
     if (type === 'multiball') {
-      const source = this.balls.find((b) => !b.stuckToPaddle) ?? this.balls[0];
-      if (source) {
+      // Every ball currently in the arena multiplies into 3 (+2 angled clones per existing ball),
+      // with a generous mobile safety cap (27 orbs = 3 consecutive x3 chains) to keep 60 FPS locked.
+      const MAX_ACTIVE_BALLS = 27;
+      const existingBalls = [...this.balls];
+      const offsets = [-0.34, 0.34];
+      for (const source of existingBalls) {
         if (source.stuckToPaddle) {
           source.stuckToPaddle = false;
           source.vx = 0;
           source.vy = -source.speed;
         }
         const baseAngle = Math.atan2(source.vy, source.vx);
-        const offsets = [-0.34, 0.34];
         for (const off of offsets) {
-          if (this.balls.length >= 3) break;
+          if (this.balls.length >= MAX_ACTIVE_BALLS) break;
           const ang = baseAngle + off;
+          let vx = Math.cos(ang) * source.speed;
+          let vy = Math.sin(ang) * source.speed;
+          const minVy = source.speed * 0.22;
+          if (Math.abs(vy) < minVy) {
+            vy = (vy >= 0 ? 1 : -1) * minVy;
+            const remX = Math.sqrt(Math.max(1, source.speed * source.speed - vy * vy));
+            vx = (vx >= 0 ? 1 : -1) * remX;
+          }
           this.balls.push({
             id: this.nextEntityId++,
             x: source.x,
             y: source.y,
-            vx: Math.cos(ang) * source.speed,
-            vy: Math.sin(ang) * source.speed,
+            vx,
+            vy,
             radius: source.radius,
             speed: source.speed,
             stuckToPaddle: false,
@@ -6403,6 +6414,7 @@ export class ArkagodEngine {
             trail: [],
           });
         }
+        if (this.balls.length >= MAX_ACTIVE_BALLS) break;
       }
       this.pushHudSnapshot();
       return;
