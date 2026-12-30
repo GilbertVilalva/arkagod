@@ -1,13 +1,13 @@
-// Image asset loader with clean black-background alpha keying for dark-fantasy sprites
+// On-demand image asset loader with black-background alpha keying for dark-fantasy sprites.
+// Loads ONLY what the active screen/stage needs (eliminating eager 35-image + 17-BFS startup hitches).
 
-import type { BrickVisualVariant } from './brickTextures';
+import type { BossKind, GodThemeId, PaddleSkinId } from './types';
 
 export interface LoadedAssets {
   zeusBg: HTMLImageElement | null;
   mesopotamiaBg: HTMLImageElement | null;
   aethelBg: HTMLImageElement | null;
   zeusBossMasked: HTMLCanvasElement | null;
-  finalBossMasked: HTMLCanvasElement | null;
   irisBossMasked: HTMLCanvasElement | null;
   hadesBossMasked: HTMLCanvasElement | null;
   poseidonBossMasked: HTMLCanvasElement | null;
@@ -27,7 +27,6 @@ export interface LoadedAssets {
   mardukPaddleRefMasked: HTMLCanvasElement | null;
   solisPaddleRefMasked: HTMLCanvasElement | null;
   athenaShieldRefMasked: HTMLCanvasElement | null;
-  brickSprites: Partial<Record<BrickVisualVariant, HTMLImageElement>>;
 }
 
 const assets: LoadedAssets = {
@@ -35,7 +34,6 @@ const assets: LoadedAssets = {
   mesopotamiaBg: null,
   aethelBg: null,
   zeusBossMasked: null,
-  finalBossMasked: null,
   irisBossMasked: null,
   hadesBossMasked: null,
   poseidonBossMasked: null,
@@ -55,22 +53,9 @@ const assets: LoadedAssets = {
   mardukPaddleRefMasked: null,
   solisPaddleRefMasked: null,
   athenaShieldRefMasked: null,
-  brickSprites: {},
 };
 
-const BRICK_VARIANTS: BrickVisualVariant[] = [
-  'stone_marble',
-  'stone_ochre',
-  'stone_slate',
-  'stone_crimson',
-  'stone_basalt',
-  'bronze_carved',
-  'granite_heavy',
-  'obsidian_iron',
-  'explosive_amber',
-  'relic_gold',
-];
-
+const requestedKeys = new Set<string>();
 let initialized = false;
 
 function buildMaskedBossCanvas(img: HTMLImageElement): HTMLCanvasElement {
@@ -86,8 +71,6 @@ function buildMaskedBossCanvas(img: HTMLImageElement): HTMLCanvasElement {
   const imgData = ctx.getImageData(0, 0, size, size);
   const data = imgData.data;
 
-  // BFS flood-fill from image borders to mark true outer black background
-  // while preserving dark shadows INSIDE boss armor, beard, and cloak!
   const visited = new Uint8Array(size * size);
   const isBg = new Uint8Array(size * size);
   const queue = new Int32Array(size * size);
@@ -96,10 +79,7 @@ function buildMaskedBossCanvas(img: HTMLImageElement): HTMLCanvasElement {
 
   const isDarkBgPixel = (pIdx: number): boolean => {
     const o = pIdx * 4;
-    const r = data[o];
-    const g = data[o + 1];
-    const b = data[o + 2];
-    return Math.max(r, g, b) < 28;
+    return Math.max(data[o], data[o + 1], data[o + 2]) < 28;
   };
 
   const enqueue = (x: number, y: number) => {
@@ -135,10 +115,7 @@ function buildMaskedBossCanvas(img: HTMLImageElement): HTMLCanvasElement {
     for (let x = 0; x < size; x++) {
       const pIdx = y * size + x;
       const o = pIdx * 4;
-      const r = data[o];
-      const g = data[o + 1];
-      const b = data[o + 2];
-      const maxC = Math.max(r, g, b);
+      const maxC = Math.max(data[o], data[o + 1], data[o + 2]);
 
       let alpha = 255;
       if (isBg[pIdx]) {
@@ -167,11 +144,6 @@ function buildMaskedBossCanvas(img: HTMLImageElement): HTMLCanvasElement {
   return c;
 }
 
-/**
- * BFS black-background keyer + tight non-transparent bounding-box crop for wide 2D sprites
- * (`classic_paddle_ref`, `zeus_paddle_ref`, `marduk_paddle_theme`, `athena_shield_ref`),
- * ensuring pixel-exact hitbox alignment!
- */
 function buildMaskedCroppedSpriteCanvas(img: HTMLImageElement, maxW = 512): HTMLCanvasElement {
   const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 16 / 9;
   const w = Math.min(maxW, Math.max(64, img.naturalWidth || maxW));
@@ -274,36 +246,6 @@ function buildMaskedCroppedSpriteCanvas(img: HTMLImageElement, maxW = 512): HTML
   return cropped;
 }
 
-function loadImageSafe(src: string, onReady: (img: HTMLImageElement) => void): void {
-  let handled = false;
-  let retried = false;
-  const img = new Image();
-
-  const finish = () => {
-    if (handled || img.naturalWidth <= 0) return;
-    handled = true;
-    try {
-      onReady(img);
-    } catch (err) {
-      console.error(`[ArkaGod Assets] Failed processing ${src}:`, err);
-    }
-  };
-
-  img.onload = finish;
-  img.onerror = () => {
-    if (!retried) {
-      retried = true;
-      img.src = `${src}${src.includes('?') ? '&' : '?'}r=${Date.now()}`;
-    }
-  };
-
-  img.src = src;
-
-  if (img.complete && img.naturalWidth > 0) {
-    finish();
-  }
-}
-
 function buildDirectTransparentCanvas(
   img: HTMLImageElement,
   targetW: number,
@@ -319,111 +261,157 @@ function buildDirectTransparentCanvas(
   return c;
 }
 
+function loadImageOnce(key: string, src: string, onReady: (img: HTMLImageElement) => void): void {
+  if (requestedKeys.has(key)) return;
+  requestedKeys.add(key);
+
+  let handled = false;
+  let retried = false;
+  const img = new Image();
+
+  const finish = () => {
+    if (handled || img.naturalWidth <= 0) return;
+    handled = true;
+    try {
+      onReady(img);
+    } catch (err) {
+      console.error(`[GodBreaker Assets] Failed processing ${src}:`, err);
+    }
+  };
+
+  img.onload = finish;
+  img.onerror = () => {
+    if (!retried) {
+      retried = true;
+      img.src = `${src}${src.includes('?') ? '&' : '?'}r=${Date.now()}`;
+    } else {
+      requestedKeys.delete(key);
+    }
+  };
+
+  img.src = src;
+  if (img.complete && img.naturalWidth > 0) {
+    finish();
+  }
+}
+
+const BOSS_ASSET_SPECS: Partial<
+  Record<BossKind, { key: keyof LoadedAssets; src: string; directSize?: number }>
+> = {
+  zeus: { key: 'zeusBossMasked', src: './assets/zeus-boss.jpg' },
+  iris: { key: 'irisBossMasked', src: './assets/iris-boss.jpg' },
+  hades: { key: 'hadesBossMasked', src: './assets/hades-boss.jpg' },
+  poseidon: { key: 'poseidonBossMasked', src: './assets/poseidon-boss.jpg' },
+  athena: { key: 'athenaBossMasked', src: './assets/athena-boss.jpg' },
+  pazuzu: { key: 'pazuzuBossMasked', src: './assets/pazuzu-boss.jpg' },
+  ishtar: { key: 'ishtarBossMasked', src: './assets/ishtar-boss.jpg' },
+  gilgamesh: { key: 'gilgameshBossMasked', src: './assets/gilgamesh-boss.jpg' },
+  tiamat: { key: 'tiamatBossMasked', src: './assets/tiamat-boss.jpg' },
+  marduk: { key: 'mardukBossMasked', src: './assets/marduk-boss.jpg' },
+  vaelen: { key: 'vaelenBossMasked', src: './assets/vaelen-boss.jpg' },
+  soryn: { key: 'sorynBossMasked', src: './assets/soryn-boss.jpg' },
+  kaelor: { key: 'kaelorBossMasked', src: './assets/kaelor-arena.png', directSize: 360 },
+  nyra: { key: 'nyraBossMasked', src: './assets/nyra-arena.png', directSize: 360 },
+  archon_solis: {
+    key: 'archonSolisBossMasked',
+    src: './assets/archon-solis-arena.png',
+    directSize: 360,
+  },
+};
+
+export function getWorldBgAsset(worldId: GodThemeId): HTMLImageElement | null {
+  if (worldId === 'mesopotamia') {
+    if (!assets.mesopotamiaBg) {
+      loadImageOnce('bg:mesopotamia', './assets/mesopotamia-bg.jpg', (img) => {
+        assets.mesopotamiaBg = img;
+      });
+    }
+    return assets.mesopotamiaBg;
+  }
+  if (worldId === 'aethel') {
+    if (!assets.aethelBg) {
+      loadImageOnce('bg:aethel', './assets/aethel-bg.jpg', (img) => {
+        assets.aethelBg = img;
+      });
+    }
+    return assets.aethelBg;
+  }
+  if (!assets.zeusBg) {
+    loadImageOnce('bg:greece', './assets/zeus-bg.jpg', (img) => {
+      assets.zeusBg = img;
+    });
+  }
+  return assets.zeusBg;
+}
+
+export function getBossSpriteAsset(kind: BossKind): HTMLCanvasElement | null {
+  const spec = BOSS_ASSET_SPECS[kind];
+  if (!spec) return null;
+  const current = assets[spec.key] as HTMLCanvasElement | null;
+  if (!current) {
+    loadImageOnce(`boss:${kind}`, spec.src, (img) => {
+      const processed = spec.directSize
+        ? buildDirectTransparentCanvas(img, spec.directSize, spec.directSize)
+        : buildMaskedBossCanvas(img);
+      (assets as unknown as Record<string, HTMLCanvasElement | null>)[spec.key] = processed;
+    });
+  }
+  return current;
+}
+
+export function getPaddleSpriteAsset(skinId: PaddleSkinId): HTMLCanvasElement | null {
+  if (skinId === 'classic') {
+    if (!assets.classicPaddleRefMasked) {
+      loadImageOnce('paddle:classic', './assets/classic-paddle-ref.jpg', (img) => {
+        assets.classicPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
+      });
+    }
+    return assets.classicPaddleRefMasked;
+  }
+  if (skinId === 'thunder') {
+    if (!assets.zeusPaddleRefMasked) {
+      loadImageOnce('paddle:thunder', './assets/zeus-paddle-ref.jpg', (img) => {
+        assets.zeusPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
+      });
+    }
+    return assets.zeusPaddleRefMasked;
+  }
+  if (skinId === 'marduk') {
+    if (!assets.mardukPaddleRefMasked) {
+      loadImageOnce('paddle:marduk', './assets/marduk-paddle-ref.jpg', (img) => {
+        assets.mardukPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
+      });
+    }
+    return assets.mardukPaddleRefMasked;
+  }
+  if (skinId === 'solis') {
+    if (!assets.solisPaddleRefMasked) {
+      loadImageOnce('paddle:solis', './assets/solis-paddle-ref.svg', (img) => {
+        assets.solisPaddleRefMasked = buildDirectTransparentCanvas(img, 440, 120);
+      });
+    }
+    return assets.solisPaddleRefMasked;
+  }
+  return null;
+}
+
+export function getAthenaShieldAsset(): HTMLCanvasElement | null {
+  if (!assets.athenaShieldRefMasked) {
+    loadImageOnce('hazard:athena_shield', './assets/athena-shield-ref.jpg', (img) => {
+      assets.athenaShieldRefMasked = buildMaskedCroppedSpriteCanvas(img, 560);
+    });
+  }
+  return assets.athenaShieldRefMasked;
+}
+
+/**
+ * Lightweight boot warm-up: only primes the default classical paddle (~21 KB).
+ * All pantheon backgrounds, bosses, extra paddles, and Athena's shield load lazily on demand!
+ */
 export function initAssets(): void {
   if (initialized) return;
   initialized = true;
-
-  loadImageSafe('./assets/zeus-bg.jpg', (img) => {
-    assets.zeusBg = img;
-  });
-
-  loadImageSafe('./assets/mesopotamia-bg.jpg', (img) => {
-    assets.mesopotamiaBg = img;
-  });
-
-  loadImageSafe('./assets/aethel-bg.jpg', (img) => {
-    assets.aethelBg = img;
-  });
-
-  loadImageSafe('./assets/vaelen-boss.jpg', (img) => {
-    assets.vaelenBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/soryn-boss.jpg', (img) => {
-    assets.sorynBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/kaelor-arena.png', (img) => {
-    assets.kaelorBossMasked = buildDirectTransparentCanvas(img, 360, 360);
-  });
-
-  loadImageSafe('./assets/nyra-arena.png', (img) => {
-    assets.nyraBossMasked = buildDirectTransparentCanvas(img, 360, 360);
-  });
-
-  loadImageSafe('./assets/archon-solis-arena.png', (img) => {
-    assets.archonSolisBossMasked = buildDirectTransparentCanvas(img, 360, 360);
-  });
-
-  loadImageSafe('./assets/solis-paddle-ref.svg', (img) => {
-    assets.solisPaddleRefMasked = buildDirectTransparentCanvas(img, 440, 120);
-  });
-
-  loadImageSafe('./assets/pazuzu-boss.jpg', (img) => {
-    assets.pazuzuBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/ishtar-boss.jpg', (img) => {
-    assets.ishtarBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/gilgamesh-boss.jpg', (img) => {
-    assets.gilgameshBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/tiamat-boss.jpg', (img) => {
-    assets.tiamatBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/marduk-boss.jpg', (img) => {
-    assets.mardukBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/zeus-boss.jpg', (img) => {
-    assets.zeusBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/final-boss-greece.jpg', (img) => {
-    assets.finalBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/iris-boss.jpg', (img) => {
-    assets.irisBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/hades-boss.jpg', (img) => {
-    assets.hadesBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/poseidon-boss.jpg', (img) => {
-    assets.poseidonBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/athena-boss.jpg', (img) => {
-    assets.athenaBossMasked = buildMaskedBossCanvas(img);
-  });
-
-  loadImageSafe('./assets/classic-paddle-ref.jpg', (img) => {
-    assets.classicPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
-  });
-
-  loadImageSafe('./assets/zeus-paddle-ref.jpg', (img) => {
-    assets.zeusPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
-  });
-
-  loadImageSafe('./assets/marduk-paddle-ref.jpg', (img) => {
-    assets.mardukPaddleRefMasked = buildMaskedCroppedSpriteCanvas(img, 440);
-  });
-
-  loadImageSafe('./assets/athena-shield-ref.jpg', (img) => {
-    assets.athenaShieldRefMasked = buildMaskedCroppedSpriteCanvas(img, 560);
-  });
-
-  for (const variant of BRICK_VARIANTS) {
-    loadImageSafe(`./assets/bricks/${variant}.png`, (img) => {
-      assets.brickSprites[variant] = img;
-    });
-  }
+  getPaddleSpriteAsset('classic');
 }
 
 export function getAssets(): LoadedAssets {

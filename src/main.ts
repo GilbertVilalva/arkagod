@@ -108,6 +108,23 @@ class ArkagodApp {
   private pendingCloudTransitionStageId: string | null = null;
   private lastHud: HudSnapshot | null = null;
   private lastRenderedBossBarKey = '';
+  private lastHudLevelText = '';
+  private lastHudPouch = -1;
+  private lastHudLives = -1;
+  private lastHudEffectsKey = '';
+  private lastShowPreLaunchArrows: boolean | null = null;
+  private hudDom: {
+    levelEl: HTMLElement | null;
+    pouchEl: HTMLElement | null;
+    livesEl: HTMLElement | null;
+    bossBar: HTMLElement | null;
+    bossName: HTMLElement | null;
+    bossHpSquares: HTMLElement | null;
+    effectsStrip: HTMLElement | null;
+    prevPaddleBtn: HTMLButtonElement | null;
+    nextPaddleBtn: HTMLButtonElement | null;
+    modalSlot: HTMLElement | null;
+  } | null = null;
   private lastRunLoot = 0;
   private bankedRunLoot = 0;
   private gameOverVisitsInRun = 0;
@@ -2316,6 +2333,12 @@ class ArkagodApp {
 
   private renderPlayScreen(): void {
     this.lastRenderedBossBarKey = '';
+    this.lastHudLevelText = '';
+    this.lastHudPouch = -1;
+    this.lastHudLives = -1;
+    this.lastHudEffectsKey = '';
+    this.lastShowPreLaunchArrows = null;
+    this.hudDom = null;
     this.root.innerHTML = `
       <div class="phone-shell">
         <div class="play-screen">
@@ -2402,33 +2425,64 @@ class ArkagodApp {
   }
 
   private updateHudDom(hud: HudSnapshot): void {
-    const levelEl = this.root.querySelector('#hud-level');
-    const pouchEl = this.root.querySelector('#hud-pouch');
-    const livesEl = this.root.querySelector('#hud-lives');
-    const badgesEl = this.root.querySelector('#hud-badges');
-    const bossBar = this.root.querySelector<HTMLElement>('#boss-bar');
-    const bossName = this.root.querySelector('#boss-name');
-    const bossHpSquares = this.root.querySelector<HTMLElement>('#boss-hp-squares');
-    const effectsStrip = this.root.querySelector('#effects-strip');
+    if (!this.hudDom || !this.hudDom.levelEl?.isConnected) {
+      this.hudDom = {
+        levelEl: this.root.querySelector<HTMLElement>('#hud-level'),
+        pouchEl: this.root.querySelector<HTMLElement>('#hud-pouch'),
+        livesEl: this.root.querySelector<HTMLElement>('#hud-lives'),
+        bossBar: this.root.querySelector<HTMLElement>('#boss-bar'),
+        bossName: this.root.querySelector<HTMLElement>('#boss-name'),
+        bossHpSquares: this.root.querySelector<HTMLElement>('#boss-hp-squares'),
+        effectsStrip: this.root.querySelector<HTMLElement>('#effects-strip'),
+        prevPaddleBtn: this.root.querySelector<HTMLButtonElement>('#paddle-prev-btn'),
+        nextPaddleBtn: this.root.querySelector<HTMLButtonElement>('#paddle-next-btn'),
+        modalSlot: this.root.querySelector<HTMLElement>('#modal-slot'),
+      };
+    }
+
+    const {
+      levelEl,
+      pouchEl,
+      livesEl,
+      bossBar,
+      bossName,
+      bossHpSquares,
+      effectsStrip,
+      prevPaddleBtn,
+      nextPaddleBtn,
+      modalSlot,
+    } = this.hudDom;
 
     if (levelEl) {
-      levelEl.textContent = hud.abyssTier
+      const levelText = hud.abyssTier
         ? `ABISMO T${hud.abyssTier} • ${hud.abyssBossActive ? '⚔' : hud.abyssPaused ? '⏸' : '⬇'} ${hud.abyssDepthMeters ?? 0}m`
         : hud.encounterKind === 'final_boss'
           ? `FASE 100 • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
+      if (levelText !== this.lastHudLevelText) {
+        this.lastHudLevelText = levelText;
+        levelEl.textContent = levelText;
+      }
     }
-    if (pouchEl) pouchEl.textContent = `💰 ${hud.runLoot.toLocaleString('pt-BR')}`;
-    if (livesEl) livesEl.textContent = '♥'.repeat(Math.max(0, hud.lives));
+    if (pouchEl && hud.runLoot !== this.lastHudPouch) {
+      this.lastHudPouch = hud.runLoot;
+      pouchEl.textContent = `💰 ${hud.runLoot.toLocaleString('pt-BR')}`;
+    }
+    if (livesEl && hud.lives !== this.lastHudLives) {
+      this.lastHudLives = hud.lives;
+      livesEl.textContent = '♥'.repeat(Math.max(0, hud.lives));
+    }
 
     // Pre-launch Paddle Selector Arrows: visible ONLY before launch AND when 2+ paddles are unlocked!
-    const prevPaddleBtn = this.root.querySelector<HTMLButtonElement>('#paddle-prev-btn');
-    const nextPaddleBtn = this.root.querySelector<HTMLButtonElement>('#paddle-next-btn');
     const unlockedPaddleCount = PADDLE_SKINS.filter((p) => isPaddleUnlocked(this.save, p.id)).length;
     const showPreLaunchArrows =
       hud.preLaunch && hud.status === 'playing' && unlockedPaddleCount > 1;
-    if (prevPaddleBtn) prevPaddleBtn.style.display = showPreLaunchArrows ? 'flex' : 'none';
-    if (nextPaddleBtn) nextPaddleBtn.style.display = showPreLaunchArrows ? 'flex' : 'none';
+    if (showPreLaunchArrows !== this.lastShowPreLaunchArrows) {
+      this.lastShowPreLaunchArrows = showPreLaunchArrows;
+      const disp = showPreLaunchArrows ? 'flex' : 'none';
+      if (prevPaddleBtn) prevPaddleBtn.style.display = disp;
+      if (nextPaddleBtn) nextPaddleBtn.style.display = disp;
+    }
 
     if ((!hud.preLaunch || hud.status !== 'playing') && this.ballPickerOpen) {
       this.ballPickerOpen = false;
@@ -2436,13 +2490,9 @@ class ArkagodApp {
       this.renderBallPickerOverlay();
     }
 
-    if (badgesEl) {
-      badgesEl.innerHTML = '';
-    }
-
     if (bossBar && bossName && bossHpSquares) {
       if (hud.bossName && hud.bossMaxHp > 0) {
-        bossBar.style.display = 'flex';
+        if (bossBar.style.display !== 'flex') bossBar.style.display = 'flex';
         const barKey = `${hud.bossName}|${hud.bossHp}|${hud.bossMaxHp}`;
         if (this.lastRenderedBossBarKey !== barKey) {
           this.lastRenderedBossBarKey = barKey;
@@ -2454,30 +2504,33 @@ class ArkagodApp {
           bossHpSquares.dataset.maxHits = String(model.maxHits);
           bossHpSquares.innerHTML = buildBossHpSquaresMarkup(hud.bossHp, hud.bossMaxHp);
         }
-      } else {
+      } else if (this.lastRenderedBossBarKey !== '' || bossBar.style.display !== 'none') {
         bossBar.style.display = 'none';
         this.lastRenderedBossBarKey = '';
       }
     }
 
     if (effectsStrip) {
-      effectsStrip.innerHTML = hud.activeEffects
-        .map((eff) => {
-          const meta = POWERUP_META[eff.type];
-          return `
-            <span class="effect-pill" style="color:${meta.color}">
-              ${meta.short} ${Math.ceil(eff.remaining)}s
-            </span>
-          `;
-        })
-        .join('');
+      const effectsKey = hud.activeEffects
+        .map((eff) => `${eff.type}:${Math.ceil(eff.remaining)}`)
+        .join('|');
+      if (effectsKey !== this.lastHudEffectsKey) {
+        this.lastHudEffectsKey = effectsKey;
+        effectsStrip.innerHTML = hud.activeEffects
+          .map((eff) => {
+            const meta = POWERUP_META[eff.type];
+            return `<span class="effect-pill" style="color:${meta.color}">${meta.short} ${Math.ceil(eff.remaining)}s</span>`;
+          })
+          .join('');
+      }
     }
 
-    const modalSlot = this.root.querySelector('#modal-slot');
     if (!modalSlot || this.dialogueOpen) return;
 
     if (hud.status === 'playing') {
-      modalSlot.innerHTML = '';
+      if (modalSlot.childElementCount > 0) {
+        modalSlot.innerHTML = '';
+      }
     } else if (hud.status === 'paused' && !modalSlot.querySelector('[data-modal="paused"]')) {
       this.renderModalOverlay(hud);
     }

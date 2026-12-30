@@ -1,5 +1,10 @@
 import { computeBallEclipseVisibility, computeBrickVisibilityAlpha } from './aethelBosses';
-import { getAssets } from './assets';
+import {
+  getAthenaShieldAsset,
+  getBossSpriteAsset,
+  getPaddleSpriteAsset,
+  getWorldBgAsset,
+} from './assets';
 import { resolveBrickVariant } from './brickTextures';
 import { getPaddleSkin } from './loadout';
 import { sampleUrukChainPoint } from './mesopotamiaBosses';
@@ -128,7 +133,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawDestinyProximityIndicator(ctx, state.destinyProximity, time);
   }
 
-  // 1c. Mesopotamian Final Boss / Phase — Arena Reorganization Decree Overlay (beneath moving bricks!)
+  // 1c. Mesopotamian Final Boss / Phase â€” Arena Reorganization Decree Overlay (beneath moving bricks!)
   if (state.arenaReorg) {
     drawArenaReorganizationOverlay(ctx, state.arenaReorg, time);
   }
@@ -136,7 +141,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawMardukConvergenceOverlay(ctx, state.mardukConvergence, time);
   }
 
-  // 2. Shield barrier (Barreira do Olimpo — tracks elevated paddle when tide rises!)
+  // 2. Shield barrier (Barreira do Olimpo â€” tracks elevated paddle when tide rises!)
   if (state.shieldActive) {
     const shieldY = Math.min(WORLD_H - 16, state.paddle.y + state.paddle.height + 12);
     drawShieldBarrier(ctx, time, state.shieldRemaining, shieldY);
@@ -149,7 +154,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
   }
 
-  // 1d. Archon Solis — Relógio de Coroa celestial astrolabe ring (beneath bricks!)
+  // 1d. Archon Solis â€” RelÃ³gio de Coroa celestial astrolabe ring (beneath bricks!)
   const crownClock = state.boss?.crownClockState ?? null;
   if (crownClock && crownClock.fsmState !== 'idle') {
     drawArchonCrownClockRing(ctx, crownClock, time);
@@ -161,7 +166,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     (state.activePoolPower?.id === 'nyra_ash_tide' ? state.activePoolPower.visibilityEclipse : null) ??
     null;
 
-  // 4. Bricks — first cast deep Ancient-Bricks rock overhang shadow, then render interlocking stone/crystal tiles!
+  // 4. Bricks â€” first cast deep Ancient-Bricks rock overhang shadow, then render interlocking stone/crystal tiles!
   ctx.save();
   ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   for (const brick of state.bricks) {
@@ -193,7 +198,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
   }
 
-  // 5. Boss (Zeus / Íris / Hades) & Sub-Boss Arena Mechanics (drawn beneath #FFFFFF orb!)
+  // 5. Boss (Zeus / Ãris / Hades) & Sub-Boss Arena Mechanics (drawn beneath #FFFFFF orb!)
   if (state.boss) {
     drawBoss(ctx, state.boss, time);
     if (state.boss.irisState) {
@@ -244,7 +249,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
   }
 
-  // 5b. Sculpted Babylonian Narrowing Walls (`IshtarWallController` / `ArenaBoundsController` — ALWAYS material!)
+  // 5b. Sculpted Babylonian Narrowing Walls (`IshtarWallController` / `ArenaBoundsController` â€” ALWAYS material!)
   if (state.arenaWalls && state.arenaWalls.activeSolid) {
     drawChaosWalls(ctx, state.arenaWalls);
   }
@@ -294,7 +299,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawBossProjectile(ctx, proj, time);
   }
 
-  // 7. Power-ups & Mythological Loot Drops (Dracmas & Fragmentos de Éter)
+  // 7. Power-ups & Mythological Loot Drops (Dracmas & Fragmentos de Ã‰ter)
   for (const drop of state.lootDrops) {
     drawLootDrop(ctx, drop);
   }
@@ -316,7 +321,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
   }
 
-  // 9. Paddle (Égide customizada + barrinha interna de carregamento do poder)
+  // 9. Paddle (Ã‰gide customizada + barrinha interna de carregamento do poder)
   drawPaddle(
     ctx,
     state.paddle,
@@ -329,7 +334,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     time
   );
 
-  // 9b. Tábuas do Destino — Paddle Inversion Seal & Flash Feedback (`NORMAL` vs `INVERTIDO`)
+  // 9b. TÃ¡buas do Destino â€” Paddle Inversion Seal & Flash Feedback (`NORMAL` vs `INVERTIDO`)
   if (state.paddleInversion && (state.paddleInversion.inverted || state.paddleInversion.flashTimer > 0)) {
     drawPaddleInversionOverlay(ctx, state.paddle, state.paddleInversion, time);
   }
@@ -337,7 +342,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     drawBottomReversalFlashes(ctx, state.bottomReversalFlashes, time);
   }
 
-  // 10. Balls (Orbes Divinos — ficam INVISÍVEIS ao atravessar as Zonas de Eclipse de Nyra!)
+  // 10. Balls (Orbes Divinos â€” ficam INVISÃVEIS ao atravessar as Zonas de Eclipse de Nyra!)
   if (!state.hideRestingBall) {
     const endingFade = state.stageEnding
       ? Math.max(0.14, 1 - state.stageEnding.progress * 1.05)
@@ -353,7 +358,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     }
   }
 
-  // 10b. Nyra — Zonas de Eclipse bem definidas em diversos pontos do mapa (desenhadas sobre a arena!)
+  // 10b. Nyra â€” Zonas de Eclipse bem definidas em diversos pontos do mapa (desenhadas sobre a arena!)
   if (activeVisibilityEclipse) {
     const msNyra = state.boss?.mesopotamiaState;
     const poolNyra = state.activePoolPower?.id === 'nyra_ash_tide' ? state.activePoolPower : null;
@@ -402,7 +407,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.restore();
   }
 
-  // 15. Clean launch hint (no paddle/orb text names — purely visual identity!)
+  // 15. Clean launch hint (no paddle/orb text names â€” purely visual identity!)
   if (state.launchHint) {
     const pulse = 0.55 + 0.45 * Math.sin(time * 4.5);
     ctx.save();
@@ -411,7 +416,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffe9a8';
     ctx.fillText(
-      state.preLaunch ? 'TOQUE ACIMA PARA LANÇAR' : 'TOQUE PARA LANÇAR',
+      state.preLaunch ? 'TOQUE ACIMA PARA LANÃ‡AR' : 'TOQUE PARA LANÃ‡AR',
       WORLD_W / 2,
       state.paddle.y - 44
     );
@@ -514,6 +519,60 @@ function drawStageEndingOutro(
   ctx.restore();
 }
 
+const arenaBgCache = new Map<string, HTMLCanvasElement>();
+
+function getCachedArenaBg(
+  worldId: string,
+  activeBg: HTMLImageElement,
+  isMesopotamia: boolean,
+  isDarkSubBossStage: boolean
+): HTMLCanvasElement {
+  const key = `${worldId}:${isDarkSubBossStage ? 1 : 0}`;
+  const cached = arenaBgCache.get(key);
+  if (cached) return cached;
+
+  const pad = 20;
+  const cw = WORLD_W + pad * 2;
+  const ch = WORLD_H + pad * 2;
+  const off = document.createElement('canvas');
+  off.width = cw;
+  off.height = ch;
+  const octx = off.getContext('2d');
+  if (!octx) return off;
+
+  octx.fillStyle = isMesopotamia ? '#140F0A' : isDarkSubBossStage ? '#080D1A' : '#0B132B';
+  octx.fillRect(0, 0, cw, ch);
+
+  const scale = Math.max(
+    (WORLD_W + 24) / activeBg.naturalWidth,
+    (WORLD_H + 24) / activeBg.naturalHeight
+  );
+  const dw = activeBg.naturalWidth * scale;
+  const dh = activeBg.naturalHeight * scale;
+  const dx = pad + (WORLD_W - dw) / 2;
+  const dy = pad + (WORLD_H - dh) / 2;
+
+  octx.globalAlpha = isMesopotamia ? 0.42 : 0.46;
+  octx.drawImage(activeBg, dx, dy, dw, dh);
+  octx.globalAlpha = 1;
+
+  const veil = octx.createLinearGradient(0, pad, 0, pad + WORLD_H);
+  if (isMesopotamia) {
+    veil.addColorStop(0, 'rgba(18, 12, 7, 0.62)');
+    veil.addColorStop(0.5, 'rgba(20, 15, 10, 0.52)');
+    veil.addColorStop(1, 'rgba(14, 10, 6, 0.74)');
+  } else {
+    veil.addColorStop(0, 'rgba(11, 19, 43, 0.62)');
+    veil.addColorStop(0.5, 'rgba(11, 19, 43, 0.52)');
+    veil.addColorStop(1, 'rgba(11, 19, 43, 0.72)');
+  }
+  octx.fillStyle = veil;
+  octx.fillRect(0, 0, cw, ch);
+
+  arenaBgCache.set(key, off);
+  return off;
+}
+
 function drawZeusBackdrop(
   ctx: CanvasRenderingContext2D,
   level: LevelDef,
@@ -522,10 +581,8 @@ function drawZeusBackdrop(
   strikes: SkyLightningStrike[]
 ): void {
   const { palette } = level;
-  const { zeusBg, mesopotamiaBg, aethelBg } = getAssets();
+  const activeBg = getWorldBgAsset(level.worldId);
   const isMesopotamia = level.worldId === 'mesopotamia';
-  const isAethel = level.worldId === 'aethel';
-  const activeBg = isMesopotamia ? mesopotamiaBg : isAethel ? aethelBg : zeusBg;
 
   // High-contrast dark pantheon base (#080D1A / #0B132B for Greece; #140F0A for Mesopotamia)
   const isDarkSubBossStage =
@@ -537,43 +594,24 @@ function drawZeusBackdrop(
     level.boss?.kind === 'ishtar' ||
     level.boss?.kind === 'gilgamesh' ||
     level.boss?.kind === 'tiamat';
-  ctx.fillStyle = isMesopotamia ? '#140F0A' : isDarkSubBossStage ? '#080D1A' : '#0B132B';
-  ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
 
   // Distant subtle sheet-lightning / ziggurat brazier glow
   const ambientPulse = Math.max(0, Math.sin(time * 0.7) * Math.sin(time * 3.1) - 0.84) * 2.5;
   const flashIntensity = Math.min(0.45, skyFlash * 0.35 + ambientPulse * 0.16);
 
   if (activeBg && activeBg.complete && activeBg.naturalWidth > 0) {
-    // Draw low-saturation dark temple/ziggurat backdrop for maximum mobile readability
-    const scale = Math.max(
-      (WORLD_W + 24) / activeBg.naturalWidth,
-      (WORLD_H + 24) / activeBg.naturalHeight
-    );
-    const dw = activeBg.naturalWidth * scale;
-    const dh = activeBg.naturalHeight * scale;
-    const dx = (WORLD_W - dw) / 2;
-    const dy = (WORLD_H - dh) / 2;
-
-    ctx.save();
-    ctx.globalAlpha = isMesopotamia ? 0.42 : 0.46;
-    ctx.drawImage(activeBg, dx, dy, dw, dh);
-    ctx.restore();
-
-    // Deep low-saturation veil so glowing bricks, white ball & golden trail pop crisply
-    const veil = ctx.createLinearGradient(0, 0, 0, WORLD_H);
-    if (isMesopotamia) {
-      veil.addColorStop(0, `rgba(18, 12, 7, ${0.62 - flashIntensity * 0.1})`);
-      veil.addColorStop(0.5, `rgba(20, 15, 10, ${0.52 - flashIntensity * 0.08})`);
-      veil.addColorStop(1, 'rgba(14, 10, 6, 0.74)');
-    } else {
-      veil.addColorStop(0, `rgba(11, 19, 43, ${0.62 - flashIntensity * 0.12})`);
-      veil.addColorStop(0.5, `rgba(11, 19, 43, ${0.52 - flashIntensity * 0.08})`);
-      veil.addColorStop(1, 'rgba(11, 19, 43, 0.72)');
+    // Pre-baked offscreen backdrop + veil -> 1 GPU drawImage/frame (zero per-frame gradient/scaling!)
+    const cachedBg = getCachedArenaBg(level.worldId, activeBg, isMesopotamia, isDarkSubBossStage);
+    ctx.drawImage(cachedBg, -20, -20);
+    if (flashIntensity > 0.04) {
+      ctx.fillStyle = isMesopotamia
+        ? `rgba(245, 190, 110, ${(flashIntensity * 0.12).toFixed(3)})`
+        : `rgba(140, 215, 255, ${(flashIntensity * 0.12).toFixed(3)})`;
+      ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
     }
-    ctx.fillStyle = veil;
-    ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
   } else {
+    ctx.fillStyle = isMesopotamia ? '#140F0A' : isDarkSubBossStage ? '#080D1A' : '#0B132B';
+    ctx.fillRect(-20, -20, WORLD_W + 40, WORLD_H + 40);
     // Low-saturation fallback while image loads
     const bg = ctx.createLinearGradient(0, 0, 0, WORLD_H);
     bg.addColorStop(0, isMesopotamia ? '#0D0906' : '#070d1f');
@@ -758,17 +796,21 @@ function drawStormClouds(
 
 function drawOlympusMotes(ctx: CanvasRenderingContext2D, time: number, seed: number): void {
   ctx.save();
-  for (let i = 0; i < 26; i++) {
-    const px = ((i * 79 + seed * 37) % (WORLD_W - 24)) + 12;
-    const basePy = ((i * 137 + seed * 83) % (WORLD_H - 90)) + 40;
-    const py = ((basePy - time * (6 + (i % 4) * 3)) % (WORLD_H - 80) + (WORLD_H - 80)) % (WORLD_H - 80) + 40;
-    const twinkle = 0.18 + 0.42 * Math.abs(Math.sin(time * (1.2 + (i % 3) * 0.5) + i));
-    const r = i % 5 === 0 ? 1.7 : 1.05;
-    ctx.globalAlpha = twinkle;
-    ctx.fillStyle = i % 2 === 0 ? '#ffe58f' : '#8ce9ff';
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Batched by color (2 fillStyle assignments instead of 26!)
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.fillStyle = pass === 0 ? '#ffe58f' : '#8ce9ff';
+    for (let i = pass; i < 20; i += 2) {
+      const px = ((i * 79 + seed * 37) % (WORLD_W - 24)) + 12;
+      const basePy = ((i * 137 + seed * 83) % (WORLD_H - 90)) + 40;
+      const py =
+        (((basePy - time * (6 + (i % 4) * 3)) % (WORLD_H - 80)) + (WORLD_H - 80)) % (WORLD_H - 80) +
+        40;
+      ctx.globalAlpha = 0.18 + 0.4 * Math.abs(Math.sin(time * (1.2 + (i % 3) * 0.5) + i));
+      const r = i % 5 === 0 ? 1.7 : 1.05;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -873,7 +915,6 @@ function drawSkyLightningBolt(ctx: CanvasRenderingContext2D, strike: SkyLightnin
 
   // Outer electric blue-gold halo
   ctx.strokeStyle = '#6be4ff';
-  ctx.shadowColor = '#ffd94a';
   ctx.lineWidth = strike.width * 0.52;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1292,20 +1333,10 @@ function drawPaddle(
     ctx.restore();
   }
 
-  const loadedAssets = getAssets();
-  const classicalBossSprite =
-    skinId === 'classic'
-      ? loadedAssets.classicPaddleRefMasked
-      : skinId === 'thunder'
-        ? loadedAssets.zeusPaddleRefMasked
-        : skinId === 'marduk'
-          ? loadedAssets.mardukPaddleRefMasked
-          : skinId === 'solis'
-            ? loadedAssets.solisPaddleRefMasked
-            : null;
+  const classicalBossSprite = getPaddleSpriteAsset(skinId);
   if (classicalBossSprite && paddle.stunTimer <= 0) {
     // Unified Classical V-Notch Architecture rendered in ONE seamless draw call with STRICT FIXED
-    // vertical height (`FIXED_SPRITE_H = 26`, `scaleY = 1`) — zero slice seams, zero vertical growth!
+    // vertical height (`FIXED_SPRITE_H = 26`, `scaleY = 1`) â€” zero slice seams, zero vertical growth!
     const FIXED_SPRITE_H = 26;
     const drawW = w + 8;
     const drawH = FIXED_SPRITE_H;
@@ -1331,14 +1362,6 @@ function drawPaddle(
           : skinId === 'marduk'
             ? 'rgba(255, 244, 204, 0.86)'
             : 'rgba(255, 255, 255, 0.72)';
-    ctx.shadowColor =
-      skinId === 'thunder'
-        ? '#00D4FF'
-        : skinId === 'solis'
-          ? '#F5B942'
-          : skinId === 'marduk'
-            ? '#F59E0B'
-            : '#F5C542';
     ctx.lineWidth = 1.8;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1448,7 +1471,6 @@ function drawPaddle(
             ? '#FF3B30'
             : '#F5C542';
     ctx.strokeStyle = topGlowColor;
-    ctx.shadowColor = topGlowColor;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1457,7 +1479,6 @@ function drawPaddle(
     ctx.stroke();
 
     ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowColor = '#FFFFFF';
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.restore();
@@ -1467,7 +1488,6 @@ function drawPaddle(
   if (!classicalBossSprite && skinId === 'thunder') {
     // Twin crackling lightning coils at the ends
     ctx.strokeStyle = '#9cf5ff';
-    ctx.shadowColor = '#4ac6ff';
     ctx.lineWidth = 1.6;
     for (const side of [-1, 1]) {
       const tx = cx + side * (w * 0.44);
@@ -1480,7 +1500,6 @@ function drawPaddle(
     // Glowing molten magma vents & flickering flame tips on the edges
     const glow = 0.6 + 0.4 * Math.sin(time * 12);
     ctx.fillStyle = `rgba(255, 168, 56, ${glow})`;
-    ctx.shadowColor = '#ff5a1f';
     for (const side of [-1, 1]) {
       const fx = cx + side * (w * 0.43);
       ctx.beginPath();
@@ -1493,7 +1512,6 @@ function drawPaddle(
   } else if (skinId === 'frost') {
     // Faceted ice crystal spires on corners
     ctx.fillStyle = '#d9fbff';
-    ctx.shadowColor = '#67d8ff';
     for (const side of [-1, 1]) {
       const ix = cx + side * (w * 0.43);
       ctx.beginPath();
@@ -1579,7 +1597,6 @@ function drawPaddle(
         ctx.fillRect(cxCell - 5, barY + barH - 1, cellW + 10, 14);
 
         ctx.globalAlpha = powerReady ? 0.22 + readyBlink * 0.78 : 1;
-        ctx.shadowColor = powerReady && readyBlink > 0.7 ? '#FFFFFF' : skin.accent;
         ctx.fillStyle =
           powerReady && readyBlink > 0.72
             ? '#FFFFFF'
@@ -1631,7 +1648,6 @@ function drawPaddle(
   // Crackling electric arcs dancing across paddle while stunned
   if (paddle.stunTimer > 0) {
     ctx.strokeStyle = '#fff5b8';
-    ctx.shadowColor = '#5ce1ff';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(left + 4, top + h / 2);
@@ -1724,7 +1740,7 @@ function drawBall(
     grad.addColorStop(1, '#090E24');
     rimColor = '#7DE8FF';
   } else {
-    // steel (Aço)
+    // steel (AÃ§o)
     grad.addColorStop(0, '#FFFFFF');
     grad.addColorStop(0.28, '#DCE5F2');
     grad.addColorStop(0.62, '#7C8EA6');
@@ -1752,7 +1768,7 @@ function drawBall(
   ctx.fill();
   ctx.restore();
 
-  // Matching internal emblem for Trovão & Marduk (clean, inside sphere — no outer effects!)
+  // Matching internal emblem for TrovÃ£o & Marduk (clean, inside sphere â€” no outer effects!)
   if (!ball.fireball && skinId === 'storm') {
     ctx.save();
     ctx.strokeStyle = 'rgba(230, 252, 255, 0.9)';
@@ -1797,41 +1813,55 @@ function drawBall(
   ctx.restore();
 }
 
+let drachmaCoinSprite: HTMLCanvasElement | null = null;
+
+function getCachedDrachmaSprite(): HTMLCanvasElement {
+  if (drachmaCoinSprite) return drachmaCoinSprite;
+  const size = 36;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const octx = c.getContext('2d');
+  if (octx) {
+    const cx = size / 2;
+    const r = size / 2 - 2;
+    const g = octx.createRadialGradient(cx - r * 0.3, cx - r * 0.3, 1, cx, cx, r);
+    g.addColorStop(0, '#fff7cc');
+    g.addColorStop(0.55, '#e8b338');
+    g.addColorStop(1, '#8c5a10');
+    octx.fillStyle = g;
+    octx.beginPath();
+    octx.arc(cx, cx, r, 0, Math.PI * 2);
+    octx.fill();
+
+    octx.strokeStyle = '#fff1b3';
+    octx.lineWidth = 2;
+    octx.stroke();
+
+    octx.fillStyle = 'rgba(110, 68, 12, 0.7)';
+    octx.beginPath();
+    octx.arc(cx, cx, r * 0.36, 0, Math.PI * 2);
+    octx.fill();
+  }
+  drachmaCoinSprite = c;
+  return c;
+}
+
 function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
   ctx.save();
   ctx.translate(drop.x, drop.y);
 
   if (drop.kind === 'drachma') {
-    // 3D spinning antique Greek gold Drachma coin!
+    // 3D spinning antique Greek gold Drachma coin (pre-baked 2x sprite â€” zero per-coin gradients!)
     const spinW = Math.max(0.28, Math.abs(Math.cos(drop.spin)));
     const r = drop.radius;
-    ctx.shadowColor = 'rgba(245, 199, 73, 0.8)';
     ctx.scale(spinW, 1);
-
-    const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 1, 0, 0, r);
-    g.addColorStop(0, '#fff7cc');
-    g.addColorStop(0.55, '#e8b338');
-    g.addColorStop(1, '#8c5a10');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = '#fff1b3';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    // Inner Greek coin relief dot
-    ctx.fillStyle = 'rgba(110, 68, 12, 0.7)';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.drawImage(getCachedDrachmaSprite(), -r - 1, -r - 1, (r + 1) * 2, (r + 1) * 2);
   } else if (drop.kind === 'abyss_ingot') {
     // Uncommon Abyss Drop: 3D beveled Gold Bullion Ingot (+15 base gold)
     const r = drop.radius;
     const tilt = Math.sin(drop.spin * 0.75) * 0.22;
     ctx.rotate(tilt);
-    ctx.shadowColor = 'rgba(245, 197, 66, 0.85)';
 
     // Trapezoid bullion base
     const g = ctx.createLinearGradient(-r, -r * 0.6, r, r * 0.6);
@@ -1882,7 +1912,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.shadowColor = 'rgba(56, 189, 248, 0.9)';
 
     const g = ctx.createLinearGradient(-r * 0.7, -r, r * 0.7, r);
     g.addColorStop(0, '#FFF6C4');
@@ -1952,7 +1981,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     }
     ctx.restore();
 
-    ctx.shadowColor = 'rgba(255, 217, 84, 0.98)';
 
     const g = ctx.createLinearGradient(-r, -r * 0.7, r, r * 0.7);
     g.addColorStop(0, '#FFF9CC');
@@ -1992,7 +2020,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     // Faceted glowing Olympian Ether Crystal Shard!
     const r = drop.radius;
     ctx.rotate(Math.sin(drop.spin * 0.7) * 0.35);
-    ctx.shadowColor = drop.color;
 
     // Outer crystal facet
     ctx.fillStyle = drop.color;
@@ -2173,27 +2200,11 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     boss.kind === 'tiamat';
   const isMarduk = boss.kind === 'marduk';
   const charge = boss.chargeProgress;
-  const {
-    zeusBossMasked,
-    irisBossMasked,
-    hadesBossMasked,
-    poseidonBossMasked,
-    athenaBossMasked,
-    pazuzuBossMasked,
-    ishtarBossMasked,
-    gilgameshBossMasked,
-    tiamatBossMasked,
-    mardukBossMasked,
-    vaelenBossMasked,
-    sorynBossMasked,
-    kaelorBossMasked,
-    nyraBossMasked,
-    archonSolisBossMasked,
-  } = getAssets();
+  const bossSprite = getBossSpriteAsset(boss.kind);
 
   ctx.translate(cx, cy);
 
-  // 1. Atmospheric Aura — GPU-fast translucent halos (ZERO per-frame RadialGradients on Zeus clouds/aura!)
+  // 1. Atmospheric Aura â€” GPU-fast translucent halos (ZERO per-frame RadialGradients on Zeus clouds/aura!)
   if (boss.kind === 'zeus') {
     const cloudDrift = Math.sin(time * 1.4) * 6;
     ctx.fillStyle = 'rgba(13, 24, 52, 0.36)';
@@ -2249,7 +2260,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     const prim = boss.kind === 'marduk' ? '#F59E0B' : '#00D4FF';
     const hot = boss.kind === 'marduk' ? '#14B8A6' : '#F5C542';
     ctx.strokeStyle = charge > 0.65 ? hot : prim;
-    ctx.shadowColor = prim;
     ctx.globalAlpha = charge * 0.78 * telPulse;
     ctx.lineWidth = 1.6 + charge * 1.4;
     ctx.beginPath();
@@ -2309,45 +2319,59 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     }
   };
 
-  if (boss.kind === 'iris' && irisBossMasked) {
-    drawBossSpriteFast(irisBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.16 : 0));
-  } else if (boss.kind === 'hades' && hadesBossMasked) {
-    drawBossSpriteFast(hadesBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.15 : 0));
-  } else if (boss.kind === 'poseidon' && poseidonBossMasked) {
-    drawBossSpriteFast(poseidonBossMasked, 148, boss.hitFlash * 0.65);
-  } else if (boss.kind === 'athena' && athenaBossMasked) {
-    drawBossSpriteFast(athenaBossMasked, 148, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'pazuzu' && pazuzuBossMasked) {
-    drawBossSpriteFast(pazuzuBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'ishtar' && ishtarBossMasked) {
-    drawBossSpriteFast(ishtarBossMasked, 150, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'gilgamesh' && gilgameshBossMasked) {
-    drawBossSpriteFast(gilgameshBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'tiamat' && tiamatBossMasked) {
-    drawBossSpriteFast(tiamatBossMasked, 154, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.16 : 0));
-  } else if (boss.kind === 'marduk' && mardukBossMasked) {
-    drawBossSpriteFast(mardukBossMasked, 194, boss.hitFlash * 0.72 + (charge > 0.2 ? charge * 0.2 : 0));
-  } else if (boss.kind === 'vaelen' && vaelenBossMasked) {
-    drawBossSpriteFast(vaelenBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'soryn' && sorynBossMasked) {
-    drawBossSpriteFast(sorynBossMasked, 152, boss.hitFlash * 0.65 + (charge > 0.2 ? charge * 0.14 : 0));
-  } else if (boss.kind === 'kaelor' && kaelorBossMasked) {
-    drawBossSpriteFast(kaelorBossMasked, 172, boss.hitFlash * 0.62 + (charge > 0.2 ? charge * 0.16 : 0));
-    drawAethelDissolveBaseEffect(ctx, 'kaelor', time, charge);
-  } else if (boss.kind === 'nyra' && nyraBossMasked) {
-    drawBossSpriteFast(nyraBossMasked, 172, boss.hitFlash * 0.62 + (charge > 0.2 ? charge * 0.16 : 0));
-    drawAethelDissolveBaseEffect(ctx, 'nyra', time, charge);
-  } else if (boss.kind === 'archon_solis' && archonSolisBossMasked) {
-    drawBossSpriteFast(archonSolisBossMasked, 192, boss.hitFlash * 0.68 + (charge > 0.2 ? charge * 0.2 : 0));
-    drawAethelDissolveBaseEffect(ctx, 'archon_solis', time, charge);
-  } else if (boss.kind === 'zeus' && zeusBossMasked) {
-    // Explicit ZEUS — God of Thunder sprite (`zeus-boss.jpg`: laurel crown, electric eyes, lightning spear!)
-    drawBossSpriteFast(zeusBossMasked, 194, boss.hitFlash * 0.72 + (charge > 0.2 ? charge * 0.22 : 0));
+  if (bossSprite) {
+    const drawSize =
+      boss.kind === 'zeus' || boss.kind === 'marduk'
+        ? 194
+        : boss.kind === 'archon_solis'
+          ? 192
+          : boss.kind === 'kaelor' || boss.kind === 'nyra'
+            ? 172
+            : boss.kind === 'tiamat'
+              ? 154
+              : boss.kind === 'pazuzu' ||
+                  boss.kind === 'gilgamesh' ||
+                  boss.kind === 'vaelen' ||
+                  boss.kind === 'soryn'
+                ? 152
+                : boss.kind === 'ishtar'
+                  ? 150
+                  : 148;
+    const hitScale =
+      boss.kind === 'zeus' || boss.kind === 'marduk'
+        ? 0.72
+        : boss.kind === 'archon_solis'
+          ? 0.68
+          : boss.kind === 'kaelor' || boss.kind === 'nyra'
+            ? 0.62
+            : 0.65;
+    const chargeScale =
+      boss.kind === 'poseidon'
+        ? 0
+        : boss.kind === 'zeus'
+          ? 0.22
+          : boss.kind === 'marduk' || boss.kind === 'archon_solis'
+            ? 0.2
+            : boss.kind === 'iris' ||
+                boss.kind === 'tiamat' ||
+                boss.kind === 'kaelor' ||
+                boss.kind === 'nyra'
+              ? 0.16
+              : boss.kind === 'hades'
+                ? 0.15
+                : 0.14;
+    drawBossSpriteFast(
+      bossSprite,
+      drawSize,
+      boss.hitFlash * hitScale + (charge > 0.2 ? charge * chargeScale : 0)
+    );
+    if (boss.kind === 'kaelor' || boss.kind === 'nyra' || boss.kind === 'archon_solis') {
+      drawAethelDissolveBaseEffect(ctx, boss.kind, time, charge);
+    }
   } else {
-    // Sculpted high-contrast Divine Sub-Boss Crest (Ares, Ártemis, Apolo, Atena, Poseidon)
+    // Sculpted high-contrast Divine Sub-Boss Crest (Ares, Ãrtemis, Apolo, Atena, Poseidon)
     const accent = boss.accentColor || '#F5C542';
     ctx.save();
-    ctx.shadowColor = accent;
 
     // Outer hexagonal armored shield hull
     ctx.fillStyle = boss.hitFlash > 0 ? '#FFFFFF' : '#111A36';
@@ -2390,7 +2414,7 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
   }
   ctx.restore();
 
-  // 3. Attack Charge-Up & Crackling Plasma Arcs (strictly ONLY for Zeus / Marduk — never on Aethel or Sub-Bosses!)
+  // 3. Attack Charge-Up & Crackling Plasma Arcs (strictly ONLY for Zeus / Marduk â€” never on Aethel or Sub-Bosses!)
   if (boss.kind === 'zeus' || boss.kind === 'marduk') {
     ctx.save();
     ctx.strokeStyle = isMarduk
@@ -2402,7 +2426,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
         : isEnraged
           ? '#c9f8ff'
           : '#80ecff';
-    ctx.shadowColor = isMarduk ? '#F59E0B' : '#38d2ff';
     ctx.lineWidth = 1.5 + charge * 1.4;
     for (const side of [-1, 1]) {
       if (charge > 0.1 || Math.sin(time * 14 + side * 2) > -0.25) {
@@ -2441,7 +2464,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
 
     ctx.translate(ox, oy);
     ctx.rotate(time * 2.2);
-    ctx.shadowColor = '#5ce1ff';
     ctx.fillStyle = sh.hp > 1 ? '#1a2744' : '#3d2a16';
     ctx.strokeStyle = sh.hp > 1 ? '#7ef3ff' : '#ffd966';
     ctx.lineWidth = 2;
@@ -2579,7 +2601,7 @@ function drawConcaveRainbowArc(
     ctx.stroke();
   }
 
-  // Crisp outer top white specular filament along the upper crest of the `∩` bridge
+  // Crisp outer top white specular filament along the upper crest of the `âˆ©` bridge
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.globalAlpha = 0.72 * fadeOut;
   ctx.lineWidth = 1.15;
@@ -2807,7 +2829,6 @@ function drawActivePoolPower(
     ctx.restore();
 
     ctx.strokeStyle = p.accent;
-    ctx.shadowColor = p.accent;
     ctx.lineWidth = 1.4;
     roundRectPath(ctx, left, top, width, p.thickness, 4);
     ctx.stroke();
@@ -2839,7 +2860,7 @@ function drawActivePoolPower(
 }
 
 /**
- * Domed Greek Aegis Shield ("Escudo de Atena" — `athena_shield_ref`):
+ * Domed Greek Aegis Shield ("Escudo de Atena" â€” `athena_shield_ref`):
  * Renders ONLY the pure solid silhouette of the 3D domed shield sprite (ZERO artificial floating outer ring/line!),
  * dynamically flipped between `ORIENTATION_CONVEX_UP` (dome up) and `ORIENTATION_CONVEX_DOWN` (dome down)!
  */
@@ -2854,7 +2875,7 @@ function drawAthenaShield(
   const { x, y, width, height, hitFlash, orientation } = shield;
   const rx = width * 0.5;
   const ry = height * 0.5;
-  const sprite = getAssets().athenaShieldRefMasked;
+  const sprite = getAthenaShieldAsset();
   const flipY = orientation === 'ORIENTATION_CONVEX_DOWN' ? -1 : 1;
 
   ctx.save();
@@ -2880,7 +2901,7 @@ function drawAthenaShield(
     return;
   }
 
-  // Pure solid silhouette of `athena_shield_ref` — ZERO floating outer line, ring, or artificial border!
+  // Pure solid silhouette of `athena_shield_ref` â€” ZERO floating outer line, ring, or artificial border!
   if (sprite) {
     ctx.save();
     ctx.translate(x, y);
@@ -3204,7 +3225,6 @@ function drawRisingOceanWater(
 
   // Crisp luminous seafoam turquoise crest line along the smoothly damped water surface
   ctx.strokeStyle = recedePulse > 0.1 ? '#CCFBF1' : '#5EEAD4';
-  ctx.shadowColor = '#2DD4BF';
   ctx.lineWidth = 2.0;
   traceSmoothWaveCurve(smoothAmp, 0.026, 2.45, 0, false);
   ctx.stroke();
@@ -3273,7 +3293,7 @@ function drawBossProjectile(
 ): void {
   ctx.save();
 
-  // Tábuas do Destino — Sculpted Babylonian Lapis & Gold Cuneiform Toggle Seal!
+  // TÃ¡buas do Destino â€” Sculpted Babylonian Lapis & Gold Cuneiform Toggle Seal!
   if (proj.kind === 'destiny_tablet') {
     const pulse = 0.72 + 0.28 * Math.sin(time * 12 + proj.pulse);
     if (proj.trail.length > 1) {
@@ -3315,7 +3335,6 @@ function drawBossProjectile(
     // Sculpted lapis-lazuli stone tablet body (22x28)
     const tw = 22;
     const th = 28;
-    ctx.shadowColor = '#00D4FF';
     const bodyGrad = ctx.createLinearGradient(-tw / 2, -th / 2, tw / 2, th / 2);
     bodyGrad.addColorStop(0, '#0F2A4A');
     bodyGrad.addColorStop(0.5, '#193C66');
@@ -3330,8 +3349,7 @@ function drawBossProjectile(
     roundRectPath(ctx, -tw / 2, -th / 2, tw, th, 4);
     ctx.stroke();
 
-    // Glowing cuneiform wedges + inversion glyph (`⇄`) etched into the tablet
-    ctx.shadowColor = '#00D4FF';
+    // Glowing cuneiform wedges + inversion glyph (`â‡„`) etched into the tablet
     ctx.strokeStyle = '#E0FAFF';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -3375,7 +3393,6 @@ function drawBossProjectile(
       ctx.stroke();
     }
     ctx.translate(proj.x, proj.y);
-    ctx.shadowColor = isFlame ? '#14B8A6' : '#F59E0B';
     const g = ctx.createRadialGradient(0, 0, 2, 0, 0, proj.radius + 4);
     g.addColorStop(0, '#FFFFFF');
     g.addColorStop(0.45, isFlame ? '#5EEAD4' : '#FDE047');
@@ -3414,7 +3431,6 @@ function drawBossProjectile(
   if (proj.kind === 'forked_bolt') {
     // Heavy jagged Forked Storm Bolt (electric cyan + white plasma core + side forks)
     const len = 38;
-    ctx.shadowColor = '#3ad2ff';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -3457,7 +3473,6 @@ function drawBossProjectile(
   } else {
     // Razor-sharp Zeus Lightning Javelin (spearhead + crackling jagged shaft)
     const len = 34;
-    ctx.shadowColor = '#52dcff';
 
     // Jagged plasma shaft
     ctx.strokeStyle = '#4dd6ff';
@@ -3513,7 +3528,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   // 1. Wide atmospheric outer plasma aura
   ctx.globalAlpha = alpha * 0.36;
   ctx.strokeStyle = arc.glowColor;
-  ctx.shadowColor = arc.glowColor;
   ctx.lineWidth = arc.width * 3.4;
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3525,7 +3539,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   // 2. Secondary crackling Tesla filament weaving slightly around the main path
   ctx.globalAlpha = alpha * 0.55;
   ctx.strokeStyle = arc.color;
-  ctx.shadowColor = arc.color;
   ctx.lineWidth = Math.max(1.2, arc.width * 0.42);
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3539,7 +3552,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   // 3. Vivid mid-core energy ribbon
   ctx.globalAlpha = alpha * 0.92;
   ctx.strokeStyle = arc.color;
-  ctx.shadowColor = arc.color;
   ctx.lineWidth = arc.width * 1.45;
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3551,7 +3563,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   // 4. Blinding pure white-hot plasma core
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = '#FFFFFF';
-  ctx.shadowColor = '#FFFFFF';
   ctx.lineWidth = Math.max(1.6, arc.width * 0.52);
   ctx.stroke();
 
@@ -3561,7 +3572,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
     if (br.length < 2) continue;
     ctx.globalAlpha = alpha * 0.72;
     ctx.strokeStyle = arc.color;
-    ctx.shadowColor = arc.color;
     ctx.lineWidth = Math.max(1.4, arc.width * 0.5);
     ctx.beginPath();
     ctx.moveTo(br[0].x, br[0].y);
@@ -3581,7 +3591,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   const ringR = 7 + progress * 28;
   ctx.globalAlpha = alpha * 0.75;
   ctx.strokeStyle = arc.color;
-  ctx.shadowColor = arc.color;
   ctx.lineWidth = Math.max(1, 2.4 * lifeRatio);
   ctx.beginPath();
   ctx.arc(arc.endX, arc.endY, ringR, 0, Math.PI * 2);
@@ -3629,7 +3638,7 @@ function drawParticle(ctx: CanvasRenderingContext2D, p: Particle): void {
 // =========================================================================
 
 /**
- * 1. PAZUZU — TEMPESTADE DE AREIA PROLONGADA
+ * 1. PAZUZU â€” TEMPESTADE DE AREIA PROLONGADA
  * 3 parallax layers of golden/amber sand fronts, swirling dust vortices & curved wind streamlines.
  */
 function drawDesertGale(
@@ -3694,23 +3703,17 @@ function drawDesertGale(
   ctx.fillStyle = haze;
   ctx.fillRect(2, top, WORLD_W - 4, bandH);
 
-  // Layer 1 (Back Parallax): Wide slow-drifting golden sand billows
-  ctx.save();
+  // Layer 1 (Back Parallax): Wide slow-drifting golden sand billows (flat layered ellipses, ZERO per-frame radial gradients!)
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.11)';
   for (let i = 0; i < 4; i++) {
     const bx = (((time * 78 * dir + i * 145) % (WORLD_W + 180)) + (WORLD_W + 180)) % (WORLD_W + 180) - 90;
     const by = top + bandH * (0.24 + (i % 3) * 0.26);
     const rx = 74 + (i % 2) * 24;
     const ry = 28 + (i % 2) * 10;
-    const g = ctx.createRadialGradient(bx, by, 4, bx, by, rx);
-    g.addColorStop(0, 'rgba(245, 158, 11, 0.16)');
-    g.addColorStop(0.6, 'rgba(180, 83, 9, 0.07)');
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
 
   // Layer 2 (Mid Parallax): Swirling dust vortices rolling across the storm!
   for (let v = 0; v < 3; v++) {
@@ -3722,7 +3725,7 @@ function drawDesertGale(
     ctx.strokeStyle = 'rgba(253, 230, 138, 0.42)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    for (let a = 0; a < Math.PI * 3.2; a += 0.35) {
+    for (let a = 0; a < Math.PI * 3.2; a += 0.45) {
       const r = 3 + a * 2.4;
       const sx = Math.cos(a) * r;
       const sy = Math.sin(a) * r * 0.72;
@@ -3733,27 +3736,19 @@ function drawDesertGale(
     ctx.restore();
   }
 
-  // Layer 3 (Front Parallax): Fast aerodynamic curved wind streamlines + airborne golden sand grains
+  // Layer 3 (Front Parallax): Fast aerodynamic curved wind streamlines (ZERO per-row LinearGradients!)
+  ctx.lineCap = 'round';
   for (let row = 0; row < 7; row++) {
     const ry = top + 16 + row * ((bandH - 32) / 6);
     const spd = 215 + (row % 3) * 48;
     const shift = (((time * spd * dir + row * 94) % (WORLD_W + 150)) + (WORLD_W + 150)) % (WORLD_W + 150) - 75;
     const len = 72 + (row % 3) * 28;
-    const streakGrad = ctx.createLinearGradient(shift - len * dir, ry, shift, ry);
-    streakGrad.addColorStop(0, 'rgba(253, 230, 138, 0)');
-    streakGrad.addColorStop(0.65, 'rgba(245, 158, 11, 0.56)');
-    streakGrad.addColorStop(1, 'rgba(255, 251, 235, 0.88)');
-    ctx.strokeStyle = streakGrad;
-    ctx.lineWidth = row % 2 === 0 ? 2.1 : 1.4;
-    ctx.lineCap = 'round';
+    const wave = Math.sin(time * 7.5 + row) * 5;
+    ctx.strokeStyle = row % 2 === 0 ? 'rgba(251, 191, 36, 0.52)' : 'rgba(254, 243, 199, 0.62)';
+    ctx.lineWidth = row % 2 === 0 ? 2.0 : 1.35;
     ctx.beginPath();
-    ctx.moveTo(shift - len * dir, ry + Math.sin(time * 7.5 + row) * 5);
-    ctx.quadraticCurveTo(
-      shift - len * 0.5 * dir,
-      ry - Math.sin(time * 7.5 + row) * 6,
-      shift,
-      ry
-    );
+    ctx.moveTo(shift - len * dir, ry + wave);
+    ctx.quadraticCurveTo(shift - len * 0.5 * dir, ry - wave * 1.15, shift, ry);
     ctx.stroke();
   }
 
@@ -3795,7 +3790,7 @@ function drawDesertGale(
 }
 
 /**
- * 2. ISHTAR — ESTRELA COMO CAMPO GRAVITACIONAL (SEM COLISÃO RÍGIDA)
+ * 2. ISHTAR â€” ESTRELA COMO CAMPO GRAVITACIONAL (SEM COLISÃƒO RÃGIDA)
  * 8-pointed Mesopotamian Star in luminous gold/cyan + contracting distortion rings +
  * spiraling stardust + crisp pulsing dotted outer boundary at exact `gravityRadius`.
  */
@@ -3901,7 +3896,6 @@ function drawIshtarStar(
   ctx.save();
   ctx.rotate(-time * 0.25 * star.swirlDir);
   ctx.strokeStyle = `rgba(0, 212, 255, ${(0.42 + rimPulse * 0.34).toFixed(3)})`;
-  ctx.shadowColor = '#00D4FF';
   ctx.lineWidth = 1.6;
   ctx.setLineDash([7, 7]);
   ctx.beginPath();
@@ -3915,7 +3909,6 @@ function drawIshtarStar(
   ctx.rotate(time * 0.55 * star.swirlDir);
   const outerR = coreR + 8 + star.hitFlash * 6;
   const innerR = coreR * 0.44;
-  ctx.shadowColor = star.hitFlash > 0.2 ? '#FFFFFF' : '#00D4FF';
 
   const starGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, outerR);
   starGrad.addColorStop(0, '#FFFFFF');
@@ -3950,7 +3943,7 @@ function drawIshtarStar(
 }
 
 /**
- * 3. GILGAMESH — CORRENTES MESOPOTÂMICAS REAIS
+ * 3. GILGAMESH â€” CORRENTES MESOPOTÃ‚MICAS REAIS
  * Heavy articulated interlocking bronze/iron/gold chain links anchored to left & right Babylonian
  * wall mounts, with catenary sway physics, specular metallic glints, and central Sumerian Seal!
  */
@@ -4064,7 +4057,7 @@ function drawUrukChains(
         ctx.ellipse(0, -0.7, 6.4, 2.7, 0, Math.PI * 1.1, Math.PI * 1.9);
         ctx.stroke();
       } else {
-        // Perpendicular edge-on interlocking link (flat metallic fill — zero per-link gradient allocation!)
+        // Perpendicular edge-on interlocking link (flat metallic fill â€” zero per-link gradient allocation!)
         ctx.fillStyle = '#1B1612';
         roundRectPath(ctx, -6.8, -2.5, 13.6, 5.0, 2.4);
         ctx.fill();
@@ -4083,7 +4076,6 @@ function drawUrukChains(
   // 3. Central Forged Sumerian Golden Lock Seal
   ctx.save();
   ctx.translate(chains.x, chains.y);
-  ctx.shadowColor = '#F59E0B';
 
   // Dark bronze core disc with golden bevel ring
   ctx.fillStyle = hasCapture ? 'rgba(245, 197, 66, 0.28)' : 'rgba(28, 20, 14, 0.65)';
@@ -4148,7 +4140,7 @@ function drawUrukChains(
 }
 
 /**
- * 4. TIAMAT — MURALHAS PRIMORDIAIS BABILÔNICAS ESCULPIDAS (ESTREITAMENTO GLOBAL DA FASE)
+ * 4. TIAMAT â€” MURALHAS PRIMORDIAIS BABILÃ”NICAS ESCULPIDAS (ESTREITAMENTO GLOBAL DA FASE)
  * Full-height sculpted lapis-lazuli/obsidian masonry, carved dragon-scale relief,
  * Sumerian hammered-gold friezes & luminous inner collision rim!
  */
@@ -4275,7 +4267,6 @@ function drawChaosWalls(
     // 5. High-Contrast Luminous Inner Collision Rim (gold/crimson energy edge!)
     ctx.save();
     ctx.strokeStyle = flash > 0.15 ? '#FFFFFF' : '#F5C542';
-    ctx.shadowColor = flash > 0.15 ? '#FFF3C4' : '#FF3B30';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     if (isLeft) {
@@ -4326,8 +4317,8 @@ function drawChaosWalls(
 }
 
 /**
- * **DestinyProximityIndicator** — Purely visual progressive Mesopotamian resonance seals
- * along the flanking arena rails (no top text banner — keeps the arena clean and high-contrast!).
+ * **DestinyProximityIndicator** â€” Purely visual progressive Mesopotamian resonance seals
+ * along the flanking arena rails (no top text banner â€” keeps the arena clean and high-contrast!).
  */
 function drawDestinyProximityIndicator(
   ctx: CanvasRenderingContext2D,
@@ -4454,9 +4445,9 @@ function drawArenaReorganizationOverlay(
 }
 
 /**
- * **Tábuas do Destino** — Unmistakable Paddle Inversion Seal & Flash Overlay:
+ * **TÃ¡buas do Destino** â€” Unmistakable Paddle Inversion Seal & Flash Overlay:
  * - Expanding toggle seal burst when state flips (`NORMAL` vs `INVERTIDO`)
- * - Persistent lapis-cyan cuneiform halo + `⇄ INVERTIDO` micro-badge while inverted
+ * - Persistent lapis-cyan cuneiform halo + `â‡„ INVERTIDO` micro-badge while inverted
  *   so the player NEVER confuses inverted controls for a bug!
  */
 function drawPaddleInversionOverlay(
@@ -4478,7 +4469,6 @@ function drawPaddleInversionOverlay(
     ctx.save();
     ctx.globalAlpha = ratio * 0.85;
     ctx.strokeStyle = accent;
-    ctx.shadowColor = accent;
     ctx.lineWidth = 2.6 * ratio + 0.8;
     ctx.beginPath();
     ctx.ellipse(
@@ -4498,7 +4488,6 @@ function drawPaddleInversionOverlay(
   if (inv.inverted) {
     const pulse = 0.68 + 0.32 * Math.sin(time * 9.5);
     ctx.strokeStyle = `rgba(0, 212, 255, ${0.75 * pulse})`;
-    ctx.shadowColor = '#00D4FF';
     ctx.lineWidth = 2.0;
     roundRectPath(
       ctx,
@@ -4515,8 +4504,8 @@ function drawPaddleInversionOverlay(
     ctx.font = '800 11px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⇄', cx - halfW - 14, cy);
-    ctx.fillText('⇄', cx + halfW + 14, cy);
+    ctx.fillText('â‡„', cx - halfW - 14, cy);
+    ctx.fillText('â‡„', cx + halfW + 14, cy);
 
     // Compact high-contrast `INVERTIDO` micro-pill tucked neatly below the paddle rail
     const pillW = 78;
@@ -4533,14 +4522,14 @@ function drawPaddleInversionOverlay(
 
     ctx.fillStyle = '#E0FAFF';
     ctx.font = '800 8.5px "Cinzel", sans-serif';
-    ctx.fillText('⇄ INVERTIDO', pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+    ctx.fillText('â‡„ INVERTIDO', pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
   }
 
   ctx.restore();
 }
 
 /**
- * **Decreto de Convergência** (`marduk_paddle_theme`):
+ * **Decreto de ConvergÃªncia** (`marduk_paddle_theme`):
  * Expanding bronze-gold cuneiform shockwave from the Marduk paddle + inward compaction trails!
  */
 function drawMardukConvergenceOverlay(
@@ -4557,7 +4546,6 @@ function drawMardukConvergenceOverlay(
     ctx.save();
     ctx.globalAlpha = conv.flashRatio * 0.8;
     ctx.strokeStyle = '#F59E0B';
-    ctx.shadowColor = '#F5C542';
     ctx.lineWidth = 2.4 * conv.flashRatio + 0.8;
     ctx.beginPath();
     ctx.ellipse(conv.originX, conv.originY, radX, radY, 0, 0, Math.PI * 2);
@@ -4595,7 +4583,7 @@ function drawMardukConvergenceOverlay(
 }
 
 /**
- * **Reversão Punitiva na Linha do Paddle** (`marduk_orb_theme`):
+ * **ReversÃ£o Punitiva na Linha do Paddle** (`marduk_orb_theme`):
  * Unmistakable Babylonian golden-crimson destiny seal flash at `paddleLineY` so the player
  * immediately understands the orb's punitive fate-bounce (never mistaken for a collision bug!).
  */
@@ -4620,7 +4608,6 @@ function drawBottomReversalFlashes(
     grad.addColorStop(0.72, '#F5C542');
     grad.addColorStop(1, 'rgba(245, 197, 66, 0)');
     ctx.strokeStyle = grad;
-    ctx.shadowColor = '#F5C542';
     ctx.lineWidth = 3.2 * ratio + 1;
     ctx.beginPath();
     ctx.moveTo(f.x - span, f.y);
@@ -4642,7 +4629,7 @@ function drawBottomReversalFlashes(
 }
 
 // =========================================================================
-// AETHEL PANTHEON — 5 BESPOKE OBSERVATORY MECHANIC RENDERERS
+// AETHEL PANTHEON â€” 5 BESPOKE OBSERVATORY MECHANIC RENDERERS
 // =========================================================================
 
 function drawVaelenOrbitalWindow(
@@ -4672,7 +4659,6 @@ function drawVaelenOrbitalWindow(
     ctx.fillRect(isLeft ? 0 : WORLD_W - (w + 18), top, w + 18, height);
 
     ctx.strokeStyle = isTelegraph ? '#F5B942' : '#7DE8FF';
-    ctx.shadowColor = isTelegraph ? '#F5B942' : '#7DE8FF';
     ctx.lineWidth = isTelegraph ? 2.0 : 3.2;
     if (isTelegraph) ctx.setLineDash([6, 5]);
     ctx.beginPath();
@@ -4773,7 +4759,6 @@ function drawSorynStagedRefraction(
     gemGrad.addColorStop(1, '#0B132B');
     ctx.fillStyle = gemGrad;
     ctx.strokeStyle = prism.flash > 0.2 ? '#FFF7D6' : '#7DE8FF';
-    ctx.shadowColor = prism.flash > 0.2 ? '#F5B942' : '#7DE8FF';
     ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -4854,7 +4839,6 @@ function drawSorynStagedRefraction(
     const cy = p.fromY + dy * t;
     ctx.globalAlpha = baseAlpha;
     ctx.fillStyle = '#FFFFFF';
-    ctx.shadowColor = mainCol;
     ctx.beginPath();
     ctx.arc(cx, cy, 4.5 + t * 3.0, 0, Math.PI * 2);
     ctx.fill();
@@ -4895,7 +4879,6 @@ function drawSorynStagedRefraction(
     // Layer 1: Wide volumetric prismatic outer bloom
     ctx.globalAlpha = a * 0.34;
     ctx.strokeStyle = isBoss ? '#F5B942' : '#8B5CF6';
-    ctx.shadowColor = primary;
     ctx.lineWidth = 16 * a + 4;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
@@ -4933,7 +4916,6 @@ function drawSorynStagedRefraction(
     // Layer 4: Razor-sharp pure white laser core
     ctx.globalAlpha = a;
     ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowColor = '#FFFFFF';
     ctx.lineWidth = 2.6 * a + 0.8;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
@@ -4948,7 +4930,6 @@ function drawSorynStagedRefraction(
     ctx.rotate(impactProg * 1.2);
     ctx.globalAlpha = a * 0.92;
     ctx.strokeStyle = primary;
-    ctx.shadowColor = primary;
     ctx.lineWidth = 2.4 * a + 0.8;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -5023,7 +5004,6 @@ function drawKaelorMagneticRail(
 
     ctx.fillStyle = '#141D38';
     ctx.strokeStyle = '#F5B942';
-    ctx.shadowColor = color;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(node.x, node.y, 13, 0, Math.PI * 2);
@@ -5077,7 +5057,6 @@ function drawNyraVisibilityEclipseOverlay(
 
       // Contracting violet-cyan corona ring
       ctx.strokeStyle = '#A78BFA';
-      ctx.shadowColor = '#8B5CF6';
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 5]);
       ctx.beginPath();
@@ -5096,7 +5075,7 @@ function drawNyraVisibilityEclipseOverlay(
       continue;
     }
 
-    // Active Total Lunar Eclipse Zone — sharp, unmistakable dark void + luminous celestial corona!
+    // Active Total Lunar Eclipse Zone â€” sharp, unmistakable dark void + luminous celestial corona!
     const open = Math.max(0, Math.min(1, zone.openFactor)) * fade;
     if (open <= 0.02) {
       ctx.restore();
@@ -5145,7 +5124,6 @@ function drawNyraVisibilityEclipseOverlay(
 
     // 4. Razor-Sharp Lunar Eclipse Corona Rim
     ctx.strokeStyle = '#C4B5FD';
-    ctx.shadowColor = '#8B5CF6';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(0, 0, curR, 0, Math.PI * 2);
@@ -5153,14 +5131,12 @@ function drawNyraVisibilityEclipseOverlay(
 
     // 5. Golden-Cyan "Diamond Ring" Lunar Crescent Sweep around the rim
     ctx.strokeStyle = '#7DE8FF';
-    ctx.shadowColor = '#7DE8FF';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(0, 0, curR + 0.5, spin, spin + Math.PI * 0.62);
     ctx.stroke();
 
     ctx.strokeStyle = '#F5B942';
-    ctx.shadowColor = '#F5B942';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(0, 0, curR + 0.5, spin + 0.14, spin + 0.72);
@@ -5172,7 +5148,6 @@ function drawNyraVisibilityEclipseOverlay(
     const fy = Math.sin(flareA) * (curR + 0.5);
     const fr = 6.5 + 2.0 * Math.sin(time * 6.5 + zi);
     ctx.fillStyle = '#FFFBEB';
-    ctx.shadowColor = '#F5B942';
     ctx.beginPath();
     ctx.moveTo(fx, fy - fr);
     ctx.lineTo(fx + fr * 0.28, fy - fr * 0.28);
@@ -5206,7 +5181,6 @@ function drawNyraVisibilityEclipseOverlay(
       ctx.save();
       ctx.globalAlpha = open * rr;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.shadowColor = '#7DE8FF';
       ctx.lineWidth = 3.6 * rr + 1;
       const span = 0.32 + (1 - rr) * 0.55;
       ctx.beginPath();
@@ -5290,7 +5264,7 @@ function drawCrownClockBrickBadge(
 
 /**
  * Asynchronous counter-rotating brass & astral astrolabe orbital rings behind
- * Kaelor, Nyra, and Archon Solis (gives organic living motion — zero static PNG feel!).
+ * Kaelor, Nyra, and Archon Solis (gives organic living motion â€” zero static PNG feel!).
  */
 function drawAethelCounterRotatingRings(
   ctx: CanvasRenderingContext2D,
@@ -5333,7 +5307,6 @@ function drawAethelCounterRotatingRings(
   ctx.translate(0, cy);
   ctx.rotate(-time * (0.54 + charge * 0.6));
   ctx.strokeStyle = primary;
-  ctx.shadowColor = primary;
   ctx.globalAlpha = 0.36 + charge * 0.38 + hitFlash * 0.25;
   ctx.lineWidth = 1.4;
   ctx.setLineDash([10, 7]);
@@ -5346,7 +5319,7 @@ function drawAethelCounterRotatingRings(
 
 /**
  * Entity-specific base dissolution shader & suspended orbital fragments beneath
- * Kaelor, Nyra, and Archon Solis — matching Soryn's floating pointed-energy silhouette!
+ * Kaelor, Nyra, and Archon Solis â€” matching Soryn's floating pointed-energy silhouette!
  */
 function drawAethelDissolveBaseEffect(
   ctx: CanvasRenderingContext2D,
@@ -5373,7 +5346,6 @@ function drawAethelDissolveBaseEffect(
       ctx.rotate(Math.sin(time * 1.8 + sh.ph) * 0.45);
       ctx.fillStyle = '#2A355A';
       ctx.strokeStyle = '#C4B5FD';
-      ctx.shadowColor = '#8B5CF6';
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(0, -sh.s);
@@ -5422,7 +5394,6 @@ function drawAethelDissolveBaseEffect(
       ctx.translate(cx, cy);
       ctx.rotate(side * 0.35 + Math.sin(time * 1.6) * 0.15);
       ctx.strokeStyle = '#7DE8FF';
-      ctx.shadowColor = '#7DE8FF';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, 0, 5.5, 0.4, Math.PI * 1.65);
@@ -5443,7 +5414,6 @@ function drawAethelDissolveBaseEffect(
       ctx.globalAlpha = Math.max(0, (1 - t) * 0.85);
       ctx.fillStyle = '#070A18';
       ctx.strokeStyle = i % 2 === 0 ? '#F5B942' : '#7DE8FF';
-      ctx.shadowColor = '#F5B942';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(fx, fy - fr * 1.3);
@@ -5461,7 +5431,6 @@ function drawAethelDissolveBaseEffect(
       ctx.translate(sx, sy);
       ctx.rotate(time * 0.9 * side);
       ctx.fillStyle = '#F5B942';
-      ctx.shadowColor = '#F5B942';
       ctx.beginPath();
       ctx.moveTo(0, -5);
       ctx.lineTo(3.2, 0);

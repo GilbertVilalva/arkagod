@@ -92,6 +92,59 @@ function buildCloudPuffs(seed: number): CloudPuff[] {
   return puffs;
 }
 
+const cloudPuffSpriteCache = new Map<string, [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]>();
+
+function getCloudPuffSprites(
+  palette: CloudLayerPalette
+): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] {
+  const key = `${palette.rearColor}|${palette.midColor}|${palette.highColor}`;
+  const cached = cloudPuffSpriteCache.get(key);
+  if (cached) return cached;
+
+  const size = 128;
+  const half = size / 2;
+  const buildLayer = (layer: 0 | 1 | 2): HTMLCanvasElement => {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const octx = c.getContext('2d');
+    if (!octx) return c;
+    const grad = octx.createRadialGradient(
+      half,
+      half - half * 0.28,
+      half * 0.08,
+      half,
+      half + half * 0.1,
+      half
+    );
+    if (layer === 0) {
+      grad.addColorStop(0, palette.midColor);
+      grad.addColorStop(0.58, palette.rearColor);
+      grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
+    } else if (layer === 1) {
+      grad.addColorStop(0, palette.highColor);
+      grad.addColorStop(0.55, palette.midColor);
+      grad.addColorStop(0.86, palette.rearColor);
+      grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
+    } else {
+      grad.addColorStop(0, palette.highColor);
+      grad.addColorStop(0.62, palette.midColor);
+      grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
+    }
+    octx.fillStyle = grad;
+    octx.fillRect(0, 0, size, size);
+    return c;
+  };
+
+  const trio: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
+    buildLayer(0),
+    buildLayer(1),
+    buildLayer(2),
+  ];
+  cloudPuffSpriteCache.set(key, trio);
+  return trio;
+}
+
 function drawVolumetricCloudBank(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -106,26 +159,28 @@ function drawVolumetricCloudBank(
 ): void {
   ctx.clearRect(0, 0, w, h);
 
+  // Pre-baked 3-layer puff sprites (ZERO per-frame createRadialGradient allocations!)
+  const puffSprites = getCloudPuffSprites(palette);
+
   // Soft atmospheric horizon mist glow behind cloud layers
-  const glow = ctx.createRadialGradient(w * 0.5, h * 0.52, w * 0.04, w * 0.5, h * 0.52, w * 0.54);
-  glow.addColorStop(0, palette.mistGlow);
-  glow.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = palette.mistGlow;
+  ctx.globalAlpha = 0.45;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, h * 0.52, w * 0.46, h * 0.46, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
 
   // Render strictly back-to-front across the 3 depth layers
   for (let layer = 0; layer <= 2; layer++) {
+    const sprite = puffSprites[layer];
     for (const p of puffs) {
       if (p.layer !== layer) continue;
 
-      // Center puffs gently fade & drift aside when cloud gate parts
-      if (p.side === 'center' && partingAmount > 0.05) {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - partingAmount * 1.15);
-      } else {
-        ctx.save();
-      }
+      const alpha =
+        p.side === 'center' && partingAmount > 0.05
+          ? Math.max(0, 1 - partingAmount * 1.15)
+          : 1;
+      if (alpha <= 0.01) continue;
 
       const partShift =
         p.side === 'left'
@@ -142,52 +197,31 @@ function drawVolumetricCloudBank(
       const rx = p.rx * w * scaleBreathe;
       const ry = p.ry * h * scaleBreathe;
 
-      ctx.translate(cx, cy);
-      ctx.scale(1, ry / Math.max(1, rx));
-
-      const grad = ctx.createRadialGradient(0, -rx * 0.28, rx * 0.08, 0, rx * 0.1, rx);
-      if (layer === 0) {
-        // Layer 1: Dark desaturated atmospheric volume
-        grad.addColorStop(0, palette.midColor);
-        grad.addColorStop(0.58, palette.rearColor);
-        grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
-      } else if (layer === 1) {
-        // Layer 2: Overlapping sculpted cumulus blobs
-        grad.addColorStop(0, palette.highColor);
-        grad.addColorStop(0.55, palette.midColor);
-        grad.addColorStop(0.86, palette.rearColor);
-        grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
-      } else {
-        // Layer 3: Upper luminous mist domes with directional rim light
-        grad.addColorStop(0, palette.highColor);
-        grad.addColorStop(0.62, palette.midColor);
-        grad.addColorStop(1, 'rgba(8, 13, 26, 0)');
-      }
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(sprite, cx - rx, cy - ry, rx * 2, ry * 2);
 
       // Soft directional upper-edge rim light (lightweight 2-pass stroke, ZERO expensive mobile shadowBlur!)
       if (layer === 2) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / Math.max(1, rx));
         ctx.strokeStyle = palette.rimColor;
         ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.28;
+        ctx.globalAlpha = alpha * 0.28;
         ctx.lineWidth = 6.0;
         ctx.beginPath();
         ctx.arc(0, 0, rx * 0.78, Math.PI * 1.14, Math.PI * 1.86);
         ctx.stroke();
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = alpha * 0.82;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.arc(0, 0, rx * 0.78, Math.PI * 1.14, Math.PI * 1.86);
         ctx.stroke();
+        ctx.restore();
       }
-
-      ctx.restore();
     }
   }
+  ctx.globalAlpha = 1;
 
   // Fine drifting atmospheric mist particles
   ctx.save();

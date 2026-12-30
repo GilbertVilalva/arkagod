@@ -26,18 +26,6 @@ export interface DivinePowerDef {
   levels: PowerLevelStats[];
 }
 
-export interface ShopTeaserCard {
-  id: string;
-  category: ShopCategory;
-  shortName: string;
-  name: string;
-  subtitle: string;
-  icon: string;
-  accent: string;
-  unlockBossName: string;
-  description: string;
-}
-
 // =========================================================
 // ECONOMY-CALIBRATED DROP UPGRADES (Lv.0 -> Lv.5)
 // Real audited stage income (~70% catch + 10 orb clear):
@@ -276,8 +264,6 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
 // Keep DIVINE_POWERS exporting DROP_UPGRADES first for Shop & backward compatibility
 export const DIVINE_POWERS: DivinePowerDef[] = [...DROP_UPGRADES];
 
-export const BLESSING_TEASERS: ShopTeaserCard[] = [];
-
 export function getPowerDef(id: PowerId): DivinePowerDef {
   return DIVINE_POWERS.find((p) => p.id === id) ?? DIVINE_POWERS[0];
 }
@@ -400,42 +386,8 @@ export function getMiniBallUpgradeParams(level: number) {
 }
 
 // =========================================================
-// LEGACY HELPERS (Kept safe for backward compatibility)
+// LEGACY SAVE-COMPATIBILITY HELPERS (Still referenced by GameEngine)
 // =========================================================
-export function getThunderBlessingParams(level: number) {
-  const table = [
-    { chargeMax: 999, targets: 0, damage: 0 },
-    { chargeMax: 20, targets: 5, damage: 1 },
-    { chargeMax: 17, targets: 7, damage: 1 },
-    { chargeMax: 15, targets: 9, damage: 1 },
-    { chargeMax: 13, targets: 12, damage: 2 },
-    { chargeMax: 10, targets: 15, damage: 2 },
-  ];
-  return table[Math.max(0, Math.min(5, level))];
-}
-
-export function getStormOrbParams(level: number) {
-  const table = [
-    { chance: 0, cooldown: 99, bolts: 0, speed: 340, damage: 1 },
-    { chance: 0.25, cooldown: 6.5, bolts: 1, speed: 350, damage: 1 },
-    { chance: 0.34, cooldown: 5.5, bolts: 1, speed: 375, damage: 1 },
-    { chance: 0.44, cooldown: 4.5, bolts: 2, speed: 390, damage: 1 },
-    { chance: 0.55, cooldown: 3.8, bolts: 2, speed: 405, damage: 2 },
-    { chance: 0.68, cooldown: 3.0, bolts: 3, speed: 425, damage: 2 },
-  ];
-  return table[Math.max(0, Math.min(5, level))];
-}
-
-export function getAegisTemperParams(level: number) {
-  const widths = [0, 5, 10, 15, 20, 26];
-  return { extraWidth: widths[Math.max(0, Math.min(5, level))] };
-}
-
-export function getSteelOrbParams(level: number) {
-  const critChances = [0, 0.1, 0.16, 0.22, 0.28, 0.35];
-  return { critChance: critChances[Math.max(0, Math.min(5, level))] };
-}
-
 export function getStormWardParams(level: number) {
   const scales = [1.0, 0.88, 0.78, 0.68, 0.58, 0.48];
   return { stunScale: scales[Math.max(0, Math.min(5, level))] };
