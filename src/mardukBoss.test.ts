@@ -116,16 +116,23 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'Defeated final bosses must enter defeated state showing name + thumbnail'
     );
 
-    // Scope rule: Reorganization runs across the ENTIRE Mesopotamia Pantheon (phases, sub-bosses, and Marduk) — NEVER on Greece!
+    // STRICT RULE: Sub-Bosses NEVER receive the Final Boss's superpower (reorganization runs ONLY on phases + Marduk)!
     assert(shouldRunArenaReorganization('mesopotamia', 'phase') === true, 'Reorganization MUST run on Mesopotamia regular phases');
-    assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === true, 'Randomized reorganization MUST run on Mesopotamia Sub-Bosses');
+    assert(shouldRunArenaReorganization('mesopotamia', 'sub_boss') === false, 'STRICT RULE: Sub-Bosses must NEVER have the Final Boss reorganization power');
     assert(shouldRunArenaReorganization('mesopotamia', 'final_boss') === true, 'Self-protection reorganization MUST run on Marduk Final Boss');
     assert(shouldRunArenaReorganization('greece', 'phase') === false, 'Reorganization MUST NOT run on Greece');
+    assert(shouldRunArenaReorganization('greece', 'sub_boss') === false, 'Reorganization MUST NOT run on Greece Sub-Bosses');
+    // Verify Greece & Mesopotamia sub-bosses NEVER carry Zeus's final-boss lightning hazard either
+    for (const lvl of [...ZEUS_WORLD.levels, ...MESOPOTAMIA_WORLD.levels]) {
+      if (lvl.encounterKind === 'sub_boss') {
+        assert(lvl.zeusHazard === null, `Sub-Boss ${lvl.stageId} must NEVER have Final Boss zeusHazard`);
+      }
+    }
     assert(
       computePhaseReorganizationIdleSec(0.05) > computePhaseReorganizationIdleSec(0.95),
       'Regular-phase reorganization cadence must scale smoothly with proximity to the final boss'
     );
-    summary.push('1. Revelação progressiva do Chefe Final, HP 36, N-1 sem subchefe e Reorganização em todo o Panteão Mesopotâmia: OK');
+    summary.push('1. Isolamento estrito (subchefes NUNCA têm poder de chefe final), HP 36, N-1 sem subchefe e Reorganização nas fases + Marduk: OK');
   }
 
   // 2) ArenaReorganizationDirector — Regular-Phase Grid (topOffset=76), 3 Modes, Smooth Glide, Zero Overlap

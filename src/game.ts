@@ -877,9 +877,8 @@ export class ArkagodEngine {
       this.level.id,
       Math.max(1, this.world.levels.length - 1)
     );
-    // Arena Reorganization runs across the ENTIRE Mesopotamia Pantheon (disabled in Endless Abyss):
-    // - Regular phases (`phase`) & Sub-Bosses (`sub_boss`): fair randomized reorganization (`random_shuffle`)
-    // - Marduk Final Boss (`final_boss`): tactical self-protection + instant Row-0 reclose (`marduk_self_protect`)
+    // Arena Reorganization runs ONLY on regular Mesopotamia phases (`random_shuffle`) and Marduk Final Boss (`marduk_self_protect`).
+    // STRICT RULE: Sub-Bosses NEVER receive the Final Boss's superpower (and disabled in Endless Abyss)!
     this.arenaReorgEnabled =
       !this.abyssTier &&
       shouldRunArenaReorganization(this.world.id, this.level.encounterKind);
@@ -894,12 +893,6 @@ export class ArkagodEngine {
           MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec,
           true
         );
-      } else if (this.level.encounterKind === 'sub_boss') {
-        const mZones = computeMesopotamiaLayoutZones(WORLD_H);
-        const topY = mZones.blocksTop + 6;
-        const maxRows = Math.max(4, Math.floor((mZones.blocksBottom - topY) / 24));
-        // Calm, non-oppressive randomized cadence for Mesopotamia Sub-Bosses (~10.5s)
-        this.arenaReorg.configureForStage(topY, maxRows, 10.5, false);
       } else {
         this.arenaReorg.configureForStage(
           76,
@@ -5664,24 +5657,27 @@ export class ArkagodEngine {
   }
 
   /**
-   * Mesopotamia Pantheon-Wide Arena Reorganization (`ArenaReorganizationDirector`):
-   * - Regular phases & Sub-Bosses (`phase`, `sub_boss`): randomized shuffle (`random_shuffle`) respecting walls & blocksZone
-   * - Marduk Final Boss (`final_boss`): tactical self-protection + upper-ball expulsion + instant Row-0 reclose
+   * Mesopotamia Arena Reorganization (`ArenaReorganizationDirector`):
+   * - Regular Mesopotamia phases (`!this.boss`): randomized shuffle (`random_shuffle`)
+   * - Marduk Final Boss (`this.boss.kind === 'marduk'`): tactical self-protection + upper-ball expulsion + instant Row-0 reclose
+   * - STRICT RULE: Sub-Bosses NEVER execute the Final Boss's reorganization superpower!
    */
   private updateMesopotamiaPhaseReorganization(dt: number): void {
-    if (!this.arenaReorgEnabled || this.stageClear.blocksPowerScheduler()) {
+    const isMardukBoss = this.boss?.kind === 'marduk';
+    if (
+      !this.arenaReorgEnabled ||
+      (this.boss && !isMardukBoss) ||
+      this.stageClear.blocksPowerScheduler()
+    ) {
       return;
     }
     if (this.balls.every((b) => b.stuckToPaddle)) return;
     if (this.bricks.length === 0) return;
 
-    const isMardukBoss = this.boss?.kind === 'marduk';
     const progressOrHp =
       isMardukBoss && this.boss
         ? Math.max(0, Math.min(1, this.boss.hp / Math.max(1, this.boss.maxHp)))
-        : this.level.encounterKind === 'sub_boss'
-          ? 0.35
-          : this.destinyProximity.progress;
+        : this.destinyProximity.progress;
 
     // Respect Tiamat's narrowed lateral walls so shuffled bricks never clip inside active stone walls!
     const walls = this.arenaBounds.getWallsSnapshot();

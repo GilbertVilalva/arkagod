@@ -16,10 +16,10 @@ import type {
 export const MESO_FINAL_BOSS_CONFIG = mesopotamiaConfigJson.finalBoss;
 
 /**
- * Scope rule:
- * - **Entire Mesopotamia Pantheon** (`phase`, `sub_boss`, and `final_boss`):
- *   - Regular phases (`phase`) & Sub-Bosses (`sub_boss`): randomized, non-punitive reorganization (`random_shuffle`)
- *   - Final Boss — **Marduk** (`final_boss`): tactical self-protection + instant first-line shield reclose (`marduk_self_protect`)
+ * Scope rule (STRICT Boss Power Isolation Rule):
+ * - Regular Mesopotamia phases (`phase`): fair randomized reorganization (`random_shuffle`)
+ * - Final Boss — **Marduk** (`final_boss`): tactical self-protection + instant first-line shield reclose (`marduk_self_protect`)
+ * - **Sub-Bosses (`sub_boss`) NEVER receive the Final Boss's reorganization power!**
  * - Other Pantheons (Greece, Aethel): NEVER run Mesopotamia reorganization.
  */
 export function shouldRunArenaReorganization(
@@ -28,7 +28,7 @@ export function shouldRunArenaReorganization(
 ): boolean {
   return (
     worldId === 'mesopotamia' &&
-    (encounterKind === 'phase' || encounterKind === 'sub_boss' || encounterKind === 'final_boss')
+    (encounterKind === 'phase' || encounterKind === 'final_boss')
   );
 }
 
