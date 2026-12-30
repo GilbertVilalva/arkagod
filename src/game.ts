@@ -7389,6 +7389,15 @@ export class ArkagodEngine {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (this.status !== 'playing') return;
       soundEngine.unlock();
+      if (this.boss && !this.stageClear.isActive()) {
+        const expectedMode = this.boss.isFinalBoss ? 'final_boss' : 'sub_boss';
+        if (soundEngine.getMusicMode() !== expectedMode) {
+          SoundDirector.setMusicMode(
+            expectedMode,
+            this.boss.hp / Math.max(1, this.boss.maxHp)
+          );
+        }
+      }
       const wx = this.clientToWorldX(e.clientX);
       const wy = this.clientToWorldY(e.clientY);
 

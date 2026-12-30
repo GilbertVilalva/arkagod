@@ -390,14 +390,15 @@ export class SoundEngine {
   private applyMusicDucking(duck: AudioDuckingSpec | null): void {
     if (!duck || !this.ctx || !this.musicDuckGain) return;
     const now = this.ctx.currentTime;
-    const targetGain = dbToGain(duck.amountDb);
-    const holdEnd = now + Math.max(0.18, duck.durationSec * 0.6);
+    const targetGain = Math.max(0.45, Math.min(1.0, dbToGain(duck.amountDb)));
+    const holdEnd = now + Math.max(0.16, duck.durationSec * 0.55);
     const releaseEnd = now + Math.max(0.32, duck.durationSec);
+    const curVal = Math.max(0.45, Math.min(1.0, this.musicDuckGain.gain.value || 1.0));
     this.musicDuckGain.gain.cancelScheduledValues(now);
-    this.musicDuckGain.gain.setValueAtTime(this.musicDuckGain.gain.value, now);
+    this.musicDuckGain.gain.setValueAtTime(curVal, now);
     this.musicDuckGain.gain.linearRampToValueAtTime(targetGain, now + 0.035);
     this.musicDuckGain.gain.setValueAtTime(targetGain, holdEnd);
-    this.musicDuckGain.gain.exponentialRampToValueAtTime(1.0, releaseEnd);
+    this.musicDuckGain.gain.linearRampToValueAtTime(1.0, releaseEnd);
   }
 
   public unlock(): void {
@@ -425,15 +426,17 @@ export class SoundEngine {
       this.musicStep = 0;
     }
 
+    // Ensure the AudioContext exists so switching into sub_boss/final_boss ALWAYS starts the tension loop!
+    const ctx = this.ctx ?? this.ensureAudioGraph();
+    if (ctx && this.musicDuckGain) {
+      this.musicDuckGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.musicDuckGain.gain.setValueAtTime(1.0, ctx.currentTime);
+    }
+
     if ((modeChanged || tempoChanged) && this.musicTimer !== null) {
       this.stopMusic();
       this.startMusic();
-    } else if (
-      this.ctx &&
-      this.ctx.state === 'running' &&
-      this.core.isMusicEnabled() &&
-      this.musicTimer === null
-    ) {
+    } else if (ctx && this.core.isMusicEnabled() && this.musicTimer === null) {
       this.startMusic();
     }
   }
@@ -573,60 +576,60 @@ export class SoundEngine {
   }
 
   private playSubBossMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
-    // Tense D-Phrygian Sub-Boss theme: driving war timpani pulse + brooding dark strings ostinato + eerie half-step dread!
+    // Tense D-Phrygian Sub-Boss theme: mobile-audible war timpani + brooding dark strings ostinato + eerie half-step dread!
     const step = this.musicStep % 16;
     const urgent = this.musicHpRatio <= 0.45;
     const ostinato = [
       146.83, 146.83, 155.56, 146.83, 174.61, 146.83, 155.56, 130.81,
       146.83, 146.83, 155.56, 174.61, 196.0, 174.61, 155.56, 130.81,
     ];
-    const bassPedal = [73.42, 77.78, 65.41, 69.3];
+    const bassPedal = [146.83, 155.56, 130.81, 138.59];
 
-    // 1. Driving War Timpani / Heartbeat Sub-Pulse on syncopated battle accents
+    // 1. Driving War Timpani / Heartbeat Pulse (upper-bass punch audible on tablet/phone speakers!)
     if (step === 0 || step === 3 || step === 6 || step === 8 || step === 10 || step === 14) {
       const strong = step === 0 || step === 8;
       this.playFilteredMusicNote(
         ctx,
         bus,
         now,
-        strong ? 116 : 98,
-        44,
-        strong ? 0.24 : 0.17,
-        'sine',
-        strong ? 0.068 : 0.044,
-        240,
-        0.005
+        strong ? 168 : 138,
+        66,
+        strong ? 0.24 : 0.18,
+        'triangle',
+        strong ? 0.135 : 0.09,
+        420,
+        0.004
       );
       if (strong) {
-        this.playMusicDrumNoise(ctx, bus, now, 0.07, 0.022, 320, 'lowpass');
+        this.playMusicDrumNoise(ctx, bus, now, 0.08, 0.055, 520, 'bandpass');
       }
     }
 
-    // 2. Dark Plucked Phrygian Ostinato Strings (warm low-passed sawtooth)
+    // 2. Dark Plucked Phrygian Ostinato Strings (crisp presence over mobile speakers)
     const ostFreq = ostinato[step];
-    const accent = step % 4 === 0 ? 1.25 : 0.92;
+    const accent = step % 4 === 0 ? 1.3 : 0.95;
     this.playFilteredMusicNote(
       ctx,
       bus,
       now,
-      ostFreq,
-      ostFreq * 0.996,
-      0.21,
+      ostFreq * 2,
+      ostFreq * 1.994,
+      0.2,
       'sawtooth',
-      0.022 * accent,
-      urgent ? 1050 : 820,
-      0.008
+      0.052 * accent,
+      urgent ? 1550 : 1220,
+      0.007
     );
 
-    // 3. Brooding Low Drone Pedal every 4 steps
+    // 3. Brooding Low Brass/Drone Pedal every 4 steps
     if (step % 4 === 0) {
       const bFreq = bassPedal[Math.floor(this.musicStep / 4) % bassPedal.length];
-      this.playFilteredMusicNote(ctx, bus, now, bFreq, bFreq, 0.82, 'triangle', 0.036, 360, 0.03);
+      this.playFilteredMusicNote(ctx, bus, now, bFreq, bFreq, 0.82, 'sawtooth', 0.058, 520, 0.025);
     }
 
     // 4. Crisp Tension Rim Tick on offbeats + Eerie High Phrygian Accent
     if (step % 2 === 1) {
-      this.playMusicDrumNoise(ctx, bus, now, 0.032, urgent ? 0.015 : 0.01, 2400, 'bandpass');
+      this.playMusicDrumNoise(ctx, bus, now, 0.036, urgent ? 0.038 : 0.026, 2200, 'bandpass');
     }
     if (step === 2 || step === 12) {
       const highFreq = step === 2 ? 622.25 : 587.33;
@@ -638,37 +641,37 @@ export class SoundEngine {
         highFreq * 0.994,
         0.38,
         'triangle',
-        urgent ? 0.019 : 0.013,
-        1600,
-        0.02
+        urgent ? 0.048 : 0.036,
+        1900,
+        0.018
       );
     }
   }
 
   private playFinalBossMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
     // Monumental Final Boss Climax Theme (Zeus / Marduk / Archon Solis):
-    // Double-time war drums + menacing detuned low brass + urgent storm ostinato + ominous choral swell!
+    // Double-time war drums + menacing detuned low brass + urgent storm ostinato + ominous horn swell!
     const step = this.musicStep % 16;
     const phase2 = this.musicHpRatio <= 0.5;
     const stormArp = [
-      146.83, 220.0, 233.08, 220.0, 174.61, 155.56, 146.83, 138.59,
-      146.83, 220.0, 261.63, 233.08, 220.0, 196.0, 174.61, 155.56,
+      293.66, 440.0, 466.16, 440.0, 349.23, 311.13, 293.66, 277.18,
+      293.66, 440.0, 523.25, 466.16, 440.0, 392.0, 349.23, 311.13,
     ];
-    const brassRoots = [73.42, 77.78, 65.41, 55.0];
+    const brassRoots = [146.83, 155.56, 130.81, 110.0];
 
-    // 1. Relentless War Timpani Kick + Battle Snare
+    // 1. Relentless War Timpani Kick + Battle Snare (punchy mid-bass for phone/tablet speakers!)
     if (step === 0 || step === 2 || step === 6 || step === 8 || step === 10 || (phase2 && step === 13)) {
       const heavy = step === 0 || step === 8;
       this.playFilteredMusicNote(
         ctx,
         bus,
         now,
-        heavy ? 132 : 108,
-        40,
-        heavy ? 0.22 : 0.15,
-        'sine',
-        heavy ? 0.08 : 0.052,
-        260,
+        heavy ? 182 : 148,
+        62,
+        heavy ? 0.22 : 0.16,
+        'triangle',
+        heavy ? 0.155 : 0.105,
+        460,
         0.004
       );
     }
@@ -678,24 +681,24 @@ export class SoundEngine {
         ctx,
         bus,
         now,
-        isFill ? 0.065 : 0.11,
-        isFill ? 0.024 : 0.036,
-        isFill ? 1700 : 1150,
+        isFill ? 0.07 : 0.11,
+        isFill ? 0.055 : 0.078,
+        isFill ? 1750 : 1200,
         'bandpass'
       );
-      this.playFilteredMusicNote(ctx, bus, now, 185, 82, 0.09, 'triangle', 0.032, 420, 0.003);
+      this.playFilteredMusicNote(ctx, bus, now, 210, 96, 0.095, 'triangle', 0.068, 560, 0.003);
     }
 
-    // 2. Menacing Detuned Low Brass / Contrabass Swell every 4 steps
+    // 2. Menacing Detuned Low Brass Swell every 4 steps
     if (step % 4 === 0) {
       const root = brassRoots[Math.floor(this.musicStep / 4) % brassRoots.length];
-      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.034, 420, 0.035, -7);
-      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.03, 420, 0.035, 7);
+      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.068, 680, 0.028, -7);
+      this.playFilteredMusicNote(ctx, bus, now, root, root, 0.72, 'sawtooth', 0.06, 680, 0.028, 7);
     }
 
     // 3. Urgent Storm Ostinato Arpeggio
     const arpFreq = stormArp[step];
-    const arpAmp = step % 4 === 0 ? 0.028 : 0.02;
+    const arpAmp = step % 4 === 0 ? 0.062 : 0.045;
     this.playFilteredMusicNote(
       ctx,
       bus,
@@ -705,14 +708,14 @@ export class SoundEngine {
       0.165,
       'sawtooth',
       arpAmp,
-      phase2 ? 1450 : 1100,
+      phase2 ? 1850 : 1450,
       0.006
     );
 
-    // 4. Dark Choral / Horn Tritone Tension Swell every 8 steps (intensifies in Phase 2!)
+    // 4. Dark Horn Tritone Tension Swell every 8 steps (intensifies in Phase 2!)
     if (step === 0 || step === 8) {
       const lead = step === 0 ? 440.0 : 466.16;
-      this.playFilteredMusicNote(ctx, bus, now, lead, lead * 1.003, 0.68, 'triangle', 0.022, 1300, 0.06);
+      this.playFilteredMusicNote(ctx, bus, now, lead, lead * 1.003, 0.68, 'triangle', 0.054, 1650, 0.045);
       if (phase2) {
         this.playFilteredMusicNote(
           ctx,
@@ -722,9 +725,9 @@ export class SoundEngine {
           lead * 1.99,
           0.54,
           'sine',
-          0.015,
-          2100,
-          0.05
+          0.036,
+          2300,
+          0.04
         );
       }
     }
