@@ -237,6 +237,45 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       );
     }
     summary.push('2b. Reorganização de Auto-Proteção do Marduk (fecha brechas sob o chefe, prioriza blindagem e afasta explosivos): OK');
+
+    // 2c) Emergency Ball-Above-Blocks Expulsion: when a ball gets ABOVE the brick wall, Marduk MUST
+    // part the bricks beneath the ball into a clear vertical drop funnel so it returns below instead of getting trapped!
+    const trappedUpperBall: Ball = {
+      id: 777,
+      x: 225, // Dead center (col ~5..6)
+      y: 195, // Above blocksZone top (246) right under Marduk!
+      vx: 180,
+      vy: 360,
+      radius: 10,
+      speed: 440,
+      stuckToPaddle: false,
+      stuckOffset: 0,
+      fireball: false,
+      trail: [],
+    };
+    const expulsionBricks = breached.slice(0, 48); // 48 surviving bricks so a wide 4-5 col drop funnel fits cleanly
+    assert(
+      director.findBallsAboveBlocks([trappedUpperBall], expulsionBricks).length === 1,
+      'Must detect active ball trapped above brick wall'
+    );
+    const expStarted = director.triggerTelegraph(
+      expulsionBricks,
+      undefined,
+      225,
+      [trappedUpperBall]
+    );
+    assert(expStarted, 'Marduk must trigger expulsion reorganization when ball is above bricks');
+    for (let f = 0; f < 180; f++) {
+      const ev = director.step(1 / 60, expulsionBricks, [trappedUpperBall], 0.5, 225);
+      if (ev === 'transition_completed') break;
+    }
+    // Columns 5 & 6 directly under the trapped ball (x=225) MUST be 100% open top-to-bottom!
+    const blockingDrop = expulsionBricks.filter((b) => b.col === 5 || b.col === 6);
+    assert(
+      blockingDrop.length === 0,
+      `Marduk MUST clear center drop corridor (cols 5..6) so trapped upper ball falls back down, found ${blockingDrop.length} blocking bricks`
+    );
+    summary.push('2c. Expulsão tática do Marduk (quando a bola passa acima dos blocos, abre funil vertical sob a bola para facilitar a descida): OK');
   }
 
   // 3) Anti-Stuck-Ball Depenetration during Brick Glide

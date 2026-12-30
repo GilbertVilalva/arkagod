@@ -365,16 +365,34 @@ export class ArenaReorganizationDirector {
   }
 
   /**
+   * Detects active balls currently trapped ABOVE the brick wall (in the boss/gap zone or upper rim),
+   * where sealing the top wall would trap the ball with Marduk and give free hits!
+   */
+  public findBallsAboveBlocks(balls: Ball[], bricks: Brick[]): Ball[] {
+    if (balls.length === 0 || bricks.length === 0) return [];
+    let minBrickTopY = this.spec.topOffset;
+    if (bricks.length > 0) {
+      minBrickTopY = bricks.reduce((acc, b) => Math.min(acc, b.y), Infinity);
+    }
+    const upperThresholdY = minBrickTopY + this.spec.brickHeight * 1.15;
+    return balls.filter((b) => !b.stuckToPaddle && b.y <= upperThresholdY);
+  }
+
+  /**
    * Computes a strictly collision-free 1-to-1 target grid placement inside `blocksZone`
    * for all surviving bricks!
-   * When `mode === 'marduk_self_protect'`, always packs surviving bricks defensively
-   * directly beneath Marduk's X position — closing openings in the top shield rows first,
-   * prioritizing obsidian/granite/bronze armor in front of Marduk, and pushing explosives outward!
+   * When `mode === 'marduk_self_protect'`:
+   * - **Ball BELOW blocks (normal):** seals every breach directly beneath Marduk's X position,
+   *   prioritizing obsidian/granite/bronze armor in the top shield rows and pushing explosives outward.
+   * - **Ball ABOVE blocks (emergency expulsion):** opens a wide vertical drop funnel directly beneath
+   *   the trapped upper ball (clearing columns top-to-bottom and sliding bricks to the outer flanks)
+   *   so the ball drops straight back down away from Marduk instead of bouncing endlessly on him!
    */
   public planReorganization(
     bricks: Brick[],
     mode: ArenaReorgMode,
-    bossCenterX?: number
+    bossCenterX?: number,
+    balls: Ball[] = []
   ): BrickMovePlan[] {
     if (bricks.length === 0) return [];
     const maxRowIndex = Math.max(0, this.spec.maxRows - 1);
@@ -408,6 +426,102 @@ export class ArenaReorganizationDirector {
 
     if (mode === 'marduk_self_protect') {
       const colStep = this.spec.brickWidth + this.spec.gap;
+      const upperBalls = this.findBallsAboveBlocks(balls, bricks);
+
+      // EMERGENCY EXPULSION MODE: A ball broke through ABOVE the bricks and is pounding Marduk!
+      // Part the bricks away from the ball's X-axis into an open vertical V-funnel so it drops right back down!
+      if (upperBalls.length > 0) {
+        // Focus on the highest ball (closest to Marduk)
+        const threatBall = [...upperBalls].sort((a, b) => a.y - b.y)[0];
+        const threatColFloat = Math.max(
+          0.5,
+          Math.min(
+            GRID_COLS - 1.5,
+            (threatBall.x - this.spec.marginX - this.spec.brickWidth * 0.5) / Math.max(1, colStep)
+          )
+        );
+
+        // Compute how many columns we can leave 100% open top-to-bottom while still fitting all surviving bricks
+        const rowsAvailable = maxRowIndex + 1;
+        const minSideColsNeeded = Math.ceil(bricks.length / Math.max(1, rowsAvailable));
+        const openColsCount = Math.max(2, Math.min(5, GRID_COLS - minSideColsNeeded));
+
+        // Pick the exact `openColsCount` columns closest to the trapped upper ball
+        const colsByProximity = Array.from({ length: GRID_COLS }, (_, c) => c).sort(
+          (a, b) => Math.abs(a - threatColFloat) - Math.abs(b - threatColFloat)
+        );
+        const openCorridorCols = new Set<number>(colsByProximity.slice(0, openColsCount));
+
+        // Rank slots OUTSIDE the open drop corridor first — pushing bricks toward the far outer edges
+        // and slightly lower rows (inverted V-funnel: wider opening at the top so the ball falls cleanly!)
+        const expulsionSlots: Array<{ col: number; row: number; score: number }> = [];
+        for (let r = 0; r <= maxRowIndex; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
+            const inCorridor = openCorridorCols.has(c);
+            const distFromThreat = Math.abs(c - threatColFloat);
+            // Lower score = filled FIRST:
+            // 1) Strictly prefer columns outside the open corridor (huge penalty for corridor cells)
+            // 2) Prefer far edges (large distFromThreat) and lower rows first so top rows stay wide open!
+            const corridorPenalty = inCorridor ? 1000 : 0;
+            const funnelScore = corridorPenalty - distFromThreat * 4.2 - r * 1.15;
+            expulsionSlots.push({ col: c, row: r, score: funnelScore });
+          }
+        }
+        expulsionSlots.sort((a, b) => a.score - b.score || b.row - a.row || a.col - b.col);
+
+        // Keep each brick near its current side when possible so the parting motion looks crisp & readable!
+        const sortedBySide = [...bricks].sort((a, b) => {
+          const da = Math.abs(a.col - threatColFloat);
+          const db = Math.abs(b.col - threatColFloat);
+          return db - da || b.row - a.row || a.id - b.id;
+        });
+
+        const assignedTargets = new Map<number, { col: number; row: number }>();
+        for (const b of sortedBySide) {
+          // Prefer an open slot on the same side of the threat ball first to minimize chaotic cross-screen gliding
+          const brickSide = b.col >= threatColFloat ? 1 : -1;
+          let chosen: { col: number; row: number } | null = null;
+          for (const slot of expulsionSlots) {
+            const k = `${slot.col},${slot.row}`;
+            if (occupied.has(k)) continue;
+            const slotSide = slot.col >= threatColFloat ? 1 : -1;
+            if (!openCorridorCols.has(slot.col) && slotSide === brickSide) {
+              occupied.add(k);
+              chosen = { col: slot.col, row: slot.row };
+              break;
+            }
+          }
+          if (!chosen) {
+            for (const slot of expulsionSlots) {
+              const k = `${slot.col},${slot.row}`;
+              if (!occupied.has(k)) {
+                occupied.add(k);
+                chosen = { col: slot.col, row: slot.row };
+                break;
+              }
+            }
+          }
+          assignedTargets.set(b.id, chosen ?? claimFreeCell(b.col, b.row));
+        }
+
+        for (const b of bricks) {
+          const dest = assignedTargets.get(b.id) ?? { col: b.col, row: b.row };
+          const pos = gridCellToXY(dest.col, dest.row, this.spec);
+          plans.push({
+            brickId: b.id,
+            fromCol: b.col,
+            fromRow: b.row,
+            toCol: dest.col,
+            toRow: dest.row,
+            fromX: b.x,
+            fromY: b.y,
+            toX: pos.x,
+            toY: pos.y,
+          });
+        }
+        return plans;
+      }
+
       const targetX =
         typeof bossCenterX === 'number' && Number.isFinite(bossCenterX)
           ? bossCenterX
@@ -632,7 +746,8 @@ export class ArenaReorganizationDirector {
   public triggerTelegraph(
     bricks: Brick[],
     forcedMode?: ArenaReorgMode,
-    bossCenterX?: number
+    bossCenterX?: number,
+    balls: Ball[] = []
   ): boolean {
     if (bricks.length === 0) return false;
     const modes = MESO_FINAL_BOSS_CONFIG.reorganization.modes as ArenaReorgMode[];
@@ -643,10 +758,10 @@ export class ArenaReorganizationDirector {
         : modes[this.cycleIndex % modes.length] ?? 'column_shift');
     this.cycleIndex++;
     this.shiftDirection = this.cycleIndex % 2 === 0 ? -1 : 1;
-    this.plans = this.planReorganization(bricks, this.activeMode, bossCenterX);
+    this.plans = this.planReorganization(bricks, this.activeMode, bossCenterX, balls);
     if (this.plans.length === 0) return false;
 
-    // In Marduk self-protection mode, skip idle telegraph if every brick is already in its optimal shield cell!
+    // In Marduk self-protection mode, skip idle telegraph if every brick is already in its optimal cell!
     if (
       this.activeMode === 'marduk_self_protect' &&
       !this.plans.some((p) => p.fromCol !== p.toCol || p.fromRow !== p.toRow)
@@ -655,8 +770,14 @@ export class ArenaReorganizationDirector {
       return false;
     }
 
+    const urgentExpulsion =
+      this.activeMode === 'marduk_self_protect' &&
+      this.findBallsAboveBlocks(balls, bricks).length > 0;
+
     this.fsmState = 'telegraph';
-    this.duration = MESO_FINAL_BOSS_CONFIG.reorganization.telegraphDurationSec;
+    this.duration = urgentExpulsion
+      ? 0.62
+      : MESO_FINAL_BOSS_CONFIG.reorganization.telegraphDurationSec;
     this.timer = this.duration;
     return true;
   }
@@ -682,12 +803,16 @@ export class ArenaReorganizationDirector {
 
     if (this.fsmState === 'idle') {
       if (bricks.length === 0) return 'none';
+      // If a ball slipped ABOVE the brick wall toward Marduk, react rapidly to part the bricks and flush it down!
+      if (this.protectiveBossMode && this.findBallsAboveBlocks(balls, bricks).length > 0) {
+        this.timer = Math.min(this.timer, 0.9);
+      }
       this.timer -= dt;
       if (this.timer <= 0) {
-        if (this.triggerTelegraph(bricks, undefined, bossCenterX)) {
+        if (this.triggerTelegraph(bricks, undefined, bossCenterX, balls)) {
           return 'telegraph_started';
         }
-        this.timer = this.protectiveBossMode ? 2.4 : 3.0;
+        this.timer = this.protectiveBossMode ? 2.0 : 3.0;
       }
       return 'none';
     }
