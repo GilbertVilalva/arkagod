@@ -745,7 +745,10 @@ export class ArkagodEngine {
 
   public resizeCanvas(): void {
     const rect = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawDpr = window.devicePixelRatio || 1;
+    // Cap physical backing buffer to 900x1600 (exact 2x of logical 450x800) so high-res tablets keep 60 FPS!
+    const maxScaleForCap = rect.width > 0 ? 900 / rect.width : 2;
+    const dpr = Math.max(1, Math.min(rawDpr, 2, maxScaleForCap));
     const w = Math.max(1, Math.round(rect.width * dpr));
     const h = Math.max(1, Math.round(rect.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -7068,10 +7071,15 @@ export class ArkagodEngine {
   }
 
   private spawnBrickShards(x: number, y: number, color: string, accent: string): void {
-    for (let i = 0; i < 14; i++) {
+    const MAX_PARTICLES = 120;
+    const count = this.particles.length > 75 ? 6 : 11;
+    if (this.particles.length + count > MAX_PARTICLES) {
+      this.particles.splice(0, Math.min(this.particles.length, this.particles.length + count - MAX_PARTICLES));
+    }
+    for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 65 + Math.random() * 165;
-      const isSpark = i >= 10;
+      const isSpark = i >= count - 3;
       this.particles.push({
         x: x + (Math.random() - 0.5) * 14,
         y: y + (Math.random() - 0.5) * 8,
@@ -7080,8 +7088,8 @@ export class ArkagodEngine {
         size: isSpark ? 2.4 + Math.random() * 2.2 : 3.2 + Math.random() * 3.2,
         color: i % 3 === 0 ? accent : color,
         alpha: 1,
-        life: 0.36 + Math.random() * 0.26,
-        maxLife: 0.62,
+        life: 0.34 + Math.random() * 0.24,
+        maxLife: 0.58,
         gravity: isSpark ? 180 : 350,
         shape: isSpark ? 'spark' : 'shard',
         rotation: Math.random() * Math.PI,
@@ -7091,7 +7099,15 @@ export class ArkagodEngine {
   }
 
   private spawnSparks(x: number, y: number, color: string, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const MAX_PARTICLES = 120;
+    const cappedCount = this.particles.length > 80 ? Math.min(count, 4) : Math.min(count, 16);
+    if (this.particles.length + cappedCount > MAX_PARTICLES) {
+      this.particles.splice(
+        0,
+        Math.min(this.particles.length, this.particles.length + cappedCount - MAX_PARTICLES)
+      );
+    }
+    for (let i = 0; i < cappedCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 70 + Math.random() * 165;
       this.particles.push({

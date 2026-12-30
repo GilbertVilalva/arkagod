@@ -874,7 +874,6 @@ function drawSkyLightningBolt(ctx: CanvasRenderingContext2D, strike: SkyLightnin
   // Outer electric blue-gold halo
   ctx.strokeStyle = '#6be4ff';
   ctx.shadowColor = '#ffd94a';
-  ctx.shadowBlur = 24;
   ctx.lineWidth = strike.width * 0.52;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -887,13 +886,11 @@ function drawSkyLightningBolt(ctx: CanvasRenderingContext2D, strike: SkyLightnin
 
   // Golden mid-core
   ctx.strokeStyle = '#ffe270';
-  ctx.shadowBlur = 12;
   ctx.lineWidth = strike.width * 0.28;
   ctx.stroke();
 
   // Blinding white inner plasma
   ctx.strokeStyle = '#ffffff';
-  ctx.shadowBlur = 0;
   ctx.lineWidth = Math.max(3, strike.width * 0.13);
   ctx.stroke();
 
@@ -1131,7 +1128,6 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
   ctx.save();
   if (kind === 'relic' || kind === 'explosive') {
     ctx.shadowColor = rimCol;
-    ctx.shadowBlur = 8;
   }
   ctx.strokeStyle = rimCol;
   ctx.lineWidth = kind === 'obsidian' ? 1.2 : 1.35;
@@ -1164,14 +1160,12 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     // Crisp luminous cyan-gold double crystal frame + corner crystal facets
     ctx.strokeStyle = hFlash > 0.2 ? '#FFFFFF' : `rgba(125, 232, 255, ${(0.78 + 0.2 * shimmer).toFixed(3)})`;
     ctx.shadowColor = '#7DE8FF';
-    ctx.shadowBlur = 6 + hFlash * 10;
     ctx.lineWidth = 1.8;
     roundRectPath(ctx, x + 0.8, y + 0.8, w - 1.6, h - 1.6, 2);
     ctx.stroke();
 
     // 4 sculpted amber-gold crystal corner brackets
     const cb = 5;
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = '#F5B942';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -1271,15 +1265,24 @@ function drawPaddle(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Outer aura when stunned, charged, or firing laser
+  // GPU-fast outer aura when power is ready, stunned, or firing laser (zero shadowBlur!)
   if (powerReady && hasPower) {
     const readyPulse = 0.55 + 0.45 * Math.sin(time * 10);
-    ctx.shadowColor = skin.accent;
-    ctx.shadowBlur = 16 + readyPulse * 14;
-  } else {
-    ctx.shadowColor =
-      paddle.stunTimer > 0 ? '#6be8ff' : paddle.laserActive ? '#ffd94a' : 'rgba(0,0,0,0.78)';
-    ctx.shadowBlur = paddle.stunTimer > 0 ? 22 : paddle.hitFlash > 0 ? 18 : 10;
+    ctx.save();
+    ctx.strokeStyle = skin.accent;
+    ctx.globalAlpha = 0.35 + readyPulse * 0.45;
+    ctx.lineWidth = 3.2;
+    roundRectPath(ctx, left - 4, top - 4, w + 8, h + 8, 12);
+    ctx.stroke();
+    ctx.restore();
+  } else if (paddle.stunTimer > 0 || paddle.laserActive) {
+    ctx.save();
+    ctx.strokeStyle = paddle.stunTimer > 0 ? '#6be8ff' : '#ffd94a';
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 2.6;
+    roundRectPath(ctx, left - 3, top - 3, w + 6, h + 6, 11);
+    ctx.stroke();
+    ctx.restore();
   }
 
   const loadedAssets = getAssets();
@@ -1310,7 +1313,6 @@ function drawPaddle(
       ctx.drawImage(classicalBossSprite, drawX, drawY, drawW, drawH);
     }
     ctx.restore();
-    ctx.shadowBlur = 0;
 
     // Crisp luminous top bounce line along the upper rim for razor-sharp mobile readability
     ctx.save();
@@ -1330,7 +1332,6 @@ function drawPaddle(
           : skinId === 'marduk'
             ? '#F59E0B'
             : '#F5C542';
-    ctx.shadowBlur = 8;
     ctx.lineWidth = 1.8;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1373,7 +1374,6 @@ function drawPaddle(
     ctx.fillStyle = bodyGrad;
     roundRectPath(ctx, left, top + 1, w, h - 1, 7);
     ctx.fill();
-    ctx.shadowBlur = 0;
 
     if (skinId === 'classic' && paddle.stunTimer <= 0) {
       ctx.save();
@@ -1442,7 +1442,6 @@ function drawPaddle(
             : '#F5C542';
     ctx.strokeStyle = topGlowColor;
     ctx.shadowColor = topGlowColor;
-    ctx.shadowBlur = 12;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1451,7 +1450,6 @@ function drawPaddle(
     ctx.stroke();
 
     ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowBlur = 4;
     ctx.shadowColor = '#FFFFFF';
     ctx.lineWidth = 1.4;
     ctx.stroke();
@@ -1463,7 +1461,6 @@ function drawPaddle(
     // Twin crackling lightning coils at the ends
     ctx.strokeStyle = '#9cf5ff';
     ctx.shadowColor = '#4ac6ff';
-    ctx.shadowBlur = 8;
     ctx.lineWidth = 1.6;
     for (const side of [-1, 1]) {
       const tx = cx + side * (w * 0.44);
@@ -1472,13 +1469,11 @@ function drawPaddle(
       ctx.lineTo(tx + side * 3 + Math.sin(time * 36 + side) * 2.2, top - 5);
       ctx.stroke();
     }
-    ctx.shadowBlur = 0;
   } else if (skinId === 'fiery') {
     // Glowing molten magma vents & flickering flame tips on the edges
     const glow = 0.6 + 0.4 * Math.sin(time * 12);
     ctx.fillStyle = `rgba(255, 168, 56, ${glow})`;
     ctx.shadowColor = '#ff5a1f';
-    ctx.shadowBlur = 8;
     for (const side of [-1, 1]) {
       const fx = cx + side * (w * 0.43);
       ctx.beginPath();
@@ -1488,12 +1483,10 @@ function drawPaddle(
       ctx.closePath();
       ctx.fill();
     }
-    ctx.shadowBlur = 0;
   } else if (skinId === 'frost') {
     // Faceted ice crystal spires on corners
     ctx.fillStyle = '#d9fbff';
     ctx.shadowColor = '#67d8ff';
-    ctx.shadowBlur = 7;
     for (const side of [-1, 1]) {
       const ix = cx + side * (w * 0.43);
       ctx.beginPath();
@@ -1503,7 +1496,6 @@ function drawPaddle(
       ctx.closePath();
       ctx.fill();
     }
-    ctx.shadowBlur = 0;
   } else if (skinId === 'gold') {
     // Royal sapphire center medallion + gilded laurel corner studs
     ctx.fillStyle = '#4ad2ff';
@@ -1581,7 +1573,6 @@ function drawPaddle(
 
         ctx.globalAlpha = powerReady ? 0.22 + readyBlink * 0.78 : 1;
         ctx.shadowColor = powerReady && readyBlink > 0.7 ? '#FFFFFF' : skin.accent;
-        ctx.shadowBlur = powerReady ? 3 + readyBlink * 13 : 5;
         ctx.fillStyle =
           powerReady && readyBlink > 0.72
             ? '#FFFFFF'
@@ -1634,7 +1625,6 @@ function drawPaddle(
   if (paddle.stunTimer > 0) {
     ctx.strokeStyle = '#fff5b8';
     ctx.shadowColor = '#5ce1ff';
-    ctx.shadowBlur = 8;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(left + 4, top + h / 2);
@@ -1809,7 +1799,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     const spinW = Math.max(0.28, Math.abs(Math.cos(drop.spin)));
     const r = drop.radius;
     ctx.shadowColor = 'rgba(245, 199, 73, 0.8)';
-    ctx.shadowBlur = 9;
     ctx.scale(spinW, 1);
 
     const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 1, 0, 0, r);
@@ -1836,7 +1825,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     const tilt = Math.sin(drop.spin * 0.75) * 0.22;
     ctx.rotate(tilt);
     ctx.shadowColor = 'rgba(245, 197, 66, 0.85)';
-    ctx.shadowBlur = 11;
 
     // Trapezoid bullion base
     const g = ctx.createLinearGradient(-r, -r * 0.6, r, r * 0.6);
@@ -1888,7 +1876,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     ctx.fill();
 
     ctx.shadowColor = 'rgba(56, 189, 248, 0.9)';
-    ctx.shadowBlur = 12;
 
     const g = ctx.createLinearGradient(-r * 0.7, -r, r * 0.7, r);
     g.addColorStop(0, '#FFF6C4');
@@ -1959,7 +1946,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     ctx.restore();
 
     ctx.shadowColor = 'rgba(255, 217, 84, 0.98)';
-    ctx.shadowBlur = 16;
 
     const g = ctx.createLinearGradient(-r, -r * 0.7, r, r * 0.7);
     g.addColorStop(0, '#FFF9CC');
@@ -2000,7 +1986,6 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     const r = drop.radius;
     ctx.rotate(Math.sin(drop.spin * 0.7) * 0.35);
     ctx.shadowColor = drop.color;
-    ctx.shadowBlur = 10;
 
     // Outer crystal facet
     ctx.fillStyle = drop.color;
@@ -2041,9 +2026,14 @@ function drawPowerUp(ctx: CanvasRenderingContext2D, item: PowerUpItem, time: num
   const r = item.radius * pulse;
 
   ctx.save();
-  ctx.shadowColor = meta.glow;
-  ctx.shadowBlur = 14;
+  // Lightweight GPU-native outer glow ring (zero shadowBlur!)
+  ctx.fillStyle = meta.color;
+  ctx.globalAlpha = 0.2;
+  ctx.beginPath();
+  ctx.arc(item.x, item.y, r + 4.5, 0, Math.PI * 2);
+  ctx.fill();
 
+  ctx.globalAlpha = 1;
   ctx.fillStyle = '#141024';
   ctx.beginPath();
   ctx.arc(item.x, item.y, r, 0, Math.PI * 2);
@@ -2060,7 +2050,6 @@ function drawPowerUp(ctx: CanvasRenderingContext2D, item: PowerUpItem, time: num
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  ctx.shadowBlur = 0;
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
@@ -2103,11 +2092,9 @@ function drawLaserBolt(ctx: CanvasRenderingContext2D, bolt: LaserBolt, time: num
     const p2x = -Math.cos(time * 40 + bolt.pulse) * 6;
     const p3x = Math.sin(time * 52 + bolt.pulse + 1.5) * 4;
 
-    // 1. Wide outer electric blue plasma bloom
-    ctx.shadowColor = '#00D4FF';
-    ctx.shadowBlur = 22;
-    ctx.strokeStyle = 'rgba(0, 140, 255, 0.55)';
-    ctx.lineWidth = 11;
+    // 1. Wide outer electric blue plasma bloom (zero shadowBlur!)
+    ctx.strokeStyle = 'rgba(0, 140, 255, 0.26)';
+    ctx.lineWidth = 15;
     ctx.beginPath();
     ctx.moveTo(0, 20);
     ctx.lineTo(p1x, 8);
@@ -2123,7 +2110,6 @@ function drawLaserBolt(ctx: CanvasRenderingContext2D, bolt: LaserBolt, time: num
 
     // 3. Blinding white-hot lightning core
     ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowBlur = 6;
     ctx.lineWidth = 2.1;
     ctx.stroke();
 
@@ -2149,8 +2135,10 @@ function drawLaserBolt(ctx: CanvasRenderingContext2D, bolt: LaserBolt, time: num
   const laserAngle = Math.atan2(bolt.vy, bolt.vx) + Math.PI / 2;
   ctx.translate(bolt.x, bolt.y);
   ctx.rotate(laserAngle);
-  ctx.shadowColor = bolt.reflected ? '#00D4FF' : '#ffd94a';
-  ctx.shadowBlur = 10;
+  // Crisp soft halo rect (zero shadowBlur on rapid laser salvos!)
+  ctx.fillStyle = bolt.reflected ? 'rgba(0, 212, 255, 0.32)' : 'rgba(255, 217, 74, 0.32)';
+  roundRectPath(ctx, -bolt.width / 2 - 2.2, -bolt.height / 2 - 2, bolt.width + 4.4, bolt.height + 4, 3);
+  ctx.fill();
   ctx.fillStyle = bolt.reflected ? '#e8fbff' : '#fff8c9';
   roundRectPath(ctx, -bolt.width / 2, -bolt.height / 2, bolt.width, bolt.height, 2);
   ctx.fill();
@@ -2274,7 +2262,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     const hot = boss.kind === 'marduk' ? '#14B8A6' : '#F5C542';
     ctx.strokeStyle = charge > 0.65 ? hot : prim;
     ctx.shadowColor = prim;
-    ctx.shadowBlur = 14;
     ctx.globalAlpha = charge * 0.78 * telPulse;
     ctx.lineWidth = 1.6 + charge * 1.4;
     ctx.beginPath();
@@ -2373,7 +2360,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     const accent = boss.accentColor || '#F5C542';
     ctx.save();
     ctx.shadowColor = accent;
-    ctx.shadowBlur = 18 + charge * 12;
 
     // Outer hexagonal armored shield hull
     ctx.fillStyle = boss.hitFlash > 0 ? '#FFFFFF' : '#111A36';
@@ -2429,7 +2415,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
           ? '#c9f8ff'
           : '#80ecff';
     ctx.shadowColor = isMarduk ? '#F59E0B' : '#38d2ff';
-    ctx.shadowBlur = 12 + charge * 14;
     ctx.lineWidth = 1.5 + charge * 1.4;
     for (const side of [-1, 1]) {
       if (charge > 0.1 || Math.sin(time * 14 + side * 2) > -0.25) {
@@ -2469,7 +2454,6 @@ function drawBoss(ctx: CanvasRenderingContext2D, boss: Boss, time: number): void
     ctx.translate(ox, oy);
     ctx.rotate(time * 2.2);
     ctx.shadowColor = '#5ce1ff';
-    ctx.shadowBlur = 12;
     ctx.fillStyle = sh.hp > 1 ? '#1a2744' : '#3d2a16';
     ctx.strokeStyle = sh.hp > 1 ? '#7ef3ff' : '#ffd966';
     ctx.lineWidth = 2;
@@ -2589,7 +2573,6 @@ function drawConcaveRainbowArc(
 
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.shadowBlur = 0;
   for (const layer of layers) {
     const rBand = radius + layer.dr;
     ctx.strokeStyle = layer.color;
@@ -2837,11 +2820,9 @@ function drawActivePoolPower(
 
     ctx.strokeStyle = p.accent;
     ctx.shadowColor = p.accent;
-    ctx.shadowBlur = 6;
     ctx.lineWidth = 1.4;
     roundRectPath(ctx, left, top, width, p.thickness, 4);
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
     if (p.lastCrossFlash > 0 && p.lastCrossX !== null) {
       const r = 10 + (1 - p.lastCrossFlash) * 24;
@@ -3034,27 +3015,28 @@ function drawErebusRifts(
     }
 
     // Active Erebus Rift Portal: high-contrast violet (#A855F7) & silver (#E2E8F0) over #0B132B
+    // Zero shadowBlur & zero per-frame RadialGradient allocations for locked 60 FPS on tablets!
     ctx.save();
     ctx.translate(node.x, node.y);
 
-    // Subtle outer violet halo
-    const halo = ctx.createRadialGradient(0, 0, r * 0.45, 0, 0, r * 1.55);
-    halo.addColorStop(0, 'rgba(168, 85, 247, 0.38)');
-    halo.addColorStop(0.6, 'rgba(168, 85, 247, 0.14)');
-    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = halo;
+    // Subtle outer violet halo rings (zero blur / zero gradient upload!)
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
     ctx.fill();
 
     // Deep Erebus obsidian void core
-    const core = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
-    core.addColorStop(0, '#05030C');
-    core.addColorStop(0.68, '#1A0B30');
-    core.addColorStop(1, 'rgba(168, 85, 247, 0.52)');
-    ctx.fillStyle = core;
+    ctx.fillStyle = '#180A2E';
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#05030C';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.66, 0, Math.PI * 2);
     ctx.fill();
 
     // Rotating internal violet-silver vortex arcs
@@ -3071,18 +3053,21 @@ function drawErebusRifts(
     }
     ctx.restore();
 
-    // Crisp violet + silver double contour ring
+    // Crisp violet + silver double contour ring (soft bloom stroke instead of shadowBlur!)
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.36)';
+    ctx.lineWidth = 6.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.strokeStyle = '#A855F7';
-    ctx.shadowColor = '#A855F7';
-    ctx.shadowBlur = 10;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.strokeStyle = '#E2E8F0';
-    ctx.shadowBlur = 0;
-    ctx.lineWidth = 1.1;
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
     ctx.arc(0, 0, r - 2, 0, Math.PI * 2);
     ctx.stroke();
@@ -3232,14 +3217,12 @@ function drawRisingOceanWater(
   // Crisp luminous seafoam turquoise crest line along the smoothly damped water surface
   ctx.strokeStyle = recedePulse > 0.1 ? '#CCFBF1' : '#5EEAD4';
   ctx.shadowColor = '#2DD4BF';
-  ctx.shadowBlur = 9;
   ctx.lineWidth = 2.0;
   traceSmoothWaveCurve(smoothAmp, 0.026, 2.45, 0, false);
   ctx.stroke();
 
   // Thin white-cyan specular foam highlight
   ctx.strokeStyle = 'rgba(218, 250, 255, 0.78)';
-  ctx.shadowBlur = 0;
   ctx.lineWidth = 1.0;
   ctx.stroke();
 
@@ -3345,7 +3328,6 @@ function drawBossProjectile(
     const tw = 22;
     const th = 28;
     ctx.shadowColor = '#00D4FF';
-    ctx.shadowBlur = 14;
     const bodyGrad = ctx.createLinearGradient(-tw / 2, -th / 2, tw / 2, th / 2);
     bodyGrad.addColorStop(0, '#0F2A4A');
     bodyGrad.addColorStop(0.5, '#193C66');
@@ -3361,7 +3343,6 @@ function drawBossProjectile(
     ctx.stroke();
 
     // Glowing cuneiform wedges + inversion glyph (`⇄`) etched into the tablet
-    ctx.shadowBlur = 6;
     ctx.shadowColor = '#00D4FF';
     ctx.strokeStyle = '#E0FAFF';
     ctx.lineWidth = 1.4;
@@ -3407,7 +3388,6 @@ function drawBossProjectile(
     }
     ctx.translate(proj.x, proj.y);
     ctx.shadowColor = isFlame ? '#14B8A6' : '#F59E0B';
-    ctx.shadowBlur = 16;
     const g = ctx.createRadialGradient(0, 0, 2, 0, 0, proj.radius + 4);
     g.addColorStop(0, '#FFFFFF');
     g.addColorStop(0.45, isFlame ? '#5EEAD4' : '#FDE047');
@@ -3447,7 +3427,6 @@ function drawBossProjectile(
     // Heavy jagged Forked Storm Bolt (electric cyan + white plasma core + side forks)
     const len = 38;
     ctx.shadowColor = '#3ad2ff';
-    ctx.shadowBlur = 18;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -3491,7 +3470,6 @@ function drawBossProjectile(
     // Razor-sharp Zeus Lightning Javelin (spearhead + crackling jagged shaft)
     const len = 34;
     ctx.shadowColor = '#52dcff';
-    ctx.shadowBlur = 16;
 
     // Jagged plasma shaft
     ctx.strokeStyle = '#4dd6ff';
@@ -3548,7 +3526,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   ctx.globalAlpha = alpha * 0.36;
   ctx.strokeStyle = arc.glowColor;
   ctx.shadowColor = arc.glowColor;
-  ctx.shadowBlur = 24;
   ctx.lineWidth = arc.width * 3.4;
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3561,7 +3538,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   ctx.globalAlpha = alpha * 0.55;
   ctx.strokeStyle = arc.color;
   ctx.shadowColor = arc.color;
-  ctx.shadowBlur = 12;
   ctx.lineWidth = Math.max(1.2, arc.width * 0.42);
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3576,7 +3552,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   ctx.globalAlpha = alpha * 0.92;
   ctx.strokeStyle = arc.color;
   ctx.shadowColor = arc.color;
-  ctx.shadowBlur = 14;
   ctx.lineWidth = arc.width * 1.45;
   ctx.beginPath();
   ctx.moveTo(livePts[0].x, livePts[0].y);
@@ -3589,7 +3564,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = '#FFFFFF';
   ctx.shadowColor = '#FFFFFF';
-  ctx.shadowBlur = 6;
   ctx.lineWidth = Math.max(1.6, arc.width * 0.52);
   ctx.stroke();
 
@@ -3600,7 +3574,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
     ctx.globalAlpha = alpha * 0.72;
     ctx.strokeStyle = arc.color;
     ctx.shadowColor = arc.color;
-    ctx.shadowBlur = 10;
     ctx.lineWidth = Math.max(1.4, arc.width * 0.5);
     ctx.beginPath();
     ctx.moveTo(br[0].x, br[0].y);
@@ -3612,7 +3585,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
 
     ctx.globalAlpha = alpha * 0.85;
     ctx.strokeStyle = '#FFFFFF';
-    ctx.shadowBlur = 0;
     ctx.lineWidth = 0.95;
     ctx.stroke();
   }
@@ -3622,7 +3594,6 @@ function drawLightningArc(ctx: CanvasRenderingContext2D, arc: LightningArc, time
   ctx.globalAlpha = alpha * 0.75;
   ctx.strokeStyle = arc.color;
   ctx.shadowColor = arc.color;
-  ctx.shadowBlur = 12;
   ctx.lineWidth = Math.max(1, 2.4 * lifeRatio);
   ctx.beginPath();
   ctx.arc(arc.endX, arc.endY, ringR, 0, Math.PI * 2);
@@ -3943,7 +3914,6 @@ function drawIshtarStar(
   ctx.rotate(-time * 0.25 * star.swirlDir);
   ctx.strokeStyle = `rgba(0, 212, 255, ${(0.42 + rimPulse * 0.34).toFixed(3)})`;
   ctx.shadowColor = '#00D4FF';
-  ctx.shadowBlur = 8;
   ctx.lineWidth = 1.6;
   ctx.setLineDash([7, 7]);
   ctx.beginPath();
@@ -3958,7 +3928,6 @@ function drawIshtarStar(
   const outerR = coreR + 8 + star.hitFlash * 6;
   const innerR = coreR * 0.44;
   ctx.shadowColor = star.hitFlash > 0.2 ? '#FFFFFF' : '#00D4FF';
-  ctx.shadowBlur = 16 + star.hitFlash * 10;
 
   const starGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, outerR);
   starGrad.addColorStop(0, '#FFFFFF');
@@ -4086,11 +4055,7 @@ function drawUrukChains(
       ctx.rotate(ang);
 
       if (i % 2 === 0) {
-        // Broad front-facing forged oval link (dark iron outer + bronze body + golden specular glint)
-        ctx.shadowColor = hotGlow > 0.25 ? '#F5C542' : 'rgba(0,0,0,0.65)';
-        ctx.shadowBlur = hotGlow > 0.25 ? 8 : 3;
-
-        // Forged iron dark outer casing
+        // Broad front-facing forged oval link (zero shadowBlur inside chain link loop!)
         ctx.strokeStyle = '#1B1612';
         ctx.lineWidth = 5.4;
         ctx.beginPath();
@@ -4105,23 +4070,18 @@ function drawUrukChains(
         ctx.stroke();
 
         // Crisp upper golden specular rim highlight
-        ctx.shadowBlur = 0;
         ctx.strokeStyle = hotGlow > 0.3 ? '#FFFFFF' : '#FFF1B8';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.ellipse(0, -0.7, 6.4, 2.7, 0, Math.PI * 1.1, Math.PI * 1.9);
         ctx.stroke();
       } else {
-        // Perpendicular edge-on interlocking link connecting the two flat links
+        // Perpendicular edge-on interlocking link (flat metallic fill — zero per-link gradient allocation!)
         ctx.fillStyle = '#1B1612';
         roundRectPath(ctx, -6.8, -2.5, 13.6, 5.0, 2.4);
         ctx.fill();
 
-        const edgeGrad = ctx.createLinearGradient(0, -2.2, 0, 2.2);
-        edgeGrad.addColorStop(0, hotGlow > 0.3 ? '#FFFFFF' : '#F5C542');
-        edgeGrad.addColorStop(0.55, '#8A5A1E');
-        edgeGrad.addColorStop(1, '#2D1D0D');
-        ctx.fillStyle = edgeGrad;
+        ctx.fillStyle = hotGlow > 0.3 ? '#FFE680' : '#B98332';
         roundRectPath(ctx, -5.8, -1.6, 11.6, 3.2, 1.6);
         ctx.fill();
       }
@@ -4136,7 +4096,6 @@ function drawUrukChains(
   ctx.save();
   ctx.translate(chains.x, chains.y);
   ctx.shadowColor = '#F59E0B';
-  ctx.shadowBlur = hasCapture ? 18 : 10;
 
   // Dark bronze core disc with golden bevel ring
   ctx.fillStyle = hasCapture ? 'rgba(245, 197, 66, 0.28)' : 'rgba(28, 20, 14, 0.65)';
@@ -4329,7 +4288,6 @@ function drawChaosWalls(
     ctx.save();
     ctx.strokeStyle = flash > 0.15 ? '#FFFFFF' : '#F5C542';
     ctx.shadowColor = flash > 0.15 ? '#FFF3C4' : '#FF3B30';
-    ctx.shadowBlur = flash > 0.15 ? 18 : 11;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     if (isLeft) {
@@ -4350,7 +4308,6 @@ function drawChaosWalls(
     ctx.stroke();
 
     // Crisp inner crimson energy vein right behind the golden edge
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = 'rgba(255, 59, 48, 0.72)';
     ctx.lineWidth = 1.3;
     const insetOff = isLeft ? -4 : 4;
@@ -4534,7 +4491,6 @@ function drawPaddleInversionOverlay(
     ctx.globalAlpha = ratio * 0.85;
     ctx.strokeStyle = accent;
     ctx.shadowColor = accent;
-    ctx.shadowBlur = 16;
     ctx.lineWidth = 2.6 * ratio + 0.8;
     ctx.beginPath();
     ctx.ellipse(
@@ -4555,7 +4511,6 @@ function drawPaddleInversionOverlay(
     const pulse = 0.68 + 0.32 * Math.sin(time * 9.5);
     ctx.strokeStyle = `rgba(0, 212, 255, ${0.75 * pulse})`;
     ctx.shadowColor = '#00D4FF';
-    ctx.shadowBlur = 12;
     ctx.lineWidth = 2.0;
     roundRectPath(
       ctx,
@@ -4580,7 +4535,6 @@ function drawPaddleInversionOverlay(
     const pillH = 15;
     const pillX = Math.max(8, Math.min(WORLD_W - pillW - 8, cx - pillW * 0.5));
     const pillY = Math.min(WORLD_H - pillH - 6, paddle.y + paddle.height + 8);
-    ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(11, 19, 43, 0.88)';
     roundRectPath(ctx, pillX, pillY, pillW, pillH, 7.5);
     ctx.fill();
@@ -4616,7 +4570,6 @@ function drawMardukConvergenceOverlay(
     ctx.globalAlpha = conv.flashRatio * 0.8;
     ctx.strokeStyle = '#F59E0B';
     ctx.shadowColor = '#F5C542';
-    ctx.shadowBlur = 16;
     ctx.lineWidth = 2.4 * conv.flashRatio + 0.8;
     ctx.beginPath();
     ctx.ellipse(conv.originX, conv.originY, radX, radY, 0, 0, Math.PI * 2);
@@ -4680,7 +4633,6 @@ function drawBottomReversalFlashes(
     grad.addColorStop(1, 'rgba(245, 197, 66, 0)');
     ctx.strokeStyle = grad;
     ctx.shadowColor = '#F5C542';
-    ctx.shadowBlur = 16;
     ctx.lineWidth = 3.2 * ratio + 1;
     ctx.beginPath();
     ctx.moveTo(f.x - span, f.y);
@@ -4733,7 +4685,6 @@ function drawVaelenOrbitalWindow(
 
     ctx.strokeStyle = isTelegraph ? '#F5B942' : '#7DE8FF';
     ctx.shadowColor = isTelegraph ? '#F5B942' : '#7DE8FF';
-    ctx.shadowBlur = 10 + flash * 12;
     ctx.lineWidth = isTelegraph ? 2.0 : 3.2;
     if (isTelegraph) ctx.setLineDash([6, 5]);
     ctx.beginPath();
@@ -4835,7 +4786,6 @@ function drawSorynStagedRefraction(
     ctx.fillStyle = gemGrad;
     ctx.strokeStyle = prism.flash > 0.2 ? '#FFF7D6' : '#7DE8FF';
     ctx.shadowColor = prism.flash > 0.2 ? '#F5B942' : '#7DE8FF';
-    ctx.shadowBlur = 12 + prism.flash * 16;
     ctx.lineWidth = 2.1;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -4850,7 +4800,6 @@ function drawSorynStagedRefraction(
     ctx.stroke();
 
     // Internal crystalline facet cuts & inner diamond
-    ctx.shadowBlur = 0;
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -4918,7 +4867,6 @@ function drawSorynStagedRefraction(
     ctx.globalAlpha = baseAlpha;
     ctx.fillStyle = '#FFFFFF';
     ctx.shadowColor = mainCol;
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.arc(cx, cy, 4.5 + t * 3.0, 0, Math.PI * 2);
     ctx.fill();
@@ -4960,7 +4908,6 @@ function drawSorynStagedRefraction(
     ctx.globalAlpha = a * 0.34;
     ctx.strokeStyle = isBoss ? '#F5B942' : '#8B5CF6';
     ctx.shadowColor = primary;
-    ctx.shadowBlur = 22;
     ctx.lineWidth = 16 * a + 4;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
@@ -4970,7 +4917,6 @@ function drawSorynStagedRefraction(
     // Layer 2: Saturated cyan/gold main shaft
     ctx.globalAlpha = a * 0.82;
     ctx.strokeStyle = primary;
-    ctx.shadowBlur = 14;
     ctx.lineWidth = 7.2 * a + 1.8;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
@@ -4978,7 +4924,6 @@ function drawSorynStagedRefraction(
     ctx.stroke();
 
     // Layer 3: Twin animated chromatic helix ribbons spiraling along the laser
-    ctx.shadowBlur = 6;
     const segs = Math.max(12, Math.min(28, Math.round(len / 14)));
     for (const dir of [-1, 1]) {
       ctx.globalAlpha = a * 0.88;
@@ -5001,7 +4946,6 @@ function drawSorynStagedRefraction(
     ctx.globalAlpha = a;
     ctx.strokeStyle = '#FFFFFF';
     ctx.shadowColor = '#FFFFFF';
-    ctx.shadowBlur = 10;
     ctx.lineWidth = 2.6 * a + 0.8;
     ctx.beginPath();
     ctx.moveTo(beam.fromX, beam.fromY);
@@ -5017,7 +4961,6 @@ function drawSorynStagedRefraction(
     ctx.globalAlpha = a * 0.92;
     ctx.strokeStyle = primary;
     ctx.shadowColor = primary;
-    ctx.shadowBlur = 14;
     ctx.lineWidth = 2.4 * a + 0.8;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -5093,7 +5036,6 @@ function drawKaelorMagneticRail(
     ctx.fillStyle = '#141D38';
     ctx.strokeStyle = '#F5B942';
     ctx.shadowColor = color;
-    ctx.shadowBlur = 10 + node.flash * 10;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(node.x, node.y, 13, 0, Math.PI * 2);
@@ -5148,7 +5090,6 @@ function drawNyraVisibilityEclipseOverlay(
       // Contracting violet-cyan corona ring
       ctx.strokeStyle = '#A78BFA';
       ctx.shadowColor = '#8B5CF6';
-      ctx.shadowBlur = 10;
       ctx.lineWidth = 2;
       ctx.setLineDash([8, 5]);
       ctx.beginPath();
@@ -5217,7 +5158,6 @@ function drawNyraVisibilityEclipseOverlay(
     // 4. Razor-Sharp Lunar Eclipse Corona Rim
     ctx.strokeStyle = '#C4B5FD';
     ctx.shadowColor = '#8B5CF6';
-    ctx.shadowBlur = 12;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(0, 0, curR, 0, Math.PI * 2);
@@ -5226,7 +5166,6 @@ function drawNyraVisibilityEclipseOverlay(
     // 5. Golden-Cyan "Diamond Ring" Lunar Crescent Sweep around the rim
     ctx.strokeStyle = '#7DE8FF';
     ctx.shadowColor = '#7DE8FF';
-    ctx.shadowBlur = 12;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(0, 0, curR + 0.5, spin, spin + Math.PI * 0.62);
@@ -5234,7 +5173,6 @@ function drawNyraVisibilityEclipseOverlay(
 
     ctx.strokeStyle = '#F5B942';
     ctx.shadowColor = '#F5B942';
-    ctx.shadowBlur = 14;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(0, 0, curR + 0.5, spin + 0.14, spin + 0.72);
@@ -5247,7 +5185,6 @@ function drawNyraVisibilityEclipseOverlay(
     const fr = 6.5 + 2.0 * Math.sin(time * 6.5 + zi);
     ctx.fillStyle = '#FFFBEB';
     ctx.shadowColor = '#F5B942';
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.moveTo(fx, fy - fr);
     ctx.lineTo(fx + fr * 0.28, fy - fr * 0.28);
@@ -5261,7 +5198,6 @@ function drawNyraVisibilityEclipseOverlay(
     ctx.fill();
 
     // 6. Subtle rotating outer astrolabe tick marks (Aethel architectural signature)
-    ctx.shadowBlur = 0;
     ctx.save();
     ctx.rotate(-spin * 0.55);
     ctx.strokeStyle = 'rgba(245, 185, 66, 0.42)';
@@ -5283,7 +5219,6 @@ function drawNyraVisibilityEclipseOverlay(
       ctx.globalAlpha = open * rr;
       ctx.strokeStyle = '#FFFFFF';
       ctx.shadowColor = '#7DE8FF';
-      ctx.shadowBlur = 16;
       ctx.lineWidth = 3.6 * rr + 1;
       const span = 0.32 + (1 - rr) * 0.55;
       ctx.beginPath();
@@ -5411,7 +5346,6 @@ function drawAethelCounterRotatingRings(
   ctx.rotate(-time * (0.54 + charge * 0.6));
   ctx.strokeStyle = primary;
   ctx.shadowColor = primary;
-  ctx.shadowBlur = 8 + charge * 10;
   ctx.globalAlpha = 0.36 + charge * 0.38 + hitFlash * 0.25;
   ctx.lineWidth = 1.4;
   ctx.setLineDash([10, 7]);
@@ -5430,7 +5364,7 @@ function drawAethelDissolveBaseEffect(
   ctx: CanvasRenderingContext2D,
   kind: 'kaelor' | 'nyra' | 'archon_solis',
   time: number,
-  charge: number
+  _charge: number
 ): void {
   ctx.save();
 
@@ -5452,7 +5386,6 @@ function drawAethelDissolveBaseEffect(
       ctx.fillStyle = '#2A355A';
       ctx.strokeStyle = '#C4B5FD';
       ctx.shadowColor = '#8B5CF6';
-      ctx.shadowBlur = 7 + charge * 6;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.moveTo(0, -sh.s);
@@ -5502,7 +5435,6 @@ function drawAethelDissolveBaseEffect(
       ctx.rotate(side * 0.35 + Math.sin(time * 1.6) * 0.15);
       ctx.strokeStyle = '#7DE8FF';
       ctx.shadowColor = '#7DE8FF';
-      ctx.shadowBlur = 8;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, 0, 5.5, 0.4, Math.PI * 1.65);
@@ -5524,7 +5456,6 @@ function drawAethelDissolveBaseEffect(
       ctx.fillStyle = '#070A18';
       ctx.strokeStyle = i % 2 === 0 ? '#F5B942' : '#7DE8FF';
       ctx.shadowColor = '#F5B942';
-      ctx.shadowBlur = 8 + charge * 6;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(fx, fy - fr * 1.3);
@@ -5543,7 +5474,6 @@ function drawAethelDissolveBaseEffect(
       ctx.rotate(time * 0.9 * side);
       ctx.fillStyle = '#F5B942';
       ctx.shadowColor = '#F5B942';
-      ctx.shadowBlur = 9;
       ctx.beginPath();
       ctx.moveTo(0, -5);
       ctx.lineTo(3.2, 0);

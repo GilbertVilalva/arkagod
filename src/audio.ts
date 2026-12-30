@@ -284,6 +284,25 @@ export class SoundEngine {
   private musicMode: MusicMode = 'ambient';
   private musicHpRatio = 1;
   private musicStepMs = 340;
+  private sharedNoiseBuffer: AudioBuffer | null = null;
+
+  /**
+   * Reuses ONE pre-generated 1.0s white-noise AudioBuffer across all SFX & boss drums.
+   * Eliminates per-hit AudioBuffer allocations & 15,000x Math.pow loops on the main thread!
+   */
+  private getSharedNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.sharedNoiseBuffer && this.sharedNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.sharedNoiseBuffer;
+    }
+    const len = Math.max(4096, Math.floor(ctx.sampleRate * 1.0));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = Math.random() * 2 - 1;
+    }
+    this.sharedNoiseBuffer = buf;
+    return buf;
+  }
 
   private ensureAudioGraph(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -501,26 +520,21 @@ export class SoundEngine {
     filterHz: number,
     filterType: BiquadFilterType = 'bandpass'
   ): void {
-    const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * duration));
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 2.2);
-    }
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.getSharedNoiseBuffer(ctx);
+    src.loop = duration > 0.85;
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
     filter.frequency.setValueAtTime(filterHz, now);
     filter.Q.value = 1.4;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(peakGain, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    gain.gain.setValueAtTime(Math.max(0.0001, peakGain), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.02, duration));
     src.connect(filter);
     filter.connect(gain);
     gain.connect(bus);
     src.start(now);
-    src.stop(now + duration + 0.01);
+    src.stop(now + duration + 0.015);
   }
 
   private playAmbientMusicStep(ctx: AudioContext, bus: AudioNode, now: number): void {
@@ -778,16 +792,9 @@ export class SoundEngine {
     const bus = this.getBus(channel);
     if (!ctx || !bus || volume <= 0.0005) return;
 
-    const sampleRate = ctx.sampleRate;
-    const length = Math.max(16, Math.floor(sampleRate * duration));
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decayExp);
-    }
-
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.getSharedNoiseBuffer(ctx);
+    src.loop = duration > 0.85;
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
@@ -796,13 +803,21 @@ export class SoundEngine {
 
     const gain = ctx.createGain();
     const now = ctx.currentTime + delay;
-    gain.gain.setValueAtTime(Math.min(0.4, volume), now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    const clampedDur = Math.max(0.02, duration);
+    const peak = Math.min(0.4, volume);
+    gain.gain.setValueAtTime(peak, now);
+    // Shape decay curve via native audio-thread midpoint ramp (zero JS sample loops!)
+    if (decayExp > 1.3 && clampedDur >= 0.06) {
+      const midVal = Math.max(0.0002, peak * Math.pow(0.5, decayExp));
+      gain.gain.exponentialRampToValueAtTime(midVal, now + clampedDur * 0.45);
+    }
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + clampedDur);
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(bus);
     src.start(now);
+    src.stop(now + clampedDur + 0.02);
   }
 
   private acquire(cueId: AudioCueId): CueAcquisitionResult {
