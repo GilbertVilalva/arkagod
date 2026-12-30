@@ -279,6 +279,8 @@ export class ArenaReorganizationDirector {
   private activeMode: ArenaReorgMode = 'column_shift';
   private shiftDirection: -1 | 1 = 1;
   private protectiveBossMode = false;
+  private awaitingBallDescentReclose = false;
+  private activePlanIsExpulsion = false;
   private plans: BrickMovePlan[] = [];
   private pulse = 0;
 
@@ -321,6 +323,8 @@ export class ArenaReorganizationDirector {
     this.cycleIndex = 0;
     this.activeMode = this.protectiveBossMode ? 'marduk_self_protect' : 'column_shift';
     this.shiftDirection = 1;
+    this.awaitingBallDescentReclose = false;
+    this.activePlanIsExpulsion = false;
     this.plans = [];
     this.pulse = 0;
     this.duration = this.protectiveBossMode
@@ -370,12 +374,19 @@ export class ArenaReorganizationDirector {
    */
   public findBallsAboveBlocks(balls: Ball[], bricks: Brick[]): Ball[] {
     if (balls.length === 0 || bricks.length === 0) return [];
-    let minBrickTopY = this.spec.topOffset;
-    if (bricks.length > 0) {
-      minBrickTopY = bricks.reduce((acc, b) => Math.min(acc, b.y), Infinity);
-    }
-    const upperThresholdY = minBrickTopY + this.spec.brickHeight * 1.15;
+    const upperThresholdY = this.spec.topOffset + this.spec.brickHeight + 4;
     return balls.filter((b) => !b.stuckToPaddle && b.y <= upperThresholdY);
+  }
+
+  /**
+   * Returns true as soon as ALL active balls have dropped safely BELOW the first defense row (`row 0`),
+   * allowing Marduk to IMMEDIATELY snap the top defense line shut above them!
+   */
+  public areAllBallsBelowFirstDefenseRow(balls: Ball[]): boolean {
+    const active = balls.filter((b) => !b.stuckToPaddle);
+    if (active.length === 0) return false;
+    const firstRowBottomY = this.spec.topOffset + this.spec.brickHeight;
+    return active.every((b) => b.y > firstRowBottomY + b.radius + 4);
   }
 
   /**
@@ -553,13 +564,33 @@ export class ArenaReorganizationDirector {
       });
 
       // Build dome/bastion slot priority directly beneath Marduk:
-      // Top rows (row 0, 1, 2...) directly under bossCenterCol fill FIRST to seal every breach!
+      // Row 0 (first defense line!) ALWAYS closes FIRST across Marduk's axis before filling lower rows.
+      // If an active ball is currently still dropping through lower rows (`row >= 1`), avoid placing
+      // bricks directly on top of the ball's active descent cell so it clears downward cleanly while Row 0 seals!
+      const rowStep = this.spec.brickHeight + this.spec.gap;
+      const descendingBallCells = new Set<string>();
+      for (const ball of balls) {
+        if (ball.stuckToPaddle) continue;
+        const bRow = Math.floor((ball.y - this.spec.topOffset) / Math.max(1, rowStep));
+        const bCol = Math.floor((ball.x - this.spec.marginX) / Math.max(1, colStep));
+        if (bRow >= 1 && bRow <= maxRowIndex) {
+          for (let dr = 0; dr <= 1; dr++) {
+            const rr = bRow + dr;
+            if (rr >= 1 && rr <= maxRowIndex && bCol >= 0 && bCol < GRID_COLS) {
+              descendingBallCells.add(`${bCol},${rr}`);
+            }
+          }
+        }
+      }
+
       const allSlots: Array<{ col: number; row: number; score: number }> = [];
       for (let r = 0; r <= maxRowIndex; r++) {
         for (let c = 0; c < GRID_COLS; c++) {
           const distFromBoss = Math.abs(c - bossCenterCol);
-          // Slight arch weighting: seals directly beneath Marduk first, then reinforces row 0..2 wide shield
-          const score = r * 3.15 + distFromBoss * 1.0 + (r === 0 && distFromBoss <= 2.6 ? -1.4 : 0);
+          const ballOverlapPenalty = r >= 1 && descendingBallCells.has(`${c},${r}`) ? 500 : 0;
+          // Strongly prioritize closing the ENTIRE first defense line (row 0) first, centered under Marduk!
+          const firstRowPriority = r === 0 ? -25 : 0;
+          const score = ballOverlapPenalty + firstRowPriority + r * 4.5 + distFromBoss * 1.0;
           allSlots.push({ col: c, row: r, score });
         }
       }
@@ -773,11 +804,44 @@ export class ArenaReorganizationDirector {
     const urgentExpulsion =
       this.activeMode === 'marduk_self_protect' &&
       this.findBallsAboveBlocks(balls, bricks).length > 0;
+    this.activePlanIsExpulsion = urgentExpulsion;
+    if (urgentExpulsion) {
+      this.awaitingBallDescentReclose = true;
+    }
 
     this.fsmState = 'telegraph';
     this.duration = urgentExpulsion
-      ? 0.62
+      ? 0.55
       : MESO_FINAL_BOSS_CONFIG.reorganization.telegraphDurationSec;
+    this.timer = this.duration;
+    return true;
+  }
+
+  /**
+   * Immediately snaps surviving bricks back into a protective shield (closing Row 0 first!)
+   * the instant the expelled ball drops below the first defense row — ZERO cooldown, ZERO telegraph delay!
+   */
+  private triggerInstantShieldReclose(
+    bricks: Brick[],
+    bossCenterX: number | undefined,
+    balls: Ball[]
+  ): boolean {
+    if (bricks.length === 0) return false;
+    this.activeMode = 'marduk_self_protect';
+    this.activePlanIsExpulsion = false;
+    this.awaitingBallDescentReclose = false;
+    this.cycleIndex++;
+    this.plans = this.planReorganization(bricks, 'marduk_self_protect', bossCenterX, balls);
+    if (
+      this.plans.length === 0 ||
+      !this.plans.some((p) => p.fromCol !== p.toCol || p.fromRow !== p.toRow)
+    ) {
+      this.plans = [];
+      return false;
+    }
+
+    this.fsmState = 'transitioning';
+    this.duration = 0.36;
     this.timer = this.duration;
     return true;
   }
@@ -801,11 +865,29 @@ export class ArenaReorganizationDirector {
       this.plans = this.plans.filter((p) => liveIds.has(p.brickId));
     }
 
+    // Track whenever an active ball slips ABOVE the brick wall during Marduk's fight
+    const hasUpperBall =
+      this.protectiveBossMode && this.findBallsAboveBlocks(balls, bricks).length > 0;
+    if (hasUpperBall) {
+      this.awaitingBallDescentReclose = true;
+    }
+    const ballDroppedBelowFirstLine =
+      this.protectiveBossMode &&
+      this.awaitingBallDescentReclose &&
+      !hasUpperBall &&
+      this.areAllBallsBelowFirstDefenseRow(balls);
+
     if (this.fsmState === 'idle') {
       if (bricks.length === 0) return 'none';
+      // INSTANT SHIELD RECLOSE: the moment the upper ball drops below Row 0, snap the first defense line shut!
+      if (ballDroppedBelowFirstLine) {
+        if (this.triggerInstantShieldReclose(bricks, bossCenterX, balls)) {
+          return 'transition_started';
+        }
+      }
       // If a ball slipped ABOVE the brick wall toward Marduk, react rapidly to part the bricks and flush it down!
-      if (this.protectiveBossMode && this.findBallsAboveBlocks(balls, bricks).length > 0) {
-        this.timer = Math.min(this.timer, 0.9);
+      if (hasUpperBall) {
+        this.timer = Math.min(this.timer, 0.85);
       }
       this.timer -= dt;
       if (this.timer <= 0) {
@@ -818,9 +900,18 @@ export class ArenaReorganizationDirector {
     }
 
     if (this.fsmState === 'telegraph') {
+      // If Marduk was about to open an expulsion corridor but the ball ALREADY dropped below Row 0,
+      // cancel expulsion immediately and snap the shield closed above it!
+      if (this.activePlanIsExpulsion && ballDroppedBelowFirstLine) {
+        if (this.triggerInstantShieldReclose(bricks, bossCenterX, balls)) {
+          return 'transition_started';
+        }
+      }
+
       this.timer -= dt;
       if (this.plans.length === 0) {
         this.fsmState = 'idle';
+        this.activePlanIsExpulsion = false;
         this.timer = this.protectiveBossMode
           ? computeMardukDefenseIdleSec(progressOrHpRatio)
           : MESO_FINAL_BOSS_CONFIG.reorganization.idleMaxSec;
@@ -837,7 +928,9 @@ export class ArenaReorganizationDirector {
           }
         }
         this.fsmState = 'transitioning';
-        this.duration = MESO_FINAL_BOSS_CONFIG.reorganization.transitionDurationSec;
+        this.duration = this.activePlanIsExpulsion
+          ? 0.55
+          : MESO_FINAL_BOSS_CONFIG.reorganization.transitionDurationSec;
         this.timer = this.duration;
         return 'transition_started';
       }
@@ -866,8 +959,23 @@ export class ArenaReorganizationDirector {
     resolveBallsDuringReorganization(balls, bricks, this.worldWidth, this.arenaHeight);
 
     if (this.timer <= 0) {
+      const finishedExpulsion = this.activePlanIsExpulsion;
       this.plans = [];
+      this.activePlanIsExpulsion = false;
       this.fsmState = 'idle';
+
+      // If the ball already dropped below Row 0 during expulsion glide, snap the shield shut right away!
+      if (
+        finishedExpulsion &&
+        this.protectiveBossMode &&
+        this.awaitingBallDescentReclose &&
+        this.areAllBallsBelowFirstDefenseRow(balls)
+      ) {
+        if (this.triggerInstantShieldReclose(bricks, bossCenterX, balls)) {
+          return 'transition_started';
+        }
+      }
+
       this.duration = this.protectiveBossMode
         ? computeMardukDefenseIdleSec(progressOrHpRatio)
         : computePhaseReorganizationIdleSec(progressOrHpRatio);

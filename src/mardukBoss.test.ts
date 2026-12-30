@@ -275,7 +275,25 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       blockingDrop.length === 0,
       `Marduk MUST clear center drop corridor (cols 5..6) so trapped upper ball falls back down, found ${blockingDrop.length} blocking bricks`
     );
-    summary.push('2c. Expulsão tática do Marduk (quando a bola passa acima dos blocos, abre funil vertical sob a bola para facilitar a descida): OK');
+
+    // 2d) INSTANT SHIELD RECLOSE: the very frame the ball drops past Row 0 (e.g. y=296, still descending),
+    // Marduk MUST IMMEDIATELY snap Row 0 (first defense line!) closed above the ball with zero cooldown wait!
+    trappedUpperBall.y = 296; // Just past Row 0 (246..268 + radius 10 + 4 = 282), still passing through lower rows
+    const instantEv = director.step(1 / 60, expulsionBricks, [trappedUpperBall], 0.5, 225);
+    assert(
+      instantEv === 'transition_started' && director.getState() === 'transitioning',
+      `Marduk MUST instantly trigger protective reclose on the exact frame the ball passes Row 0 (got ev=${instantEv}, state=${director.getState()})`
+    );
+    for (let f = 0; f < 60; f++) {
+      const ev = director.step(1 / 60, expulsionBricks, [trappedUpperBall], 0.5, 225);
+      if (ev === 'transition_completed') break;
+    }
+    const firstDefenseLine = expulsionBricks.filter((b) => b.row === 0);
+    assert(
+      firstDefenseLine.length === 12,
+      `First defense line (row 0) MUST snap completely shut (12/12 bricks) immediately after ball descends, got ${firstDefenseLine.length}`
+    );
+    summary.push('2c. Expulsão tática + fechamento instantâneo da 1ª linha de defesa assim que a bola desce: OK');
   }
 
   // 3) Anti-Stuck-Ball Depenetration during Brick Glide
