@@ -62,7 +62,7 @@ export class HomeAtmosphere {
   private resolveThemePalette(): ThemePalette {
     switch (this.theme) {
       case 'greece':
-        return { c1: '#00D4FF', c2: '#F5C542', hasBolts: true, boltColor: '#00D4FF' };
+        return { c1: '#00D4FF', c2: '#F5C542', hasBolts: false, boltColor: '#00D4FF' };
       case 'mesopotamia':
         return { c1: '#F59E0B', c2: '#14B8A6', hasBolts: false, boltColor: '#F59E0B' };
       case 'aethel':
@@ -74,7 +74,7 @@ export class HomeAtmosphere {
       case 'norse':
         return { c1: '#38F2C0', c2: '#CBD5E1', hasBolts: false, boltColor: '#38F2C0' };
       case 'yoruba':
-        return { c1: '#FF3B30', c2: '#D97706', hasBolts: true, boltColor: '#FF3B30' };
+        return { c1: '#FF3B30', c2: '#D97706', hasBolts: false, boltColor: '#FF3B30' };
     }
   }
 
