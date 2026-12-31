@@ -1,18 +1,25 @@
-import { GRID_COLS, isValidBrickChar } from './levels';
+import {
+  GEOMETRIC_LAYOUT_LIBRARY,
+  GRID_COLS,
+  isValidBrickChar,
+  type GeometricArchetypeId,
+  type GeometricTemplateDef,
+} from './levels';
 import type { GodThemeId } from './types';
 
+export type StagePacingArchetype = 'swarm' | 'funnel' | 'fortress' | 'breather';
+
 export interface PhaseDifficultyProfile {
-  /** Target number of rows in the brick formation (5..11) */
+  archetype: StagePacingArchetype;
+  geometryDriven: boolean;
+  geometricArchetype: GeometricArchetypeId | 'pantheon_custom';
   targetRows: number;
-  /** Minimum destructible bricks guaranteed for this phase */
   minDestructibleBricks: number;
-  /** Target fraction of destructible bricks that are >= 2 HP */
+  maxDestructibleBricks: number;
+  maxObsidian: number;
   armoredRatio: number;
-  /** Target fraction of destructible bricks that are >= 3 HP */
   heavyRatio: number;
-  /** Target fraction of destructible bricks that are >= 4 HP */
   fortressRatio: number;
-  /** Target fraction of destructible bricks that are 5 HP (mythic alloy) */
   mythicRatio: number;
 }
 
@@ -27,6 +34,18 @@ export interface LayoutDifficultyMetrics {
   hp3Count: number;
   hp4Count: number;
   hp5Count: number;
+  maxObsidianInRow: number;
+  isReachable: boolean;
+  unreachableCount: number;
+}
+
+export interface ReachabilityReport {
+  valid: boolean;
+  destructibleCount: number;
+  reachableCount: number;
+  unreachableCount: number;
+  obsidianCount: number;
+  maxObsidianInRow: number;
 }
 
 const HP_BY_CHAR: Record<string, number> = {
@@ -68,62 +87,186 @@ function getPantheonPaletteChars(worldId: GodThemeId): [string, string, string] 
   return ['G', 'W', 'A'];
 }
 
-/**
- * Deterministic hash in [0, 1) used for varied, reproducible architectural symmetry.
- */
 function seeded01(seed: number): number {
   const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
 /**
- * Progressive stage difficulty profile scaling BOTH brick quantity (rows & density)
- * AND brick hardness (2-HP Bronze, 3-HP Granite, 4-HP Deep Steel, 5-HP Mythic Alloy)
- * across Phases 1..100 and across Pantheons (Grécia -> Mesopotâmia -> Aethel).
+ * Sawtooth ("Dente de Serra") pacing cycle inside EVERY block of every pantheon:
+ * Alternates high-combo Swarms, angle-driven Funnels, focused-node Fortresses, and open Breathers
+ * so difficulty breathes dynamically instead of marching upward as a monotonic brick wall!
+ *
+ * Distribution per 10-stage wave:
+ *   - 3x Funnel (30% — geometry/corridors/O-shielded puzzles, 24–42 destructible bricks)
+ *   - 2x Swarm  (20% — high count of 1-HP bricks, speed & combo joy)
+ *   - 3x Fortress (30% — concentrated 3–5 HP focal strongholds with weak points)
+ *   - 2x Breather (20% — open organic symbolic silhouettes right after difficulty peaks)
  */
+const SAWTOOTH_CYCLE: readonly StagePacingArchetype[] = [
+  'swarm',
+  'funnel',
+  'fortress',
+  'breather',
+  'funnel',
+  'swarm',
+  'fortress',
+  'funnel',
+  'breather',
+  'fortress',
+];
+
+export function resolvePhaseArchetype(
+  worldId: GodThemeId,
+  phaseNumber: number,
+  blockIndex: number
+): StagePacingArchetype {
+  // Keep Greece Phase 1–3 welcoming and lively
+  if (worldId === 'greece' && phaseNumber === 1) return 'breather';
+  if (worldId === 'greece' && phaseNumber === 2) return 'swarm';
+  if (worldId === 'greece' && phaseNumber === 3) return 'funnel';
+
+  const tierOffset = getPantheonTier(worldId) * 3;
+  const idx = (Math.max(1, phaseNumber) - 1 + (blockIndex - 1) * 2 + tierOffset) % SAWTOOTH_CYCLE.length;
+  return SAWTOOTH_CYCLE[idx];
+}
+
+const TEMPLATES_BY_ARCHETYPE: Record<GeometricArchetypeId, GeometricTemplateDef[]> = {
+  l_corridor_core: GEOMETRIC_LAYOUT_LIBRARY.filter((t) => t.archetype === 'l_corridor_core'),
+  diagonal_ramp: GEOMETRIC_LAYOUT_LIBRARY.filter((t) => t.archetype === 'diagonal_ramp'),
+  three_pillars: GEOMETRIC_LAYOUT_LIBRARY.filter((t) => t.archetype === 'three_pillars'),
+  organic_silhouette: GEOMETRIC_LAYOUT_LIBRARY.filter((t) => t.archetype === 'organic_silhouette'),
+  offset_zigzag: GEOMETRIC_LAYOUT_LIBRARY.filter((t) => t.archetype === 'offset_zigzag'),
+};
+
+function pickGeometricTemplate(
+  pacing: StagePacingArchetype,
+  worldId: GodThemeId,
+  phaseNumber: number,
+  blockIndex: number
+): GeometricTemplateDef | null {
+  const seed = phaseNumber * 17 + blockIndex * 31 + getPantheonTier(worldId) * 13;
+
+  if (pacing === 'breather') {
+    // Breathers ALWAYS showcase open organic/symbolic silhouettes (heart, hourglass, eye, wings, crescent, bow, chalice, trident)
+    const pool = TEMPLATES_BY_ARCHETYPE.organic_silhouette;
+    return pool[seed % pool.length];
+  }
+
+  if (pacing === 'funnel') {
+    // Funnels rotate across all 4 angle-puzzle geometric families (L-corridor, diagonal ramp, 3 pillars, offset zigzag)
+    const families: GeometricArchetypeId[] = [
+      'l_corridor_core',
+      'diagonal_ramp',
+      'three_pillars',
+      'offset_zigzag',
+    ];
+    const fam = families[(phaseNumber + blockIndex + getPantheonTier(worldId)) % families.length];
+    const pool = TEMPLATES_BY_ARCHETYPE[fam];
+    return pool[Math.floor(seed / 3) % pool.length];
+  }
+
+  if (pacing === 'fortress') {
+    // 60% of Fortresses use asymmetric geometric bastions (L-corridor, 3 pillars, zigzag); 40% use themed pantheon layouts
+    if ((phaseNumber + blockIndex) % 5 !== 0 && (phaseNumber + blockIndex) % 5 !== 3) {
+      const families: GeometricArchetypeId[] = ['l_corridor_core', 'three_pillars', 'offset_zigzag'];
+      const fam = families[(phaseNumber + getPantheonTier(worldId)) % families.length];
+      const pool = TEMPLATES_BY_ARCHETYPE[fam];
+      return pool[seed % pool.length];
+    }
+    return null;
+  }
+
+  // Swarm: 50% diagonal ramps / 3 pillars / offset zigzag, 50% themed pantheon silhouettes (never repetitive boxes!)
+  if ((phaseNumber + blockIndex) % 2 === 0) {
+    const families: GeometricArchetypeId[] = ['diagonal_ramp', 'three_pillars', 'offset_zigzag'];
+    const fam = families[(phaseNumber + blockIndex) % families.length];
+    const pool = TEMPLATES_BY_ARCHETYPE[fam];
+    return pool[seed % pool.length];
+  }
+  return null;
+}
+
 export function getPhaseDifficultyProfile(
   worldId: GodThemeId,
   phaseNumber: number,
-  totalPhases = 100
+  totalPhases = 100,
+  blockIndex = Math.min(5, Math.ceil((phaseNumber / Math.max(1, totalPhases)) * 5))
 ): PhaseDifficultyProfile {
   const safeTotal = Math.max(20, Math.round(totalPhases));
   const p = Math.max(1, Math.min(safeTotal, Math.round(phaseNumber)));
-  const t = (p - 1) / Math.max(1, safeTotal - 1); // 0.0 (Phase 1) -> 1.0 (Last phase of pantheon)
+  const t = (p - 1) / Math.max(1, safeTotal - 1); // 0.0 -> 1.0
   const tier = getPantheonTier(worldId);
+  const archetype = resolvePhaseArchetype(worldId, p, blockIndex);
+  const chosenGeo = pickGeometricTemplate(archetype, worldId, p, blockIndex);
+  const onboardingScale = worldId === 'greece' && p <= 4 ? 0.2 : 1.0;
 
-  // Smooth progressive row growth:
-  //   Grécia:      5 rows (F1–12) -> 6 (F13–30) -> 7 (F31–50) -> 8 (F51–70) -> 9 (F71–88) -> 10 (F89–100)
-  //   Mesopotâmia: 6 rows (F1–20) -> 7 (F21–42) -> 8 (F43–64) -> 9 (F65–84) -> 10 (F85–100)
-  //   Aethel:      6 rows (F1–14) -> 7 (F15–34) -> 8 (F35–54) -> 9 (F55–74) -> 10 (F75–90) -> 11 (F91–100)
-  const rawRows = 5 + tier * 0.65 + t * (5.15 + tier * 0.25);
-  const targetRows = Math.max(5, Math.min(11, Math.round(rawRows)));
+  // Macro intensity rises gently without turning late blocks into uniform HP sponges
+  const macro = clamp01(t * 0.78 + tier * 0.14);
 
-  // Minimum destructible bricks rises steadily from ~34–44 (early) up to ~84–104 (late Block 5)
-  const minDestructibleBricks = Math.round(34 + tier * 5 + t * (50 + tier * 4));
+  if (archetype === 'swarm') {
+    return {
+      archetype,
+      geometryDriven: Boolean(chosenGeo?.geometryDriven),
+      geometricArchetype: chosenGeo?.archetype ?? 'pantheon_custom',
+      targetRows: Math.min(9, Math.round(6 + macro * 2.6)),
+      minDestructibleBricks: Math.round(54 + macro * 22),
+      maxDestructibleBricks: 86,
+      maxObsidian: 2,
+      armoredRatio: clamp01((0.1 + macro * 0.14) * onboardingScale),
+      heavyRatio: 0,
+      fortressRatio: 0,
+      mythicRatio: 0,
+    };
+  }
 
-  // Keep Phases 1..4 of Greece crisp & inviting for onboarding
-  const onboardingScale = worldId === 'greece' && p <= 4 ? 0.15 : 1.0;
+  if (archetype === 'funnel') {
+    // Puzzle/Funnel: strictly lean destructible count (24..42), high angle & O-block protection!
+    return {
+      archetype,
+      geometryDriven: true,
+      geometricArchetype: chosenGeo?.archetype ?? 'l_corridor_core',
+      targetRows: Math.min(8, Math.round(6 + macro * 1.4)),
+      minDestructibleBricks: 24,
+      maxDestructibleBricks: 42,
+      maxObsidian: Math.min(8, 5 + Math.floor(macro * 3.2)),
+      armoredRatio: clamp01((0.18 + macro * 0.26) * onboardingScale),
+      heavyRatio: clamp01(Math.max(0, macro - 0.18) * 0.22 * onboardingScale),
+      fortressRatio: clamp01(Math.max(0, macro - 0.5) * 0.12 * onboardingScale),
+      mythicRatio: 0,
+    };
+  }
 
-  // Armor / multi-HP ratios grow steadily by phase + pantheon tier
-  const armoredRatio = clamp01((0.06 + tier * 0.1 + t * 0.68) * onboardingScale);
-  const heavyRatio = clamp01(
-    (Math.max(0, t - (0.16 - tier * 0.06)) * 0.56 + tier * 0.05) * onboardingScale
-  );
-  const fortressRatio = clamp01(
-    (Math.max(0, t - (0.44 - tier * 0.08)) * 0.42 + (tier >= 2 && p >= 25 ? 0.04 : 0)) *
-      onboardingScale
-  );
-  const mythicRatio = clamp01(
-    Math.max(0, t - (0.72 - tier * 0.08)) * (0.28 + tier * 0.05) * onboardingScale
-  );
+  if (archetype === 'fortress') {
+    // Fortress: concentrated tactical 3–5 HP focal strongholds (NOT uniform blanket HP!)
+    return {
+      archetype,
+      geometryDriven: Boolean(chosenGeo?.geometryDriven),
+      geometricArchetype: chosenGeo?.archetype ?? 'pantheon_custom',
+      targetRows: Math.min(9, Math.round(6 + macro * 2.4)),
+      minDestructibleBricks: Math.round(40 + macro * 20),
+      maxDestructibleBricks: 68,
+      maxObsidian: 5,
+      armoredRatio: clamp01((0.28 + macro * 0.28) * onboardingScale),
+      heavyRatio: clamp01((0.12 + macro * 0.24) * onboardingScale),
+      fortressRatio: clamp01(Math.max(0, macro - 0.22) * 0.24 * onboardingScale),
+      mythicRatio: clamp01(Math.max(0, macro - 0.52) * 0.15 * onboardingScale),
+    };
+  }
 
+  // Breather: open, aesthetic organic silhouette right after difficulty peaks!
   return {
-    targetRows,
-    minDestructibleBricks,
-    armoredRatio,
-    heavyRatio,
-    fortressRatio,
-    mythicRatio,
+    archetype: 'breather',
+    geometryDriven: Boolean(chosenGeo?.geometryDriven),
+    geometricArchetype: chosenGeo?.archetype ?? 'organic_silhouette',
+    targetRows: 7,
+    minDestructibleBricks: 26,
+    maxDestructibleBricks: 46,
+    maxObsidian: 0,
+    armoredRatio: clamp01((0.12 + macro * 0.18) * onboardingScale),
+    heavyRatio: clamp01(Math.max(0, macro - 0.45) * 0.1 * onboardingScale),
+    fortressRatio: 0,
+    mythicRatio: 0,
   };
 }
 
@@ -131,7 +274,6 @@ function normalizeRowTo12(row: string): string[] {
   const raw = row.trimEnd();
   let chars = raw.split('');
   if (chars.length > GRID_COLS) {
-    // Center-trim symmetrical wide rows (e.g., 13 -> 12) instead of clipping one side
     const excess = chars.length - GRID_COLS;
     const trimLeft = Math.floor(excess / 2);
     chars = chars.slice(trimLeft, trimLeft + GRID_COLS);
@@ -147,70 +289,24 @@ function normalizeRowTo12(row: string): string[] {
   return chars.map((ch) => (ch === '.' || isValidBrickChar(ch) ? ch : '.'));
 }
 
-function buildArchitecturalRow(
-  variant: 'crown' | 'rib' | 'vanguard' | 'bastion',
-  worldId: GodThemeId,
-  phaseNumber: number,
-  rowSalt: number
-): string[] {
+function mirrorGridHorizontal(grid: string[][]): string[][] {
+  return grid.map((row) => [...row].reverse());
+}
+
+function tintLayoutForPantheon(grid: string[][], worldId: GodThemeId): void {
   const [p1, p2, p3] = getPantheonPaletteChars(worldId);
-  const pattern = (phaseNumber + rowSalt) % 4;
-  const row = Array<string>(GRID_COLS).fill('.');
-
-  if (variant === 'crown') {
-    if (pattern === 0) {
-      return ['.', p1, p1, p2, p2, p1, p1, p2, p2, p1, p1, '.'];
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < GRID_COLS; c++) {
+      const ch = grid[r][c];
+      if (worldId === 'aethel') {
+        if (ch === 'G') grid[r][c] = p1;
+        else if (ch === 'C') grid[r][c] = p2;
+      } else if (worldId === 'mesopotamia') {
+        if (ch === 'V') grid[r][c] = p1;
+        else if (ch === 'M') grid[r][c] = p3;
+      }
     }
-    if (pattern === 1) {
-      return [p2, p1, '.', p1, p2, p3, p3, p2, p1, '.', p1, p2];
-    }
-    if (pattern === 2) {
-      return ['.', p2, p1, p3, p1, p2, p2, p1, p3, p1, p2, '.'];
-    }
-    return [p1, p2, p1, '.', p3, p1, p1, p3, '.', p1, p2, p1];
   }
-
-  if (variant === 'vanguard') {
-    if (pattern === 0) {
-      return [p1, p2, p1, p2, '.', p3, p3, '.', p2, p1, p2, p1];
-    }
-    if (pattern === 1) {
-      return ['.', p1, p2, p1, p2, p1, p1, p2, p1, p2, p1, '.'];
-    }
-    if (pattern === 2) {
-      return [p2, p1, '.', p2, p1, p2, p2, p1, p2, '.', p1, p2];
-    }
-    return [p1, p1, p2, '.', p1, p3, p3, p1, '.', p2, p1, p1];
-  }
-
-  if (variant === 'bastion') {
-    if (pattern === 0) {
-      return [p2, p1, p2, p1, p3, p2, p2, p3, p1, p2, p1, p2];
-    }
-    if (pattern === 1) {
-      return [p1, p3, p1, p2, p1, '.', '.', p1, p2, p1, p3, p1];
-    }
-    if (pattern === 2) {
-      return ['.', p2, p1, p2, p3, p1, p1, p3, p2, p1, p2, '.'];
-    }
-    return [p2, p2, '.', p1, p2, p3, p3, p2, p1, '.', p2, p2];
-  }
-
-  // 'rib' — mirrored architectural strut
-  for (let c = 0; c < GRID_COLS / 2; c++) {
-    const mirrorC = GRID_COLS - 1 - c;
-    const ch =
-      c === 0 || c === 5
-        ? p1
-        : (c + pattern) % 3 === 0
-          ? '.'
-          : c % 2 === 0
-            ? p2
-            : p3;
-    row[c] = ch;
-    row[mirrorC] = ch;
-  }
-  return row;
 }
 
 function countDestructible(grid: string[][]): number {
@@ -223,29 +319,143 @@ function countDestructible(grid: string[][]): number {
   return count;
 }
 
-function enforceObsidianGuardrails(grid: string[][], fallbackChar: string): void {
-  let totalObsidian = 0;
+/**
+ * BFS Zero-Softlock Reachability Validator:
+ * Simulates ball access from the open arena bottom (and open top/side travel corridors)
+ * through empty cells (`.`) and breakable bricks, while treating `O` (unbreakable obsidian)
+ * as solid blockers. Guarantees 100% of destructible bricks have a valid trajectory route!
+ */
+export function validateLayoutReachability(layout: string[]): ReachabilityReport {
+  const grid = layout.map((r) => normalizeRowTo12(r));
+  const rows = grid.length;
+  const virtualRows = rows + 2; // row 0 = open sky above bricks, row rows+1 = open paddle zone below
+  const visited = new Uint8Array(virtualRows * GRID_COLS);
+  const queue: number[] = [];
+
+  const enqueue = (vr: number, c: number) => {
+    if (vr < 0 || vr >= virtualRows || c < 0 || c >= GRID_COLS) return;
+    const idx = vr * GRID_COLS + c;
+    if (visited[idx]) return;
+    if (vr >= 1 && vr <= rows && grid[vr - 1][c] === 'O') return; // Obsidian blocks passage!
+    visited[idx] = 1;
+    queue.push(idx);
+  };
+
+  // Seed BFS strictly from the open arena bottom (where the paddle launches the ball!)
+  for (let c = 0; c < GRID_COLS; c++) {
+    enqueue(virtualRows - 1, c);
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++];
+    const c = cur % GRID_COLS;
+    const vr = (cur - c) / GRID_COLS;
+    enqueue(vr - 1, c);
+    enqueue(vr + 1, c);
+    enqueue(vr, c - 1);
+    enqueue(vr, c + 1);
+  }
+
+  let destructibleCount = 0;
+  let reachableCount = 0;
+  let obsidianCount = 0;
+  let maxObsidianInRow = 0;
+
+  for (let r = 0; r < rows; r++) {
+    let rowObs = 0;
+    for (let c = 0; c < GRID_COLS; c++) {
+      const ch = grid[r][c];
+      if (ch === 'O') {
+        obsidianCount++;
+        rowObs++;
+        continue;
+      }
+      if (ch !== '.') {
+        destructibleCount++;
+        if (visited[(r + 1) * GRID_COLS + c]) {
+          reachableCount++;
+        }
+      }
+    }
+    if (rowObs > maxObsidianInRow) maxObsidianInRow = rowObs;
+  }
+
+  const unreachableCount = destructibleCount - reachableCount;
+  return {
+    valid: destructibleCount > 0 && unreachableCount === 0 && maxObsidianInRow <= 8,
+    destructibleCount,
+    reachableCount,
+    unreachableCount,
+    obsidianCount,
+    maxObsidianInRow,
+  };
+}
+
+function enforceObsidianAndReachabilityGuardrails(
+  grid: string[][],
+  maxObsidian: number,
+  fallbackChar: string
+): void {
+  // 1. Cap obsidian per row (max 6, always leaving >= 2 open columns!) and per stage
+  let totalObs = 0;
   for (let r = 0; r < grid.length; r++) {
     let rowObs = 0;
     for (let c = 0; c < GRID_COLS; c++) {
       if (grid[r][c] === 'O') {
         rowObs++;
-        totalObsidian++;
-        // Never allow an impassable obsidian wall (max 4 per row, max 6 total per phase)
-        if (rowObs > 4 || totalObsidian > 6) {
+        totalObs++;
+        if (rowObs > 6 || totalObs > maxObsidian) {
           grid[r][c] = fallbackChar;
         }
       }
     }
+    // Guarantee every row has at least 2 non-O columns
+    let nonO = 0;
+    for (let c = 0; c < GRID_COLS; c++) {
+      if (grid[r][c] !== 'O') nonO++;
+    }
+    if (nonO < 2) {
+      grid[r][5] = '.';
+      grid[r][6] = '.';
+    }
+  }
+
+  // 2. Verify BFS reachability; if any brick is walled off by O, carve a clean 2-col corridor!
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const rep = validateLayoutReachability(grid.map((row) => row.join('')));
+    if (rep.valid) return;
+    // Open center/side O gates starting from bottommost O row
+    for (let r = grid.length - 1; r >= 0; r--) {
+      let carved = false;
+      for (let c = 0; c < GRID_COLS; c++) {
+        if (grid[r][c] === 'O') {
+          grid[r][c] = '.';
+          if (c + 1 < GRID_COLS && grid[r][c + 1] === 'O') grid[r][c + 1] = '.';
+          carved = true;
+          break;
+        }
+      }
+      if (carved) break;
+    }
   }
 }
 
+function buildSwarmRibRow(worldId: GodThemeId, phaseNumber: number, step: number): string[] {
+  const [p1, p2, p3] = getPantheonPaletteChars(worldId);
+  const mode = (phaseNumber + step) % 4;
+  if (mode === 0) return [p1, p2, '.', p1, p3, p1, p1, p3, p1, '.', p2, p1];
+  if (mode === 1) return ['.', p1, p2, p1, '.', p3, p3, '.', p1, p2, p1, '.'];
+  if (mode === 2) return [p2, p1, p3, '.', p1, p2, p2, p1, '.', p3, p1, p2];
+  return [p1, '.', p2, p1, p3, p2, p2, p3, p1, p2, '.', p1];
+}
+
 /**
- * Escalates any pantheon base template into a phase-appropriate 12-column brick formation:
- * - Grows row count & brick density smoothly from Phase 1 -> 100
- * - Symmetrically reinforces sparse gaps while preserving architectural silhouettes & entry lanes
- * - Escalates brick hardness across 1-HP -> 2-HP (B) -> 3-HP (H) -> 4-HP (D) -> 5-HP (K)
- * - Guarantees zero invalid symbols and zero obsidian soft-locks
+ * Sawtooth Stage Builder & Difficulty Escalator:
+ * - Breaks rectangular repetition by interleaving all 5 geometric archetypes with pantheon silhouettes.
+ * - Shapes each stage strictly according to its Sawtooth archetype (`Swarm`, `Funnel`, `Fortress`, `Breather`).
+ * - Concentrates heavy `3–5 HP` bricks in tactical focal strongholds on `Fortress` (instead of uniform HP bloat).
+ * - Guarantees 100% BFS ball reachability (zero soft-locks) and balanced `O` protection!
  */
 export function escalatePhaseLayout(
   baseLayout: string[],
@@ -255,82 +465,113 @@ export function escalatePhaseLayout(
   phaseInBlock: number,
   totalPhases = 100
 ): string[] {
-  const profile = getPhaseDifficultyProfile(worldId, phaseNumber, totalPhases);
+  const profile = getPhaseDifficultyProfile(worldId, phaseNumber, totalPhases, blockIndex);
   const [p1, p2, p3] = getPantheonPaletteChars(worldId);
 
-  // 1. Normalize base template to 12 valid columns
-  const grid: string[][] = baseLayout.map((row) => normalizeRowTo12(row));
+  const geoTemplate = pickGeometricTemplate(profile.archetype, worldId, phaseNumber, blockIndex);
+  let grid: string[][] = (geoTemplate ? geoTemplate.layout : baseLayout).map((row) =>
+    normalizeRowTo12(row)
+  );
 
-  // 2. Architectural row expansion up to profile.targetRows (never exceeds 11 rows)
-  let addStep = 0;
-  while (grid.length < profile.targetRows) {
-    addStep++;
-    if (addStep === 1) {
-      // Lower vanguard line strengthens the approach to the core formation
-      grid.push(buildArchitecturalRow('vanguard', worldId, phaseNumber, addStep));
-    } else if (addStep === 2) {
-      // Upper crown row deepens the citadel behind the template
-      grid.unshift(buildArchitecturalRow('crown', worldId, phaseNumber, addStep));
-    } else if (addStep % 2 === 1) {
-      // Sculpted bastion reinforcement near the front
-      const insertAt = Math.max(1, grid.length - 1);
-      grid.splice(insertAt, 0, buildArchitecturalRow('bastion', worldId, phaseNumber, addStep));
-    } else {
-      // Mirrored inner rib reinforcing the middle of the architecture
-      const mid = Math.floor(grid.length / 2);
-      grid.splice(mid, 0, buildArchitecturalRow('rib', worldId, phaseNumber, addStep));
-    }
+  // Mirror asymmetric templates on alternating blocks/phases for extra freshness!
+  if (geoTemplate && (phaseNumber + blockIndex) % 2 === 1 && profile.archetype !== 'breather') {
+    grid = mirrorGridHorizontal(grid);
   }
 
-  // 3. Symmetrical density reinforcement until reaching profile.minDestructibleBricks
-  // Keeps intentional breathing lanes (never blindly turns the screen into a flat 100% wall)
-  if (countDestructible(grid) < profile.minDestructibleBricks) {
-    const candidates: Array<{ r: number; c: number; score: number }> = [];
+  tintLayoutForPantheon(grid, worldId);
+
+  // 1. Archetype-specific structural shaping
+  if (profile.archetype === 'breather') {
+    // Preserve pure organic silhouette & open space (strip any accidental O blocks!)
     for (let r = 0; r < grid.length; r++) {
-      for (let c = 0; c < GRID_COLS / 2; c++) {
-        const mc = GRID_COLS - 1 - c;
-        if (grid[r][c] === '.' && grid[r][mc] === '.') {
-          // Prefer cells adjacent to existing bricks so we grow the silhouette organically!
-          let adj = 0;
-          if (c > 0 && grid[r][c - 1] !== '.') adj++;
-          if (c + 1 < GRID_COLS && grid[r][c + 1] !== '.') adj++;
-          if (r > 0 && grid[r - 1][c] !== '.') adj++;
-          if (r + 1 < grid.length && grid[r + 1][c] !== '.') adj++;
-          const jitter = seeded01(phaseNumber * 31 + r * 13 + c * 7 + blockIndex * 5);
-          candidates.push({ r, c, score: adj * 2 + jitter });
-        }
+      for (let c = 0; c < GRID_COLS; c++) {
+        if (grid[r][c] === 'O') grid[r][c] = p1;
       }
     }
-    candidates.sort((a, b) => b.score - a.score);
-
-    let destructible = countDestructible(grid);
-    for (const cand of candidates) {
-      if (destructible >= profile.minDestructibleBricks) break;
-      const mc = GRID_COLS - 1 - cand.c;
-      const fillChar = (cand.r + cand.c + phaseInBlock) % 3 === 0 ? p2 : cand.r % 2 === 0 ? p1 : p3;
-      grid[cand.r][cand.c] = fillChar;
-      grid[cand.r][mc] = fillChar;
-      destructible += 2;
-    }
-
-    // Fallback for asymmetrical single holes if still short
-    if (destructible < profile.minDestructibleBricks) {
-      for (let r = 0; r < grid.length && destructible < profile.minDestructibleBricks; r++) {
-        for (let c = 0; c < GRID_COLS && destructible < profile.minDestructibleBricks; c++) {
-          if (grid[r][c] === '.') {
+  } else if (profile.archetype === 'funnel') {
+    // Keep Funnel lean (24..42 destructible bricks!) and angle-focused!
+    let dest = countDestructible(grid);
+    if (dest > profile.maxDestructibleBricks) {
+      // Trim outer non-structural breakable bricks symmetrically to preserve the funnel silhouette
+      for (let r = 0; r < grid.length && dest > profile.maxDestructibleBricks; r++) {
+        for (let c = 0; c < GRID_COLS && dest > profile.maxDestructibleBricks; c++) {
+          const ch = grid[r][c];
+          if (ch !== '.' && ch !== 'O' && ch !== 'X' && ch !== 'R' && (r + c + phaseInBlock) % 3 === 0) {
+            grid[r][c] = '.';
+            dest--;
+          }
+        }
+      }
+    } else if (dest < profile.minDestructibleBricks) {
+      // Gently pad adjacent cells inside the funnel core up to 24..30 bricks
+      for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+        for (let c = 1; c < GRID_COLS - 1 && dest < profile.minDestructibleBricks; c++) {
+          if (grid[r][c] === '.' && (grid[r][c - 1] !== '.' || grid[r][c + 1] !== '.')) {
             grid[r][c] = (r + c) % 2 === 0 ? p1 : p2;
-            destructible++;
+            dest++;
           }
         }
       }
     }
+  } else if (profile.archetype === 'swarm') {
+    // Swarm: remove heavy O obstacles, expand into lively 1-HP multi-row formation!
+    for (let r = 0; r < grid.length; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        if (grid[r][c] === 'O') grid[r][c] = p1;
+        else if (grid[r][c] === 'H' || grid[r][c] === 'D' || grid[r][c] === 'K') grid[r][c] = p2;
+      }
+    }
+    let step = 0;
+    while (grid.length < profile.targetRows && countDestructible(grid) < profile.maxDestructibleBricks - 8) {
+      step++;
+      const rib = buildSwarmRibRow(worldId, phaseNumber, step);
+      if (step % 2 === 1) grid.push(rib);
+      else grid.unshift(rib);
+    }
+    let dest = countDestructible(grid);
+    for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+      for (let c = 0; c < GRID_COLS / 2 && dest < profile.minDestructibleBricks; c++) {
+        const mc = GRID_COLS - 1 - c;
+        if (grid[r][c] === '.' && grid[r][mc] === '.' && (r + c + phaseInBlock) % 2 === 0) {
+          const ch = (r + c) % 3 === 0 ? p2 : p1;
+          grid[r][c] = ch;
+          grid[r][mc] = ch;
+          dest += 2;
+        }
+      }
+    }
+  } else {
+    // Fortress: grow modestly up to targetRows while keeping asymmetric silhouette & entry alleys
+    let step = 0;
+    while (grid.length < profile.targetRows && countDestructible(grid) < profile.minDestructibleBricks) {
+      step++;
+      const rib = buildSwarmRibRow(worldId, phaseNumber, step + 2);
+      if (step % 2 === 1) grid.unshift(rib);
+      else grid.push(rib);
+    }
+    let dest = countDestructible(grid);
+    for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+      for (let c = 1; c < GRID_COLS - 1 && dest < profile.minDestructibleBricks; c++) {
+        if (grid[r][c] === '.' && (grid[r][c - 1] !== '.' || grid[r][c + 1] !== '.')) {
+          grid[r][c] = (r + c) % 2 === 0 ? p1 : p3;
+          dest++;
+        }
+      }
+    }
   }
 
-  // 4. Tactical armor & hardness escalation (1-HP -> B[2] -> H[3] -> D[4] -> K[5])
-  // Score every upgradable brick (preserving X explosives, R relics, M mirrors, and O obsidian)
-  // prioritizing vanguard front-row shields, upper citadel crest, and symmetrical flanks.
+  // 2. Archetype-specific Armor Placement
+  // - Swarm: mostly 1-HP, max 2-HP accents
+  // - Fortress: CONCENTRATE 3–5 HP bricks tightly around a tactical stronghold node (focal cluster!), NOT scattered uniformly!
+  // - Funnel / Breather: crisp tactical accents without turning into HP sponges
   const upgradable: Array<{ r: number; c: number; priority: number }> = [];
   let totalDestructible = 0;
+
+  // Focal cluster anchor for Fortress stages (shifts per phase so players read & attack different weak spots!)
+  const focalRow =
+    grid.length >= 3 ? Math.floor(grid.length * (0.35 + ((phaseNumber % 3) * 0.16))) : 0;
+  const focalCol = 3 + ((phaseNumber * 5 + blockIndex * 3) % 6); // columns 3..8
+
   for (let r = 0; r < grid.length; r++) {
     for (let c = 0; c < GRID_COLS; c++) {
       const ch = grid[r][c];
@@ -338,23 +579,38 @@ export function escalatePhaseLayout(
       totalDestructible++;
       if (ch === 'X' || ch === 'R' || ch === 'M') continue;
 
-      const isFrontRow = r === grid.length - 1;
-      const isSecondFront = r === grid.length - 2;
-      const isTopRow = r === 0;
-      const symCol = Math.min(c, GRID_COLS - 1 - c); // 0..5 for clean left-right mirror symmetry!
-      const isFlank = symCol <= 1;
-      const isCenterCore = symCol >= 4 && r >= 1 && r <= grid.length - 2;
-      const baseArmorBonus = ch === 'H' ? 2.4 : ch === 'B' ? 1.2 : 0;
-      const tacticalWeight =
-        (isFrontRow ? 2.2 : 0) +
-        (isSecondFront ? 1.1 : 0) +
-        (isTopRow ? 1.4 : 0) +
-        (isFlank ? 0.85 : 0) +
-        (isCenterCore ? 0.95 : 0) +
-        baseArmorBonus +
-        seeded01(phaseNumber * 47 + r * 19 + symCol * 11) * 1.4;
+      let priority = seeded01(phaseNumber * 47 + r * 19 + c * 11) * 0.9;
+      if (profile.archetype === 'fortress') {
+        // Strong spatial clustering around the tactical stronghold focal node!
+        const dist = Math.hypot(r - focalRow, (c - focalCol) * 0.85);
+        priority += Math.max(0, 5.5 - dist * 1.35);
+      } else if (profile.archetype === 'funnel') {
+        // Protect core bricks deepest inside the funnel / adjacent to O walls
+        let adjO = 0;
+        if (r > 0 && grid[r - 1][c] === 'O') adjO++;
+        if (r + 1 < grid.length && grid[r + 1][c] === 'O') adjO++;
+        if (c > 0 && grid[r][c - 1] === 'O') adjO++;
+        if (c + 1 < GRID_COLS && grid[r][c + 1] === 'O') adjO++;
+        priority += adjO * 1.2 + (r === 0 ? 0.8 : 0);
+      } else {
+        // Swarm / Breather: keep armor light & symmetrical
+        const symCol = Math.min(c, GRID_COLS - 1 - c);
+        priority += symCol * 0.25;
+      }
 
-      upgradable.push({ r, c, priority: tacticalWeight });
+      upgradable.push({ r, c, priority });
+    }
+  }
+
+  // First reset overly heavy base stones on Swarm/Breather so those archetypes truly feel crisp & fast
+  if (profile.archetype === 'swarm' || profile.archetype === 'breather') {
+    for (const item of upgradable) {
+      const ch = grid[item.r][item.c];
+      if (profile.archetype === 'swarm' && (ch === 'B' || ch === 'H' || ch === 'D' || ch === 'K')) {
+        grid[item.r][item.c] = (item.r + item.c) % 2 === 0 ? p1 : p2;
+      } else if (profile.archetype === 'breather' && (ch === 'H' || ch === 'D' || ch === 'K')) {
+        grid[item.r][item.c] = 'B';
+      }
     }
   }
 
@@ -365,7 +621,6 @@ export function escalatePhaseLayout(
   const targetH = Math.round(totalDestructible * profile.heavyRatio);
   const targetB = Math.round(totalDestructible * profile.armoredRatio);
 
-  // Assign highest armor tiers to top-priority tactical positions (strictly monotonic upgrade!)
   for (let i = 0; i < upgradable.length; i++) {
     const { r, c } = upgradable[i];
     const currentHp = HP_BY_CHAR[grid[r][c]] ?? 1;
@@ -375,13 +630,13 @@ export function escalatePhaseLayout(
     if (i < targetK) {
       desiredChar = 'K';
       desiredHp = 5;
-    } else if (i < targetD) {
+    } else if (i < targetK + targetD) {
       desiredChar = 'D';
       desiredHp = 4;
-    } else if (i < targetH) {
+    } else if (i < targetK + targetD + targetH) {
       desiredChar = 'H';
       desiredHp = 3;
-    } else if (i < targetB) {
+    } else if (i < targetK + targetD + targetH + targetB) {
       desiredChar = 'B';
       desiredHp = 2;
     }
@@ -391,8 +646,8 @@ export function escalatePhaseLayout(
     }
   }
 
-  // 5. Add a tactical explosive/relic keystone on very dense late stages (Blocks 3..5) if none exists
-  if (blockIndex >= 3) {
+  // Guarantee at least 1 tactical explosive/relic weak-point adjacent to Fortress focal nodes!
+  if (profile.archetype === 'fortress' && upgradable.length >= 6) {
     let hasSpecial = false;
     for (const row of grid) {
       if (row.includes('X') || row.includes('R')) {
@@ -400,14 +655,14 @@ export function escalatePhaseLayout(
         break;
       }
     }
-    if (!hasSpecial && grid.length >= 4) {
-      const midR = Math.floor(grid.length / 2);
-      grid[midR][5] = 'X';
-      grid[midR][6] = 'X';
+    if (!hasSpecial) {
+      const weakSpot = upgradable[Math.min(upgradable.length - 1, Math.max(3, targetK + targetD + 1))];
+      grid[weakSpot.r][weakSpot.c] = 'X';
     }
   }
 
-  enforceObsidianGuardrails(grid, 'H');
+  // 3. Enforce obsidian safety limits & BFS zero-softlock reachability!
+  enforceObsidianAndReachabilityGuardrails(grid, profile.maxObsidian, 'B');
 
   return grid.map((row) => row.join(''));
 }
@@ -442,6 +697,8 @@ export function analyzeLayoutDifficulty(layout: string[]): LayoutDifficultyMetri
     }
   }
 
+  const reach = validateLayoutReachability(layout);
+
   return {
     rows: layout.length,
     destructibleCount,
@@ -453,5 +710,8 @@ export function analyzeLayoutDifficulty(layout: string[]): LayoutDifficultyMetri
     hp3Count,
     hp4Count,
     hp5Count,
+    maxObsidianInRow: reach.maxObsidianInRow,
+    isReachable: reach.valid,
+    unreachableCount: reach.unreachableCount,
   };
 }

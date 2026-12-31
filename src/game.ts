@@ -17,8 +17,10 @@ import {
 } from './abyssMode';
 import {
   computeAdaptiveDropParams,
+  createAttemptDropProfile,
   isPositivePowerUp,
   rollAdaptivePowerUpType,
+  type AttemptDropProfile,
 } from './adaptiveDrops';
 import { AtroposThreadController } from './atroposThread';
 import { reportStageTelemetry, type StageTelemetryOutcome } from './telemetry';
@@ -364,6 +366,7 @@ export class ArkagodEngine {
   private phaseStarted = false;
   private stageElapsedActiveSec = 0;
   private secSinceLastPositiveDrop = 0;
+  private attemptDropProfile: AttemptDropProfile = createAttemptDropProfile();
   private atroposHitsInStage = 0;
   private telemetrySentForRun = false;
   private ballPickerOpen = false;
@@ -879,6 +882,7 @@ export class ArkagodEngine {
     this.phaseStarted = false;
     this.stageElapsedActiveSec = 0;
     this.secSinceLastPositiveDrop = 0;
+    this.attemptDropProfile = createAttemptDropProfile();
     this.atroposHitsInStage = 0;
     this.telemetrySentForRun = false;
     this.ballPickerOpen = false;
@@ -3782,9 +3786,8 @@ export class ArkagodEngine {
       return;
     }
 
-    // Adaptive elapsed-time positive drop momentum:
-    // Keeps early play tight & skill-driven, then smoothly escalates positive drop chance & budget
-    // over time so players finish stages naturally by their own merit without frustrating dry spells!
+    // Adaptive attempt-seeded drop director (varied luck bias [-0.08..+0.06], 38%..46% regular cap,
+    // genuine negative risk, and non-metronomic cooldowns!)
     this.bricksSinceLastDrop += 1;
     const adaptive = computeAdaptiveDropParams({
       baseDropChance: this.level.dropChance,
@@ -3792,6 +3795,8 @@ export class ArkagodEngine {
       stageElapsedSec: this.stageElapsedActiveSec,
       secSinceLastPositiveDrop: this.secSinceLastPositiveDrop,
       bricksSinceLastDrop: this.bricksSinceLastDrop,
+      attemptProfile: this.attemptDropProfile,
+      isBossStage: Boolean(this.boss),
       isAbyss: Boolean(this.abyssTier),
     });
     if (brick.kind === 'relic' || brick.dropGuaranteed) {
@@ -3800,7 +3805,7 @@ export class ArkagodEngine {
         this.dropsSpawnedInLevel++;
         this.secSinceLastPositiveDrop = 0;
       }
-      this.dropCooldown = Math.min(2.4, adaptive.dropCooldownSec);
+      this.dropCooldown = Math.min(2.2, adaptive.dropCooldownSec);
       this.bricksSinceLastDrop = 0;
     } else if (
       this.dropsSpawnedInLevel < adaptive.effectiveMaxPositiveDrops &&
@@ -3812,7 +3817,8 @@ export class ArkagodEngine {
           this.dropsSpawnedInLevel++;
           this.secSinceLastPositiveDrop = 0;
         }
-        this.dropCooldown = adaptive.dropCooldownSec;
+        // Subtle per-drop jitter (±12%) breaks metronomic spacing
+        this.dropCooldown = Number((adaptive.dropCooldownSec * (0.88 + Math.random() * 0.24)).toFixed(2));
         this.bricksSinceLastDrop = 0;
       }
     }

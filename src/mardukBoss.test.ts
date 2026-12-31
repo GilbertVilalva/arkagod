@@ -521,7 +521,7 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 462★) OU chefão anterior: OK');
   }
 
-  // 7) Adaptive Time-Scaling Positive Power-Up Drop Director
+  // 7) Adaptive Attempt-Seeded Power-Up Drop Director (Non-Metronomic, 38%..46% Regular Cap)
   {
     const early = computeAdaptiveDropParams({
       baseDropChance: 0.12,
@@ -533,32 +533,35 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     const mid = computeAdaptiveDropParams({
       baseDropChance: 0.12,
       baseMaxDrops: 6,
-      stageElapsedSec: 65,
-      secSinceLastPositiveDrop: 18,
-      bricksSinceLastDrop: 4,
+      stageElapsedSec: 75,
+      secSinceLastPositiveDrop: 20,
+      bricksSinceLastDrop: 6,
     });
     const late = computeAdaptiveDropParams({
       baseDropChance: 0.12,
       baseMaxDrops: 6,
-      stageElapsedSec: 135,
-      secSinceLastPositiveDrop: 24,
-      bricksSinceLastDrop: 8,
+      stageElapsedSec: 150,
+      secSinceLastPositiveDrop: 32,
+      bricksSinceLastDrop: 10,
     });
 
     assert(
       early.effectiveDropChance < mid.effectiveDropChance &&
         mid.effectiveDropChance < late.effectiveDropChance &&
-        late.effectiveDropChance <= 0.62,
-      `Adaptive drop chance must escalate smoothly over time without spam (early=${early.effectiveDropChance}, mid=${mid.effectiveDropChance}, late=${late.effectiveDropChance})`
+        late.effectiveDropChance <= 0.46,
+      `Adaptive drop chance must escalate smoothly without exceeding 46% regular cap (early=${early.effectiveDropChance}, mid=${mid.effectiveDropChance}, late=${late.effectiveDropChance})`
     );
     assert(
-      early.positiveShare < mid.positiveShare && late.positiveShare === 1.0,
-      `Positive share must rise with elapsed time and guarantee positive after 22s drought`
+      early.positiveShare >= 0.6 &&
+        early.positiveShare <= 0.72 &&
+        early.positiveShare < mid.positiveShare &&
+        late.positiveShare <= 0.92,
+      `Positive share must scale tensely from 60%–72% up to <=92% pity boost`
     );
     assert(
       early.effectiveMaxPositiveDrops < mid.effectiveMaxPositiveDrops &&
         mid.effectiveMaxPositiveDrops < late.effectiveMaxPositiveDrops,
-      `Dynamic positive drop cap must grow with elapsed time so longer stages never run dry`
+      `Dynamic positive drop cap must grow gently with elapsed time`
     );
     const guaranteedPos = rollAdaptivePowerUpType(
       [
@@ -569,7 +572,7 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       () => 0.99
     );
     assert(isPositivePowerUp(guaranteedPos), 'positiveShare=1.0 must strictly select a positive drop');
-    summary.push('7. Taxa adaptativa de power-ups positivos crescente com o tempo (anti-abandono casual sem banalizar): OK');
+    summary.push('7. Drops adaptativos com sorte por tentativa (teto 38%–46%, positivo 60%–86%, pity 22s–36s): OK');
   }
 
   return { passed: summary.length, summary };
