@@ -368,6 +368,9 @@ export class ArkagodEngine {
   private secSinceLastPositiveDrop = 0;
   private attemptDropProfile: AttemptDropProfile = createAttemptDropProfile();
   private atroposHitsInStage = 0;
+  private videoRevivesUsedInStage = 0;
+  private boughtLivesUsedInStage = 0;
+  private drachmasSpentOnLivesInStage = 0;
   private telemetrySentForRun = false;
   private ballPickerOpen = false;
   private stageClear = new StageClearSequence();
@@ -884,6 +887,9 @@ export class ArkagodEngine {
     this.secSinceLastPositiveDrop = 0;
     this.attemptDropProfile = createAttemptDropProfile();
     this.atroposHitsInStage = 0;
+    this.videoRevivesUsedInStage = 0;
+    this.boughtLivesUsedInStage = 0;
+    this.drachmasSpentOnLivesInStage = 0;
     this.telemetrySentForRun = false;
     this.ballPickerOpen = false;
     this.stageClear.reset();
@@ -1380,8 +1386,15 @@ export class ArkagodEngine {
     }
   }
 
-  public reviveWithExtraLife(): boolean {
+  public reviveWithExtraLife(source?: 'video' | 'drachmas', drachmasCost = 0): boolean {
     if (this.status !== 'game_over' || this.abyssTier) return false;
+
+    if (source === 'video') {
+      this.videoRevivesUsedInStage += 1;
+    } else if (source === 'drachmas') {
+      this.boughtLivesUsedInStage += 1;
+      this.drachmasSpentOnLivesInStage += Math.max(0, Math.floor(drachmasCost));
+    }
 
     this.lives = 1;
     this.status = 'playing';
@@ -1550,6 +1563,10 @@ export class ArkagodEngine {
       livesLeft: Math.max(0, this.lives),
       positiveDropsSpawned: this.dropsSpawnedInLevel,
       atroposHits: this.atroposHitsInStage,
+      videoRevivesUsed: this.videoRevivesUsedInStage,
+      boughtLivesUsed: this.boughtLivesUsedInStage,
+      drachmasSpentOnLives: this.drachmasSpentOnLivesInStage,
+      drachmasEarned: this.runLoot,
       abyssTier: this.abyssTier?.tier,
       abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
     });

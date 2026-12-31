@@ -13,6 +13,8 @@ import {
   REWARDED_AD_DURATION_SECONDS,
   showRewardedExtraLifeAd,
 } from './ads';
+import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
+import { reportReviveTelemetry } from './telemetry';
 import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
 import { SoundDirector, soundEngine } from './audio';
 import { buildBossHpSquaresMarkup, computeBossHpSquareModel } from './bossHud';
@@ -131,11 +133,13 @@ class ArkagodApp {
   private bankedRunLoot = 0;
   private gameOverVisitsInRun = 0;
   private videoRevivesUsedInRun = 0;
+  private boughtLivesUsedInRun = 0;
   private gameOverStage: 'revive' | 'summary' = 'revive';
   private reviveNotice: string | null = null;
   private ballPickerOpen = false;
   private adActive = false;
   private adTimerId: number | null = null;
+  private adPocCleanup: (() => void) | null = null;
   private dialogueOpen = false;
   private dialogueLines: BossDialogueLine[] = [];
   private dialogueStep = 0;
@@ -336,6 +340,10 @@ class ArkagodApp {
       window.clearInterval(this.adTimerId);
       this.adTimerId = null;
     }
+    if (this.adPocCleanup) {
+      this.adPocCleanup();
+      this.adPocCleanup = null;
+    }
     this.adActive = false;
   }
 
@@ -409,6 +417,7 @@ class ArkagodApp {
     this.bankedRunLoot = 0;
     this.gameOverVisitsInRun = 0;
     this.videoRevivesUsedInRun = 0;
+    this.boughtLivesUsedInRun = 0;
     this.gameOverStage = 'revive';
     this.reviveNotice = null;
     this.ballPickerOpen = false;
@@ -605,6 +614,7 @@ class ArkagodApp {
     this.bankedRunLoot = 0;
     this.gameOverVisitsInRun = 0;
     this.videoRevivesUsedInRun = 0;
+    this.boughtLivesUsedInRun = 0;
     this.gameOverStage = 'summary';
     this.reviveNotice = null;
     this.ballPickerOpen = false;
@@ -3185,6 +3195,19 @@ class ArkagodApp {
 
         modalSlot.querySelector('[data-m="decline-life"]')?.addEventListener('click', () => {
           soundEngine.playUiClick();
+          reportReviveTelemetry({
+            action: 'revive_declined',
+            stageId: hud.stageId,
+            worldId: hud.worldId,
+            levelName: hud.levelName,
+            encounterKind: hud.encounterKind,
+            drachmasCost: reviveCost,
+            drachmasBefore: this.save.drachmas,
+            drachmasAfter: this.save.drachmas,
+            videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+            boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+            gameOverVisit: this.gameOverVisitsInRun,
+          });
           this.gameOverStage = 'summary';
           this.reviveNotice = null;
           this.renderModalOverlay(hud);
@@ -3198,6 +3221,7 @@ class ArkagodApp {
 
         modalSlot.querySelector('[data-m="buy-life"]')?.addEventListener('click', () => {
           const cost = this.getExtraLifeCost();
+          const balanceBefore = this.save.drachmas;
           const nextSave = spendDrachmas(this.save, cost);
           if (!nextSave) {
             this.reviveNotice = 'Dracmas insuficientes para comprar +1 vida.';
@@ -3205,8 +3229,22 @@ class ArkagodApp {
             return;
           }
           this.save = nextSave;
+          this.boughtLivesUsedInRun += 1;
           this.reviveNotice = null;
-          if (this.engine?.reviveWithExtraLife()) {
+          reportReviveTelemetry({
+            action: 'life_bought',
+            stageId: hud.stageId,
+            worldId: hud.worldId,
+            levelName: hud.levelName,
+            encounterKind: hud.encounterKind,
+            drachmasCost: cost,
+            drachmasBefore: balanceBefore,
+            drachmasAfter: this.save.drachmas,
+            videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+            boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+            gameOverVisit: this.gameOverVisitsInRun,
+          });
+          if (this.engine?.reviveWithExtraLife('drachmas', cost)) {
             modalSlot.innerHTML = '';
           }
         });
@@ -3296,6 +3334,9 @@ class ArkagodApp {
     const prevSound = this.save.settings.soundEnabled;
     const prevMusic = this.save.settings.musicEnabled;
     const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
+    const currentCost = this.getExtraLifeCost();
+    const balanceAtStart = this.save.drachmas;
+    let startedAdSpotId: string | undefined;
 
     const result = await showRewardedExtraLifeAd(
       {
@@ -3307,7 +3348,30 @@ class ArkagodApp {
           soundEngine.configure(prevSound, prevMusic);
         },
         mountSimulatedOverlay: ({ durationSeconds, onComplete, onCancel }) => {
-          this.renderSimulatedVideoAd(durationSeconds, maxVideoRevives, onComplete, onCancel);
+          this.renderSimulatedVideoAd(
+            durationSeconds,
+            maxVideoRevives,
+            !prevSound,
+            (adSpotId) => {
+              startedAdSpotId = adSpotId;
+              reportReviveTelemetry({
+                action: 'video_started',
+                stageId: hud.stageId,
+                worldId: hud.worldId,
+                levelName: hud.levelName,
+                encounterKind: hud.encounterKind,
+                drachmasCost: currentCost,
+                drachmasBefore: balanceAtStart,
+                drachmasAfter: balanceAtStart,
+                adSpotId,
+                videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+                boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+                gameOverVisit: this.gameOverVisitsInRun,
+              });
+            },
+            onComplete,
+            onCancel
+          );
         },
       },
       this.videoRevivesUsedInRun,
@@ -3319,11 +3383,43 @@ class ArkagodApp {
     if (result.rewarded) {
       this.videoRevivesUsedInRun += 1;
       this.reviveNotice = null;
+      reportReviveTelemetry({
+        action: 'video_completed',
+        stageId: hud.stageId,
+        worldId: hud.worldId,
+        levelName: hud.levelName,
+        encounterKind: hud.encounterKind,
+        drachmasCost: 0,
+        drachmasBefore: this.save.drachmas,
+        drachmasAfter: this.save.drachmas,
+        watchedSec: result.watchedSec ?? REWARDED_AD_DURATION_SECONDS,
+        adSpotId: result.adSpotId ?? startedAdSpotId,
+        videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+        boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+        gameOverVisit: this.gameOverVisitsInRun,
+      });
       const modalSlot = this.root.querySelector('#modal-slot');
-      if (this.engine.reviveWithExtraLife() && modalSlot) {
+      if (this.engine.reviveWithExtraLife('video', 0) && modalSlot) {
         modalSlot.innerHTML = '';
       }
     } else {
+      if (result.reason === 'dismissed') {
+        reportReviveTelemetry({
+          action: 'video_cancelled',
+          stageId: hud.stageId,
+          worldId: hud.worldId,
+          levelName: hud.levelName,
+          encounterKind: hud.encounterKind,
+          drachmasCost: currentCost,
+          drachmasBefore: this.save.drachmas,
+          drachmasAfter: this.save.drachmas,
+          watchedSec: result.watchedSec ?? 0,
+          adSpotId: result.adSpotId ?? startedAdSpotId,
+          videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+          boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+          gameOverVisit: this.gameOverVisitsInRun,
+        });
+      }
       this.reviveNotice =
         result.reason === 'limit_reached'
           ? `Limite de ${maxVideoRevives} vídeo(s) por partida atingido.`
@@ -3341,72 +3437,37 @@ class ArkagodApp {
   private renderSimulatedVideoAd(
     durationSeconds: number,
     maxVideoRevives: number,
-    onComplete: () => void,
-    onCancel: () => void
+    initialMuted: boolean,
+    onStart: (adSpotId: string) => void,
+    onComplete: (meta?: { watchedSec?: number; adSpotId?: string }) => void,
+    onCancel: (meta?: { watchedSec?: number; adSpotId?: string }) => void
   ): void {
-    const modalSlot = this.root.querySelector('#modal-slot');
+    const modalSlot = this.root.querySelector<HTMLElement>('#modal-slot');
     if (!modalSlot) {
-      onCancel();
+      onCancel({ watchedSec: 0 });
       return;
     }
 
-    let remaining = durationSeconds;
-    const renderTick = () => {
-      const pct = Math.min(100, Math.round(((durationSeconds - remaining) / durationSeconds) * 100));
-      const countEl = modalSlot.querySelector('#ad-countdown-text');
-      const fillEl = modalSlot.querySelector<HTMLElement>('#ad-progress-fill');
-      if (countEl) {
-        countEl.textContent =
-          remaining > 0 ? `Recompensa em ${remaining}s...` : 'Recompensa liberada! ♥ +1 Vida';
-      }
-      if (fillEl) {
-        fillEl.style.width = `${pct}%`;
-      }
-    };
+    if (this.adPocCleanup) {
+      this.adPocCleanup();
+      this.adPocCleanup = null;
+    }
 
-    modalSlot.innerHTML = `
-      <div class="ad-overlay" data-modal="rewarded-ad">
-        <div class="ad-topbar">
-          <span class="ad-badge">ANÚNCIO PREMIADO • ${durationSeconds}s</span>
-          <button class="ad-close-btn" data-ad="cancel" aria-label="Fechar vídeo">✕</button>
-        </div>
-
-        <div class="ad-stage">
-          <div class="ad-stage-glow"></div>
-          <div class="ad-play-pulse">▶</div>
-          <h4 class="ad-stage-title">Vídeo Premiado (30s) • +1 Vida</h4>
-          <p class="ad-stage-sub">Gancho pronto para Google AdSense H5 Games Ads / AdMob (limite ${maxVideoRevives} por partida).</p>
-          <div class="ad-countdown" id="ad-countdown-text">Recompensa em ${remaining}s...</div>
-          <div class="ad-progress-track">
-            <div class="ad-progress-fill" id="ad-progress-fill" style="width:0%"></div>
-          </div>
-          <button class="ad-dev-skip-btn" data-ad="dev-complete">⏩ Concluir Simulação (Teste)</button>
-        </div>
-
-        <div class="ad-footer-note">
-          Fechar antes dos ${durationSeconds}s cancela a vida extra.
-        </div>
-      </div>
-    `;
-
-    modalSlot.querySelector('[data-ad="cancel"]')?.addEventListener('click', () => {
-      this.clearActiveAdTimer();
-      onCancel();
+    this.adPocCleanup = mountRewardedAdPocPlayer({
+      container: modalSlot,
+      durationSeconds,
+      maxVideoRevives,
+      initialMuted,
+      onStart,
+      onComplete: (meta) => {
+        this.adPocCleanup = null;
+        onComplete(meta);
+      },
+      onCancel: (meta) => {
+        this.adPocCleanup = null;
+        onCancel(meta);
+      },
     });
-
-    modalSlot.querySelector('[data-ad="dev-complete"]')?.addEventListener('click', () => {
-      this.clearActiveAdTimer();
-      onComplete();
-    });
-
-    this.adTimerId = window.setInterval(() => {
-      remaining -= 1;
-      renderTick();
-      if (remaining <= 0) {
-        this.clearActiveAdTimer();
-        window.setTimeout(() => onComplete(), 250);
-      }
-    }, 1000);
   }
 
   private escapeHtml(str: string): string {

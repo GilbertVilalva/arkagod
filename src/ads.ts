@@ -44,11 +44,13 @@ export function getMaxVideoRevivesForStage(
 }
 
 export type RewardedAdResult =
-  | { rewarded: true; provider: 'adsense' | 'simulated' }
+  | { rewarded: true; provider: 'adsense' | 'simulated'; watchedSec?: number; adSpotId?: string }
   | {
       rewarded: false;
       reason: 'dismissed' | 'unavailable' | 'limit_reached';
       provider: 'adsense' | 'simulated';
+      watchedSec?: number;
+      adSpotId?: string;
     };
 
 interface AdSenseBreakConfig {
@@ -74,8 +76,8 @@ export interface RewardedAdHooks {
   /** Mounts the simulated 30s ad player when AdSense/AdMob is not yet configured */
   mountSimulatedOverlay: (callbacks: {
     durationSeconds: number;
-    onComplete: () => void;
-    onCancel: () => void;
+    onComplete: (meta?: { watchedSec?: number; adSpotId?: string }) => void;
+    onCancel: (meta?: { watchedSec?: number; adSpotId?: string }) => void;
   }) => void;
 }
 
@@ -141,17 +143,28 @@ export function showRewardedExtraLifeAd(
 
     hooks.mountSimulatedOverlay({
       durationSeconds: REWARDED_AD_DURATION_SECONDS,
-      onComplete: () => {
+      onComplete: (meta) => {
         if (settled) return;
         settled = true;
         hooks.onAfterAd?.();
-        resolve({ rewarded: true, provider: 'simulated' });
+        resolve({
+          rewarded: true,
+          provider: 'simulated',
+          watchedSec: meta?.watchedSec ?? REWARDED_AD_DURATION_SECONDS,
+          adSpotId: meta?.adSpotId,
+        });
       },
-      onCancel: () => {
+      onCancel: (meta) => {
         if (settled) return;
         settled = true;
         hooks.onAfterAd?.();
-        resolve({ rewarded: false, reason: 'dismissed', provider: 'simulated' });
+        resolve({
+          rewarded: false,
+          reason: 'dismissed',
+          provider: 'simulated',
+          watchedSec: meta?.watchedSec,
+          adSpotId: meta?.adSpotId,
+        });
       },
     });
   });

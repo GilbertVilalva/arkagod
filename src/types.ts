@@ -1304,6 +1304,8 @@ export interface ActivePoolPowerRuntime {
 
 export interface SaveData {
   schemaVersion: string;
+  /** One-time economy migration stamp used to zero legacy test balances across all profiles */
+  economyResetVersion?: string;
   unlockedByWorld: Partial<Record<GodThemeId, number>>;
   /** Save-safe progress indexed by stable string stageId (e.g. 'gre_b1_01', 'gre_sub_iris', 'gre_boss_final') */
   stages: Record<string, LevelProgress>;

@@ -2,6 +2,13 @@ import type { GodThemeId, StageEncounterKind } from './types';
 
 export type StageTelemetryOutcome = 'win' | 'loss' | 'quit';
 
+export type ReviveTelemetryAction =
+  | 'video_started'
+  | 'video_completed'
+  | 'video_cancelled'
+  | 'life_bought'
+  | 'revive_declined';
+
 export interface StageTelemetryEvent {
   stageId: string;
   worldId: GodThemeId;
@@ -13,8 +20,30 @@ export interface StageTelemetryEvent {
   livesLeft: number;
   positiveDropsSpawned: number;
   atroposHits: number;
+  videoRevivesUsed?: number;
+  boughtLivesUsed?: number;
+  drachmasSpentOnLives?: number;
+  drachmasEarned?: number;
   abyssTier?: number;
   abyssDepthMeters?: number;
+  deviceId: string;
+  timestamp: string;
+}
+
+export interface ReviveTelemetryEvent {
+  action: ReviveTelemetryAction;
+  stageId: string;
+  worldId: GodThemeId;
+  levelName: string;
+  encounterKind: StageEncounterKind;
+  drachmasCost: number;
+  drachmasBefore: number;
+  drachmasAfter: number;
+  watchedSec?: number;
+  adSpotId?: string;
+  videoRevivesUsedInRun: number;
+  boughtLivesUsedInRun: number;
+  gameOverVisit: number;
   deviceId: string;
   timestamp: string;
 }
@@ -52,6 +81,26 @@ function isLocalTelemetryEnabled(): boolean {
   );
 }
 
+function postTelemetryJson(endpoint: string, payload: unknown): void {
+  try {
+    const body = JSON.stringify(payload);
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'application/json' });
+      if (navigator.sendBeacon(endpoint, blob)) {
+        return;
+      }
+    }
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // Ignore telemetry transport errors
+  }
+}
+
 /**
  * Fire-and-forget stage run telemetry for local playtesting (`localhost` / LAN Wi-Fi).
  * Never blocks the main loop and silently ignores network errors.
@@ -69,21 +118,27 @@ export function reportStageTelemetry(
     timestamp: new Date().toISOString(),
   };
 
-  try {
-    const body = JSON.stringify(event);
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-      const blob = new Blob([body], { type: 'application/json' });
-      if (navigator.sendBeacon('/api/telemetry', blob)) {
-        return;
-      }
-    }
-    fetch('/api/telemetry', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-      keepalive: true,
-    }).catch(() => undefined);
-  } catch {
-    // Ignore telemetry transport errors
-  }
+  postTelemetryJson('/api/telemetry', event);
+}
+
+/**
+ * Fire-and-forget monetization / revive telemetry for the 30s Rewarded Video POC
+ * and paid Drachma extra-life economy testing.
+ */
+export function reportReviveTelemetry(
+  payload: Omit<ReviveTelemetryEvent, 'deviceId' | 'timestamp'>
+): void {
+  if (!isLocalTelemetryEnabled()) return;
+
+  const event: ReviveTelemetryEvent = {
+    ...payload,
+    watchedSec:
+      typeof payload.watchedSec === 'number' && Number.isFinite(payload.watchedSec)
+        ? Number(payload.watchedSec.toFixed(1))
+        : undefined,
+    deviceId: getOrCreateDeviceId(),
+    timestamp: new Date().toISOString(),
+  };
+
+  postTelemetryJson('/api/telemetry/revive', event);
 }

@@ -16,7 +16,15 @@ import {
 
 export const STORAGE_KEY = 'arkagod_save_v5';
 export const SCHEMA_VERSION = '2.0.0';
-export const INFINITE_TEST_DRACHMAS = 999999;
+export const ECONOMY_RESET_VERSION = 'real_economy_v1';
+export const STARTING_DRACHMAS = 0;
+
+const LEGACY_SAVE_KEYS = [
+  'arkagod_save_v1',
+  'arkagod_save_v2',
+  'arkagod_save_v3',
+  'arkagod_save_v4',
+];
 
 export interface WorldStats {
   totalLevels: number;
@@ -85,6 +93,7 @@ export function createDefaultSaveData(): SaveData {
   const stages: Record<string, LevelProgress> = {};
   return {
     schemaVersion: SCHEMA_VERSION,
+    economyResetVersion: ECONOMY_RESET_VERSION,
     unlockedByWorld: {
       greece: 1,
       mesopotamia: 1,
@@ -98,7 +107,7 @@ export function createDefaultSaveData(): SaveData {
     levels: {},
     pantheonPowerPools: syncPantheonPowerPoolsFromStages(undefined, stages),
     seenDomainIntros: {},
-    drachmas: INFINITE_TEST_DRACHMAS,
+    drachmas: STARTING_DRACHMAS,
     powerLevels: { ...DEFAULT_POWER_LEVELS },
     paddleLevels: { ...DEFAULT_PADDLE_LEVELS },
     orbLevels: { ...DEFAULT_ORB_LEVELS },
@@ -280,10 +289,55 @@ export function isWorldUnlocked(
   return getPantheonUnlockStatus(data, world, allWorlds).unlocked;
 }
 
+function sweepLegacyProfileBalances(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    for (const key of LEGACY_SAVE_KEYS) {
+      const legacyRaw = localStorage.getItem(key);
+      if (!legacyRaw) continue;
+      try {
+        const legacyParsed = JSON.parse(legacyRaw) as Record<string, unknown>;
+        if (legacyParsed && typeof legacyParsed === 'object' && legacyParsed.drachmas !== 0) {
+          legacyParsed.drachmas = 0;
+          legacyParsed.economyResetVersion = ECONOMY_RESET_VERSION;
+          localStorage.setItem(key, JSON.stringify(legacyParsed));
+        }
+      } catch {
+        localStorage.removeItem(key);
+      }
+    }
+    // Also zero any additional custom/multi-profile keys matching `arkagod_save*` or `godbreaker_save*`
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === STORAGE_KEY) continue;
+      if (!/^(arkagod|godbreaker)_save/i.test(k)) continue;
+      const otherRaw = localStorage.getItem(k);
+      if (!otherRaw) continue;
+      try {
+        const otherParsed = JSON.parse(otherRaw) as Record<string, unknown>;
+        if (
+          otherParsed &&
+          typeof otherParsed === 'object' &&
+          otherParsed.economyResetVersion !== ECONOMY_RESET_VERSION
+        ) {
+          otherParsed.drachmas = 0;
+          otherParsed.economyResetVersion = ECONOMY_RESET_VERSION;
+          localStorage.setItem(k, JSON.stringify(otherParsed));
+        }
+      } catch {
+        // Ignore unparseable legacy entries
+      }
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 export function loadSaveData(): SaveData {
   const fallback = createDefaultSaveData();
   try {
     if (typeof localStorage === 'undefined') return fallback;
+    sweepLegacyProfileBalances();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
@@ -302,8 +356,16 @@ export function loadSaveData(): SaveData {
         ? parsed.selectedBall
         : 'steel';
 
+    const needsEconomyReset = parsed.economyResetVersion !== ECONOMY_RESET_VERSION;
+    const resolvedDrachmas = needsEconomyReset
+      ? STARTING_DRACHMAS
+      : typeof parsed.drachmas === 'number' && Number.isFinite(parsed.drachmas)
+        ? Math.max(0, Math.floor(parsed.drachmas))
+        : STARTING_DRACHMAS;
+
     const merged: SaveData = {
       schemaVersion: SCHEMA_VERSION,
+      economyResetVersion: ECONOMY_RESET_VERSION,
       unlockedByWorld: {
         ...fallback.unlockedByWorld,
         ...(parsed.unlockedByWorld ?? {}),
@@ -312,10 +374,7 @@ export function loadSaveData(): SaveData {
       levels,
       pantheonPowerPools: syncPantheonPowerPoolsFromStages(parsed.pantheonPowerPools, stages),
       seenDomainIntros: { ...(parsed.seenDomainIntros ?? {}) },
-      drachmas:
-        typeof parsed.drachmas === 'number' && Number.isFinite(parsed.drachmas)
-          ? Math.max(parsed.drachmas, INFINITE_TEST_DRACHMAS)
-          : INFINITE_TEST_DRACHMAS,
+      drachmas: resolvedDrachmas,
       powerLevels: {
         ...DEFAULT_POWER_LEVELS,
         ...(parsed.powerLevels ?? {}),
@@ -344,6 +403,9 @@ export function loadSaveData(): SaveData {
         ...(parsed.settings ?? {}),
       },
     };
+    if (needsEconomyReset) {
+      saveSaveData(merged);
+    }
     return merged;
   } catch {
     return fallback;
@@ -364,7 +426,7 @@ export function addTreasuryLoot(data: SaveData, amount: number): SaveData {
   if (delta <= 0) return data;
   const next: SaveData = {
     ...data,
-    drachmas: Math.max(INFINITE_TEST_DRACHMAS, data.drachmas + delta),
+    drachmas: Math.max(0, data.drachmas + delta),
   };
   saveSaveData(next);
   return next;
