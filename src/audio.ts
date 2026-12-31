@@ -1451,6 +1451,20 @@ export class SoundEngine {
     this.playTone('boss', 587.33 * p, 783.99 * p, 0.22, 'sine', g * 0.18, 0.05, acq.detuneCents, 0.005);
   }
 
+  /** Fio de Átropos — Corte do Destino (high mystical chime + crisp metallic thread snip) */
+  public onAtroposCut(): void {
+    const acq = this.acquire('atropos_cut');
+    if (!acq.allowed) return;
+    const g = acq.gain;
+    const p = acq.pitchScale;
+    // Mystical high celestial shimmer
+    this.playTone('sfx', 1318.5 * p, 1760 * p, 0.22, 'triangle', g * 0.22, 0, acq.detuneCents, 0.003);
+    this.playTone('sfx', 2637 * p, 2093 * p, 0.16, 'sine', g * 0.13, 0.02, -acq.detuneCents, 0.002);
+    // Crisp metallic thread-snip transient
+    this.playTone('sfx', 2960 * p, 1480 * p, 0.055, 'sawtooth', g * 0.14, 0, 0, 0.001);
+    this.playNoise('sfx', 0.036, g * 0.18, 4600 * p, 'highpass', 1.4, 0, 2.4);
+  }
+
   public playExplosion(): void {
     this.onExplosion();
   }
@@ -1740,6 +1754,9 @@ export const SoundDirector = {
   },
   onAethelSubBossPower(): void {
     soundEngine.onAethelSubBossPower();
+  },
+  onAtroposCut(): void {
+    soundEngine.onAtroposCut();
   },
   onBossDefeat(isFinalBoss = false): void {
     soundEngine.onBossDefeat(isFinalBoss);

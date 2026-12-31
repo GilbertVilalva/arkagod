@@ -20,6 +20,7 @@ import {
   isPositivePowerUp,
   rollAdaptivePowerUpType,
 } from './adaptiveDrops';
+import { AtroposThreadController } from './atroposThread';
 import {
   AETHEL_BOSSES_CONFIG,
   applyKaelorMagneticRail,
@@ -367,6 +368,12 @@ export class ArkagodEngine {
   private stageEndingLootWaitSec = 0;
   private arenaBounds = new ArenaBoundsController(WORLD_W, WORLD_H);
   private arenaReorg = new ArenaReorganizationDirector(WORLD_W, WORLD_H);
+  private atroposThread = new AtroposThreadController();
+  private readonly handleAtroposStrike = (brick: Brick): void => {
+    SoundDirector.onAtroposCut();
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, 3.2);
+    this.damageBrick(brick, 1, false);
+  };
   private mardukConvergence = new MardukConvergenceController(WORLD_W, WORLD_H);
   private bottomReversalCooldowns: Record<number, number> = {};
   private aethelEchoCooldowns: Record<number, number> = {};
@@ -873,6 +880,7 @@ export class ArkagodEngine {
     this.stageEndingLootWaitSec = 0;
     this.arenaBounds.reset();
     this.arenaReorg.reset();
+    this.atroposThread.reset();
     this.mardukConvergence.reset();
     this.bottomReversalCooldowns = {};
     this.aethelEchoCooldowns = {};
@@ -1848,6 +1856,7 @@ export class ArkagodEngine {
         } else {
           this.elapsedTime += dt;
           this.updateVisualParticlesOnly(dt);
+    this.atroposThread.particlePool.step(dt * 1000);
         }
         this.draw();
       } catch (err) {
@@ -1953,6 +1962,7 @@ export class ArkagodEngine {
         if (this.lightningArcs[i].life <= 0) this.lightningArcs.splice(i, 1);
       }
       this.updateVisualParticlesOnly(dt);
+    this.atroposThread.particlePool.step(dt * 1000);
 
       if (this.hudSyncTimer >= 0.1) {
         this.hudSyncTimer = 0;
@@ -2018,6 +2028,28 @@ export class ArkagodEngine {
       this.updateBoss(dt);
     }
     this.updateBossProjectiles(dt);
+
+    // Fio de Átropos (Corte do Destino): zero-GC anti-frustration cut strictly when 2 destructible bricks remain!
+    // Runs cleanly AFTER ball swept/CCD resolution so it never concurs with ball physics or double-hits.
+    let hasLaunchedBall = false;
+    for (let i = 0; i < this.balls.length; i++) {
+      if (!this.balls[i].stuckToPaddle) {
+        hasLaunchedBall = true;
+        break;
+      }
+    }
+    const atroposEligible =
+      !this.abyssTier &&
+      this.status === 'playing' &&
+      !this.stageClear.isEndingOrCompleted() &&
+      hasLaunchedBall;
+    this.atroposThread.step(
+      dt * 1000,
+      this.elapsedTime * 1000,
+      this.bricks,
+      atroposEligible,
+      this.handleAtroposStrike
+    );
 
     for (const brick of this.bricks) {
       if (brick.hitFlash > 0) brick.hitFlash = Math.max(0, brick.hitFlash - dt * 5);
@@ -7318,6 +7350,7 @@ export class ArkagodEngine {
       persistentTide: this.persistentTide,
       arenaWalls: this.arenaBounds.getWallsSnapshot(),
       arenaReorg: this.arenaReorgEnabled ? this.arenaReorg.getRenderState() : null,
+      atroposThread: this.atroposThread,
       mardukConvergence: this.mardukConvergence.getRenderState(),
       bottomReversalFlashes: this.bottomReversalFlashes,
       paddleInversion: this.paddleInversion,

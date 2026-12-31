@@ -1,4 +1,9 @@
-import { computeBallEclipseVisibility, computeBrickVisibilityAlpha } from './aethelBosses';
+﻿import { computeBallEclipseVisibility, computeBrickVisibilityAlpha } from './aethelBosses';
+import {
+  ATROPOS_TELEGRAPH_DURATION_MS,
+  ATROPOS_VFX_DURATION_MS,
+  type AtroposThreadController,
+} from './atroposThread';
 import {
   getAthenaShieldAsset,
   getBossSpriteAsset,
@@ -68,6 +73,7 @@ export interface RenderState {
   persistentTide: PersistentPoolTideState | null;
   arenaWalls?: ChaosWallsRuntime | null;
   arenaReorg?: ArenaReorgRenderState | null;
+  atroposThread?: AtroposThreadController | null;
   mardukConvergence?: MardukConvergenceRenderState | null;
   bottomReversalFlashes?: BottomReversalFlash[];
   paddleInversion?: PaddleInversionState | null;
@@ -390,6 +396,11 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   // 13. Particles
   for (const p of state.particles) {
     drawParticle(ctx, p);
+  }
+
+  // 13b. Fio de Átropos (Corte do Destino) — Minimalist celestial beam, runic ring & pooled sparks (zero visible timer!)
+  if (state.atroposThread) {
+    drawAtroposThreadVfx(ctx, state.atroposThread, time);
   }
 
   // 14. Floating score/effect texts
@@ -5468,6 +5479,156 @@ function drawAethelDissolveBaseEffect(
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Fio de Átropos (Corte do Destino) — Minimalist, zero-GC mythological VFX:
+ * - ZERO visible timer or countdown UI (completely silent until the celestial strike!).
+ * - Telegraph (0..150ms): golden celestial beam + ethereal blue runes converging from sky + closing runic ring.
+ * - Impact (150..350ms): crisp golden flash on block + diagonal cut slash + 10 pre-allocated geometric sparks.
+ */
+function drawAtroposThreadVfx(
+  ctx: CanvasRenderingContext2D,
+  atropos: AtroposThreadController,
+  time: number
+): void {
+  const hasVfx = atropos.vfxActive;
+  const hasSparks = atropos.particlePool.activeCount > 0;
+  if (!hasVfx && !hasSparks) return;
+
+  ctx.save();
+
+  if (hasVfx) {
+    const tx = atropos.targetX;
+    const ty = atropos.targetY;
+    const elapsed = atropos.vfxElapsedMs;
+
+    if (elapsed < ATROPOS_TELEGRAPH_DURATION_MS) {
+      // Phase 1: Telegraph (0..150ms) — celestial golden thread descending from top + closing runic ring
+      const t = elapsed / ATROPOS_TELEGRAPH_DURATION_MS;
+      const beamTipY = ty * Math.min(1, t * 1.18);
+
+      // Outer golden celestial halo stroke (zero shadowBlur, zero gradients)
+      ctx.globalAlpha = 0.28 + t * 0.34;
+      ctx.strokeStyle = '#F5C542';
+      ctx.lineWidth = 7.5 - t * 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tx, 0);
+      ctx.lineTo(tx, beamTipY);
+      ctx.stroke();
+
+      // Razor-sharp white-gold thread core
+      ctx.globalAlpha = 0.72 + t * 0.28;
+      ctx.strokeStyle = '#FFF7D6';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(tx, 0);
+      ctx.lineTo(tx, beamTipY);
+      ctx.stroke();
+
+      // Ethereal blue geometric rune chevrons descending along the golden thread
+      ctx.strokeStyle = '#7DE8FF';
+      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.55 + t * 0.35;
+      for (let r = 0; r < 4; r++) {
+        const ry = ((r * 0.24 + t * 0.85) % 1) * beamTipY;
+        const spread = 6 + (1 - t) * 4;
+        ctx.beginPath();
+        ctx.moveTo(tx - spread, ry - 4);
+        ctx.lineTo(tx, ry + 3);
+        ctx.lineTo(tx + spread, ry - 4);
+        ctx.stroke();
+      }
+
+      // Translucent circular runic ring rapidly closing onto the chosen brick
+      const ringR = 44 - t * 28;
+      const rot = time * 6.5 + t * 2.2;
+      ctx.globalAlpha = 0.35 + t * 0.55;
+      ctx.strokeStyle = '#7DE8FF';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(tx, ty, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#F5C542';
+      ctx.lineWidth = 1.5;
+      for (let k = 0; k < 4; k++) {
+        const a = rot + (k * Math.PI) / 2;
+        const cosA = Math.cos(a);
+        const sinA = Math.sin(a);
+        ctx.beginPath();
+        ctx.moveTo(tx + cosA * (ringR - 4), ty + sinA * (ringR - 4));
+        ctx.lineTo(tx + cosA * (ringR + 4), ty + sinA * (ringR + 4));
+        ctx.stroke();
+      }
+    } else {
+      // Phase 2: Impact (150..350ms) — golden flash on block + diagonal thread-cut slash + fading beam
+      const decayMs = ATROPOS_VFX_DURATION_MS - ATROPOS_TELEGRAPH_DURATION_MS;
+      const p = Math.max(0, Math.min(1, (elapsed - ATROPOS_TELEGRAPH_DURATION_MS) / decayMs));
+      const inv = 1 - p;
+
+      // Fading celestial beam trail
+      ctx.globalAlpha = inv * 0.45;
+      ctx.strokeStyle = '#F5C542';
+      ctx.lineWidth = 4.5 * inv + 1;
+      ctx.beginPath();
+      ctx.moveTo(tx, 0);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      // Crisp golden flash directly over the struck block
+      ctx.globalAlpha = inv * 0.85;
+      ctx.fillStyle = '#FFE999';
+      ctx.fillRect(
+        tx - atropos.targetW * 0.54,
+        ty - atropos.targetH * 0.56,
+        atropos.targetW * 1.08,
+        atropos.targetH * 1.12
+      );
+
+      // Diagonal divine "Fate Cut" slash expanding cleanly through the block
+      const slashHalf = 18 + p * 18;
+      ctx.globalAlpha = inv * 0.95;
+      ctx.strokeStyle = '#FFFDF0';
+      ctx.lineWidth = 2.6 * inv + 0.8;
+      ctx.beginPath();
+      ctx.moveTo(tx - slashHalf, ty - slashHalf * 0.6);
+      ctx.lineTo(tx + slashHalf, ty + slashHalf * 0.6);
+      ctx.stroke();
+
+      ctx.globalAlpha = inv * 0.55;
+      ctx.strokeStyle = '#7DE8FF';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 14 + p * 22, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Static pre-allocated spark pool (max 10 geometric sparks drawn directly with fillRect / lineTo!)
+  if (hasSparks) {
+    const slots = atropos.particlePool.slots;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (!s.active) continue;
+      const alpha = Math.max(0, s.lifeMs / s.maxLifeMs);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.isGold ? '#F5C542' : '#7DE8FF';
+      const half = s.size * 0.5;
+      ctx.fillRect(s.x - half, s.y - half, s.size, s.size);
+
+      // Short geometric speed streak
+      ctx.strokeStyle = s.isGold ? '#FFF5C2' : '#C8F4FF';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.vx * 0.022, s.y - s.vy * 0.022);
+      ctx.stroke();
     }
   }
 

@@ -514,6 +514,22 @@
       "ducking": null,
       "assetPath": null
     },
+    "atropos_cut": {
+      "channel": "sfx",
+      "priority": 8,
+      "volumeDb": -5.5,
+      "pitchJitter": 0.04,
+      "detuneCents": 8,
+      "cooldownMs": 300,
+      "maxVoices": 1,
+      "variations": 2,
+      "durationMs": 280,
+      "ducking": {
+        "amountDb": -2.5,
+        "durationSec": 0.22
+      },
+      "assetPath": null
+    },
     "powerup_bless": {
       "channel": "sfx",
       "priority": 7,
