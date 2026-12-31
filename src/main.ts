@@ -3153,16 +3153,19 @@ class ArkagodApp {
       const canDoubleLoot = this.lastRunLoot > 0 && !this.stageLootDoubledInRun;
       const doubleRowHtml = canDoubleLoot
         ? `
-          <button class="vic-double-btn" data-m="double-loot" type="button" aria-label="Assistir vídeo de ${REWARDED_AD_DURATION_SECONDS}s para dobrar Dracmas">
-            <span class="vic-double-left">
+          <button class="vic-double-btn" data-m="double-loot" type="button" aria-label="Assistir vídeo para dobrar Dracmas (+${this.lastRunLoot})">
+            <span class="cta-shimmer" aria-hidden="true"></span>
+            <span class="vic-double-play-orb" aria-hidden="true">
               ${videoSvg}
-              <span class="vic-double-x2">2×</span>
             </span>
-            <span class="vic-double-amount">
-              ${coinsSvg}
-              <span>+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+            <span class="vic-double-center">
+              <span class="vic-double-headline">
+                <span class="vic-double-x2">2×</span>
+                ${coinsSvg}
+                <span class="vic-double-plus">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+              </span>
             </span>
-            <span class="vic-double-sec">${REWARDED_AD_DURATION_SECONDS}s</span>
+            <span class="vic-double-go" aria-hidden="true">▶</span>
           </button>
         `
         : this.stageLootDoubledInRun
@@ -3251,18 +3254,6 @@ class ArkagodApp {
         </svg>
       `;
 
-      const checkSvg = `
-        <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <path
-            d="M7.5 18.8L14.8 26.2L28.8 10.2"
-            stroke="currentColor"
-            stroke-width="4.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      `;
-
       const crossSvg = `
         <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
           <path
@@ -3280,70 +3271,73 @@ class ArkagodApp {
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
         const videoLeft = Math.max(0, maxVideoRevives - this.videoRevivesUsedInRun);
         const canWatchVideo = videoLeft > 0;
+        const dotsHtml = Array.from({ length: maxVideoRevives }, (_, i) =>
+          `<span class="rev-dot ${i < videoLeft ? 'on' : 'off'}"></span>`
+        ).join('');
 
         modalSlot.innerHTML = `
-          <div class="ab-band-backdrop" data-modal="end">
-            <div class="ab-band-panel">
-              <div class="ab-band-banner">Mais Vidas</div>
+          <div class="modal-backdrop rev-backdrop" data-modal="end">
+            <div class="modal-card rev-card">
+              <div class="rev-glow" aria-hidden="true"></div>
 
-              <div class="ab-band-body">
-                <div class="ab-revive-lead">Ganhe uma</div>
-
-                <div class="ab-life-orb" aria-hidden="true">
-                  <span class="ab-life-orb-core">♥</span>
-                </div>
-
-                <div class="ab-revive-formula">
-                  <span>por um</span>
-                  ${clapperSvg}
-                  <span class="ab-revive-or">(${REWARDED_AD_DURATION_SECONDS}s • ${videoLeft}/${maxVideoRevives}) ou</span>
-                  ${coinsSvg}
-                  <span class="ab-revive-price">${reviveCost.toLocaleString('pt-BR')}.</span>
-                </div>
-
-                <div class="ab-treasury-bar" title="Seu saldo de Dracmas">
-                  <span class="ab-treasury-val">${this.save.drachmas.toLocaleString('pt-BR')}</span>
-                  <span class="ab-treasury-coin">${coinsSvg}</span>
-                </div>
-
-                ${
-                  this.reviveNotice
-                    ? `<div class="revive-notice">${this.escapeHtml(this.reviveNotice)}</div>`
-                    : ''
-                }
+              <div class="rev-hero-heart" aria-hidden="true">
+                <span class="rev-hero-heart-core">♥</span>
+                <span class="rev-hero-plus">+1</span>
               </div>
 
-              <div class="ab-band-actions">
+              <div class="rev-perk-pills" aria-hidden="true">
+                <span class="rev-perk-pill">♥ +1</span>
+                <span class="rev-perk-pill shield">🛡 3s</span>
+              </div>
+
+              <button
+                class="rev-video-cta ${canWatchVideo ? '' : 'is-disabled'}"
+                data-m="watch-ad-life"
+                type="button"
+                ${canWatchVideo ? '' : 'disabled'}
+                aria-label="Assistir vídeo para ganhar +1 vida (${videoLeft} de ${maxVideoRevives})"
+              >
+                ${canWatchVideo ? '<span class="cta-shimmer" aria-hidden="true"></span>' : ''}
+                <span class="rev-video-orb" aria-hidden="true">${clapperSvg}</span>
+                <span class="rev-video-main">
+                  <span class="rev-video-reward">♥ +1</span>
+                  <span class="rev-video-dots" aria-hidden="true">${dotsHtml}</span>
+                </span>
+                <span class="rev-video-go" aria-hidden="true">▶</span>
+              </button>
+
+              ${
+                this.reviveNotice
+                  ? `<div class="revive-notice">${this.escapeHtml(this.reviveNotice)}</div>`
+                  : ''
+              }
+
+              <div class="rev-secondary-row">
                 <button
-                  class="ab-sq-btn decline"
+                  class="rev-decline-btn"
                   data-m="decline-life"
+                  type="button"
                   aria-label="Recusar vida extra"
-                  title="Recusar"
+                  title="Sair"
                 >
                   ${crossSvg}
                 </button>
 
                 <button
-                  class="ab-sq-btn accept-video ${canWatchVideo ? '' : 'disabled-sq'}"
-                  data-m="watch-ad-life"
-                  ${canWatchVideo ? '' : 'disabled'}
-                  aria-label="Assistir anúncio de ${REWARDED_AD_DURATION_SECONDS}s para ganhar 1 vida (${videoLeft} restantes)"
-                  title="Vídeo ${REWARDED_AD_DURATION_SECONDS}s (+1 Vida • ${videoLeft}/${maxVideoRevives})"
-                >
-                  ${checkSvg}
-                  <span class="ab-sq-corner">${clapperSvg}</span>
-                </button>
-
-                <button
-                  class="ab-sq-btn accept-coins ${canBuyLife ? '' : 'disabled-sq'}"
+                  class="rev-coins-btn ${canBuyLife ? '' : 'is-disabled'}"
                   data-m="buy-life"
+                  type="button"
                   ${canBuyLife ? '' : 'disabled'}
-                  aria-label="Comprar 1 vida por ${reviveCost} Dracmas"
-                  title="Comprar +1 Vida (${reviveCost} Dracmas)"
+                  aria-label="Comprar +1 vida por ${reviveCost} Dracmas"
                 >
-                  ${checkSvg}
-                  <span class="ab-sq-corner">${coinsSvg}</span>
+                  ${coinsSvg}
+                  <span>${reviveCost.toLocaleString('pt-BR')}</span>
                 </button>
+              </div>
+
+              <div class="rev-balance-foot" title="Saldo atual">
+                ${coinsSvg}
+                <span>${this.save.drachmas.toLocaleString('pt-BR')}</span>
               </div>
             </div>
           </div>
