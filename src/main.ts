@@ -2,11 +2,11 @@ import './styles.css';
 import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
-  evaluateAbyssTiers,
+  ABYSS_EXCLUSIVE_DROPS,
+  ABYSS_GLOBAL_RECORD_KEY,
+  buildCampaignBossPool,
   getAbyssHubLabel,
-  getNextAbyssMilestone,
-  type PantheonId,
-  type PlayerProgressSnapshot,
+  getBestAbyssDepthMeters,
 } from './abyssMode';
 import {
   getMaxVideoRevivesForStage,
@@ -580,33 +580,14 @@ class ArkagodApp {
     }
   }
 
-  private buildAbyssProgressSnapshot(): PlayerProgressSnapshot {
-    let totalStars = 0;
-    const unlockedPantheons: PantheonId[] = [];
-    const supportedIds: PantheonId[] = ['greece', 'mesopotamia', 'aethel'];
-
-    for (const w of WORLDS) {
-      totalStars += getWorldStats(this.save, w).totalStars;
-      if (!w.playable || !supportedIds.includes(w.id as PantheonId)) continue;
-      // Consistent with casual 70% star progression (ignoring test unlockAllLevels bypass)
-      const st = getPantheonUnlockStatus(
-        { ...this.save, settings: { ...this.save.settings, unlockAllLevels: false } },
-        w,
-        WORLDS
-      );
-      if (st.unlocked) {
-        unlockedPantheons.push(w.id as PantheonId);
-      }
-    }
-
-    return {
-      totalStars,
-      unlockedPantheons,
-      abyssBestWaveByTier: { ...(this.save.abyssBestWaveByTier ?? {}) },
-    };
+  private formatDurationClock(totalSec: number): string {
+    const s = Math.max(0, Math.floor(totalSec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, '0')}`;
   }
 
-  private startAbyssTier(tierNumber: number): void {
+  private startAbyssRun(): void {
     soundEngine.unlock();
     soundEngine.playUiClick();
     this.clearActiveAdTimer();
@@ -627,6 +608,8 @@ class ArkagodApp {
       this.engine.destroy();
     }
 
+    const campaignBossPool = buildCampaignBossPool(this.save, WORLDS);
+
     this.engine = new ArkagodEngine(canvas, {
       onHudUpdate: (snapshot) => {
         this.lastHud = snapshot;
@@ -635,20 +618,20 @@ class ArkagodApp {
       onLevelComplete: () => {
         // Continuous Abyss mode never ends on brick clear
       },
-      onAbyssProgress: (tier, depthMeters, totalLoot) => {
+      onAbyssProgress: (_slot, depthMeters, totalLoot) => {
         this.lastRunLoot = totalLoot;
         this.bankUnclaimedRunLoot(totalLoot);
-        this.save = recordAbyssBestWave(this.save, tier, depthMeters);
+        this.save = recordAbyssBestWave(this.save, ABYSS_GLOBAL_RECORD_KEY, depthMeters);
       },
       onGameOver: (_wId, _stageId, _lvlId, lootEarned) => {
         this.lastRunLoot = lootEarned;
         this.bankUnclaimedRunLoot(lootEarned);
-        if (this.lastHud?.abyssTier) {
+        if (this.lastHud?.abyssActive) {
           const depthM = this.lastHud.abyssDepthMeters ?? 0;
-          this.save = recordAbyssBestWave(this.save, this.lastHud.abyssTier, depthM);
+          this.save = recordAbyssBestWave(this.save, ABYSS_GLOBAL_RECORD_KEY, depthM);
         }
         this.gameOverVisitsInRun += 1;
-        // Abyss mode NEVER allows buying extra lives (with Drachmas or rewarded video): go straight to Fim de Jogo!
+        // Abyss mode NEVER allows buying extra lives (with Drachmas or rewarded video): go straight to summary!
         this.gameOverStage = 'summary';
         this.reviveNotice = null;
         if (this.lastHud) {
@@ -692,119 +675,34 @@ class ArkagodApp {
       unlockedPaddles,
       unlockedOrbs
     );
-    this.engine.startAbyssRun(tierNumber, 3);
+    this.engine.startAbyssRun(campaignBossPool, 3);
     this.dialogueOpen = false;
   }
 
   private renderAbyss(): void {
-    const progress = this.buildAbyssProgressSnapshot();
-    const tierStatuses = evaluateAbyssTiers(progress);
-    const nextMilestone = getNextAbyssMilestone(progress);
-    const isTestMode = this.save.settings.unlockAllLevels;
-    const pantheonLabels: Record<PantheonId, string> = {
-      greece: 'Grécia',
-      mesopotamia: 'Mesopotâmia',
-      aethel: 'Aethel',
-    };
+    const bestDepth = getBestAbyssDepthMeters(this.save);
+    const pool = buildCampaignBossPool(this.save, WORLDS);
+    const unlockedNames = pool.allUnlocked.map((b) => b.boss.name);
 
-    const milestoneBannerHtml = nextMilestone
-      ? (() => {
-          const pct = Math.max(
-            0,
-            Math.min(100, Math.round((progress.totalStars / Math.max(1, nextMilestone.config.requiredStars)) * 100))
-          );
-          const reason =
-            nextMilestone.missingStars > 0
-              ? `Faltam ${nextMilestone.missingStars} ★ para Tier ${nextMilestone.config.tier}`
-              : `Derrote o chefe do panteão anterior para liberar Tier ${nextMilestone.config.tier}`;
-          return `
-            <div class="abyss-milestone-card">
-              <div class="abyss-milestone-top">
-                <span class="abyss-milestone-tag">PRÓXIMO MARCO • TIER ${nextMilestone.config.tier}</span>
-                <span class="abyss-milestone-stars">${progress.totalStars} / ${nextMilestone.config.requiredStars} ★</span>
-              </div>
-              <div class="abyss-milestone-bar">
-                <div class="abyss-milestone-fill" style="width:${pct}%"></div>
-              </div>
-              <div class="abyss-milestone-sub">${this.escapeHtml(reason)}</div>
-            </div>
-          `;
-        })()
-      : `
-        <div class="abyss-milestone-card unlocked-all">
-          <div class="abyss-milestone-top">
-            <span class="abyss-milestone-tag">MAESTRIA COMPLETA</span>
-            <span class="abyss-milestone-stars">★ ${progress.totalStars}</span>
-          </div>
-          <div class="abyss-milestone-sub">Todos os Tiers do Abismo Infinito estão desbloqueados!</div>
-        </div>
-      `;
+    const poolPillsHtml =
+      unlockedNames.length > 0
+        ? unlockedNames
+            .map(
+              (name) =>
+                `<span class="abyss-pool-chip">${this.escapeHtml(name)}</span>`
+            )
+            .join('')
+        : '<span class="abyss-pool-empty">Alcance subchefes ou chefes na Campanha para adicioná-los à piscina do Abismo (sem spoilers!).</span>';
 
-    const tiersHtml = tierStatuses
-      .map((st) => {
-        const cfg = st.config;
-        const canLaunch = st.isUnlocked || isTestMode;
-        const showTierRealName = !st.missingPantheon || isTestMode;
-        const displayName = showTierRealName ? cfg.name : `Abismo Tier ${cfg.tier} • Oculto`;
-        const poolLabels = cfg.allowedPantheons.map((pid) =>
-          progress.unlockedPantheons.includes(pid) || isTestMode ? pantheonLabels[pid] : '???'
-        );
-
-        let lockCopy = '';
-        if (!st.isUnlocked) {
-          const parts: string[] = [];
-          if (st.missingStars > 0) parts.push(`Faltam ${st.missingStars} ★ (${cfg.requiredStars} ★)`);
-          if (st.missingPantheon) parts.push(`Requer Panteão ${cfg.tier} liberado`);
-          lockCopy = parts.join(' • ');
-        }
-
-        return `
-          <div class="abyss-tier-card ${st.isUnlocked ? 'unlocked' : 'locked'}">
-            <div class="abyss-tier-head">
-              <div>
-                <div class="abyss-tier-eyebrow">TIER ${cfg.tier} • ${cfg.requiredStars} ★</div>
-                <div class="abyss-tier-name">${this.escapeHtml(displayName)}</div>
-              </div>
-              <div class="abyss-tier-record">
-                <span>RECORDE</span>
-                <strong>${st.bestWave}m</strong>
-              </div>
-            </div>
-
-            <div class="abyss-tier-stats">
-              <span>🛡 HP Blocos ${cfg.blockHpMultiplier.toFixed(2).replace(/\.00$/, '.0')}x</span>
-              <span>⬇ Descida ${cfg.descentSpeedMultiplier.toFixed(2).replace(/\.00$/, '.0')}x</span>
-              <span>💰 Ouro ${cfg.goldMultiplier.toFixed(1)}x</span>
-            </div>
-
-            <div class="abyss-tier-pool">
-              <span>Mestres do Tier:</span>
-              <strong>${this.escapeHtml(poolLabels.join(' + '))}</strong>
-            </div>
-
-            ${
-              lockCopy
-                ? `<div class="abyss-tier-lock-note">🔒 ${this.escapeHtml(lockCopy)}</div>`
-                : ''
-            }
-
-            <button
-              class="btn ${st.isUnlocked ? 'btn-primary' : 'btn-secondary'} abyss-play-btn"
-              data-start-abyss="${cfg.tier}"
-              ${canLaunch ? '' : 'disabled'}
-            >
-              ${
-                st.isUnlocked
-                  ? `ENTRAR NO TIER ${cfg.tier}`
-                  : isTestMode
-                    ? `TESTAR TIER ${cfg.tier} (MODO TESTE)`
-                    : `🔒 BLOQUEADO`
-              }
-            </button>
-          </div>
-        `;
-      })
-      .join('');
+    const relicsHtml = ABYSS_EXCLUSIVE_DROPS.map((d) => {
+      const bonus =
+        d.specialEffect === 'cooldown_minus_25'
+          ? ' • -25% CD'
+          : d.specialEffect === 'golden_fever_8s'
+            ? ' • Febre 8s'
+            : '';
+      return `<span><strong style="color:${d.accent}">${this.escapeHtml(d.name)}</strong> (+${d.baseGold}${bonus})</span>`;
+    }).join(' · ');
 
     this.root.innerHTML = `
       <div class="phone-shell abyss-shell">
@@ -813,19 +711,56 @@ class ArkagodApp {
           <div class="map-topbar-center">
             <div class="map-topbar-title">ABISMO INFINITO</div>
             <div class="map-topbar-sub">
-              Descida Contínua • Mestres • <span class="map-topbar-stars">★ ${progress.totalStars}</span>
+              Entrada Livre • Recorde <strong>${bestDepth}m</strong>
             </div>
           </div>
           <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
         </div>
 
         <div class="abyss-scroll">
-          ${milestoneBannerHtml}
-          <div class="abyss-rules-note">
-            Modo <strong>Survivor</strong>: figuras esculpidas descem devagar com pausas longas que encurtam aos poucos. Tesouros exclusivos raros: <strong>Lingote +15</strong>, <strong>Cálice +40</strong> e a raríssima <strong>Coroa +100</strong>. Mestres pausam a descida no topo; se um bloco tocar o paddle ou sua linha, é <strong>Fim de Jogo</strong>.
+          <div class="abyss-tier-card unlocked">
+            <div class="abyss-tier-head">
+              <div>
+                <div class="abyss-tier-eyebrow">ENTRADA LIVRE • SEM TRAVA DE ESTRELAS</div>
+                <div class="abyss-tier-name">Descida Assimétrica Infinita</div>
+              </div>
+              <div class="abyss-tier-record">
+                <span>RECORDE</span>
+                <strong>${bestDepth}m</strong>
+              </div>
+            </div>
+
+            <div class="abyss-tier-stats">
+              <span>🧱 Brick-Bond 1x1 / 2x1 / 2x2</span>
+              <span>⚡ Pulsos Sísmicos (3:30+)</span>
+              <span>💰 +15% Ouro / Mestre</span>
+            </div>
+
+            <button
+              class="btn btn-primary abyss-play-btn"
+              data-start-abyss="true"
+            >
+              ⬇ DESCER NO ABISMO
+            </button>
           </div>
-          <div class="abyss-tiers-list">
-            ${tiersHtml}
+
+          <div class="abyss-milestone-card unlocked-all">
+            <div class="abyss-milestone-top">
+              <span class="abyss-milestone-tag">PISCINA DINÂMICA DE MESTRES (CAMPANHA)</span>
+              <span class="abyss-milestone-stars">${pool.allUnlocked.length} / ${pool.totalPossible}</span>
+            </div>
+            <div class="abyss-milestone-sub" style="margin-bottom:8px;">
+              1º encontro aos <strong>25m</strong>, depois a cada <strong>30m–44m</strong> (65% Subchefe / 35% Chefe Final; Duplas acima de <strong>150m</strong>).
+            </div>
+            <div class="abyss-pool-chips" style="display:flex;flex-wrap:wrap;gap:6px;font-size:0.74rem;">
+              ${poolPillsHtml}
+            </div>
+          </div>
+
+          <div class="abyss-rules-note">
+            <strong>Escala Contínua:</strong> 0:00–1:30 (5.5 px/s · 1.0x Ouro) → 1:30–3:30 (8.5 px/s · 1.35x) → 3:30–6:00 (12 px/s · Pulsos 18px · 1.8x) → 6:00–9:00 (15.5 px/s · Escudos · 2.4x) → 9:00+ infinito.<br/>
+            <strong>Relíquias:</strong> ${relicsHtml}.<br/>
+            <strong>Sem Revive:</strong> ao perder 3 vidas ou um bloco tocar o paddle, encerra imediatamente.
           </div>
         </div>
       </div>
@@ -835,13 +770,8 @@ class ArkagodApp {
       this.navigate('menu');
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-start-abyss]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const tierNum = Number(btn.dataset.startAbyss);
-        if (Number.isFinite(tierNum) && tierNum >= 1) {
-          this.startAbyssTier(tierNum);
-        }
-      });
+    this.root.querySelector('[data-start-abyss]')?.addEventListener('click', () => {
+      this.startAbyssRun();
     });
   }
 
@@ -899,8 +829,7 @@ class ArkagodApp {
         ? 'EM BREVE'
         : `${unlockStatus.currentStars} / ${unlockStatus.requiredStars} ★ OU CHEFE ANTERIOR`;
 
-    const abyssProgress = this.buildAbyssProgressSnapshot();
-    const abyssHub = getAbyssHubLabel(abyssProgress);
+    const abyssHub = getAbyssHubLabel(this.save, WORLDS);
     const chestState = getPeriodicChestState();
     const refWorldForBadges = canEnter
       ? world
@@ -2586,8 +2515,19 @@ class ArkagodApp {
     } = this.hudDom;
 
     if (levelEl) {
-      const levelText = hud.abyssTier
-        ? `ABISMO T${hud.abyssTier} • ${hud.abyssBossActive ? '⚔' : hud.abyssPaused ? '⏸' : '⬇'} ${hud.abyssDepthMeters ?? 0}m`
+      const abyssTag = hud.abyssGoldenFeverSec && hud.abyssGoldenFeverSec > 0
+        ? `🔥${Math.ceil(hud.abyssGoldenFeverSec)}s`
+        : hud.abyssDualBossActive
+          ? '⚔⚔'
+          : hud.abyssBossActive
+            ? '⚔'
+            : hud.abyssCleanRush
+              ? '⚡'
+              : hud.abyssPaused
+                ? '⏸'
+                : '⬇';
+      const levelText = hud.abyssActive
+        ? `ABISMO • ${abyssTag} ${hud.abyssDepthMeters ?? 0}m • ${(hud.abyssGoldMultiplier ?? 1).toFixed(2)}x`
         : hud.encounterKind === 'final_boss'
           ? `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
@@ -2997,8 +2937,8 @@ class ArkagodApp {
             <p class="modal-sub">${this.escapeHtml(world.name)} — ${this.escapeHtml(hud.levelName)}</p>
             <div class="modal-actions">
               <button class="btn btn-primary" data-m="resume">Continuar</button>
-              <button class="btn btn-secondary" data-m="restart">${hud.abyssTier ? 'Reiniciar Abismo' : 'Reiniciar Fase'}</button>
-              <button class="btn btn-secondary" data-m="levels">${hud.abyssTier ? 'Voltar ao Abismo' : 'Voltar ao Mapa'}</button>
+              <button class="btn btn-secondary" data-m="restart">${hud.abyssActive ? 'Descer Novamente' : 'Reiniciar Fase'}</button>
+              <button class="btn btn-secondary" data-m="levels">${hud.abyssActive ? 'Voltar ao Abismo' : 'Voltar ao Mapa'}</button>
               <button class="btn btn-secondary" data-m="menu">Tela Inicial</button>
             </div>
           </div>
@@ -3010,14 +2950,14 @@ class ArkagodApp {
         this.engine?.setPaused(false);
       });
       modalSlot.querySelector('[data-m="restart"]')?.addEventListener('click', () => {
-        if (hud.abyssTier) {
-          this.startAbyssTier(hud.abyssTier);
+        if (hud.abyssActive) {
+          this.startAbyssRun();
         } else {
           this.startLevel(hud.worldId, hud.stageId, 0, 3);
         }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
-        this.leaveGameTo(hud.abyssTier ? 'abyss' : 'levels');
+        this.leaveGameTo(hud.abyssActive ? 'abyss' : 'levels');
       });
       modalSlot.querySelector('[data-m="menu"]')?.addEventListener('click', () => {
         this.leaveGameTo('menu');
@@ -3118,7 +3058,7 @@ class ArkagodApp {
         </svg>
       `;
 
-      if (this.gameOverStage === 'revive' && !hud.abyssTier) {
+      if (this.gameOverStage === 'revive' && !hud.abyssActive) {
         const reviveCost = this.getExtraLifeCost();
         const canBuyLife = this.save.drachmas >= reviveCost;
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
@@ -3251,18 +3191,57 @@ class ArkagodApp {
         return;
       }
 
-      // Stage 2: Clean Fim de Jogo band (after clicking ✕) with symbol-only Retry & Map buttons
+      // Stage 2: Clean Fim de Jogo summary (instant "Descer Novamente" in Abyss, zero revive!)
+      if (hud.abyssActive) {
+        const bestM = getBestAbyssDepthMeters(this.save);
+        const curM = hud.abyssDepthMeters ?? 0;
+        const elapsedTxt = this.formatDurationClock(hud.abyssElapsedSec ?? 0);
+        const bossesDown = hud.abyssBossesDefeated ?? 0;
+        const finalMult = (hud.abyssGoldMultiplier ?? 1).toFixed(2);
+        modalSlot.innerHTML = `
+          <div class="ab-band-backdrop" data-modal="end">
+            <div class="ab-band-panel">
+              <div class="ab-band-banner">Fim da Descida</div>
+
+              <div class="ab-band-body ab-summary-body">
+                <div class="ab-summary-sub">
+                  ⬇ <strong>${curM}m</strong> (Recorde: ${bestM}m) • ⏱ <strong>${elapsedTxt}</strong><br/>
+                  ⚔ Mestres Abatidos: <strong>${bossesDown}</strong> • Multiplicador: <strong>${finalMult}x</strong>
+                </div>
+                <div class="ab-treasury-bar" title="Dracmas ganhas na descida">
+                  <span class="ab-treasury-val">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+                  <span class="ab-treasury-coin">${coinsSvg}</span>
+                </div>
+              </div>
+
+              <div style="padding: 0 18px 14px; display:flex; flex-direction:column; gap:8px;">
+                <button class="btn btn-primary" data-m="retry" style="width:100%;">
+                  ⬇ DESCER NOVAMENTE
+                </button>
+                <button class="btn btn-secondary" data-m="levels" style="width:100%;">
+                  Voltar ao Abismo
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        modalSlot.querySelector('[data-m="retry"]')?.addEventListener('click', () => {
+          this.startAbyssRun();
+        });
+        modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
+          this.leaveGameTo('abyss');
+        });
+        return;
+      }
+
       modalSlot.innerHTML = `
         <div class="ab-band-backdrop" data-modal="end">
           <div class="ab-band-panel">
             <div class="ab-band-banner">Fim de Jogo</div>
 
             <div class="ab-band-body ab-summary-body">
-              <div class="ab-summary-sub">${
-                hud.abyssTier
-                  ? `${this.escapeHtml(hud.abyssTierName ?? 'Abismo')} • ⬇ ${hud.abyssDepthMeters ?? 0}m (Recorde: ${this.save.abyssBestWaveByTier?.[hud.abyssTier] ?? 0}m)`
-                  : this.escapeHtml(hud.levelName)
-              }</div>
+              <div class="ab-summary-sub">${this.escapeHtml(hud.levelName)}</div>
               <div class="ab-treasury-bar" title="Dracmas coletadas na fase">
                 <span class="ab-treasury-val">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
                 <span class="ab-treasury-coin">${coinsSvg}</span>
@@ -3316,20 +3295,20 @@ class ArkagodApp {
       `;
 
       modalSlot.querySelector('[data-m="retry"]')?.addEventListener('click', () => {
-        if (hud.abyssTier) {
-          this.startAbyssTier(hud.abyssTier);
+        if (hud.abyssActive) {
+          this.startAbyssRun();
         } else {
           this.startLevel(hud.worldId, hud.stageId, 0, 3);
         }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
-        this.leaveGameTo(hud.abyssTier ? 'abyss' : 'levels');
+        this.leaveGameTo(hud.abyssActive ? 'abyss' : 'levels');
       });
     }
   }
 
   private async handleWatchVideoForExtraLife(hud: HudSnapshot): Promise<void> {
-    if (hud.abyssTier) return;
+    if (hud.abyssActive) return;
     this.adActive = true;
     const prevSound = this.save.settings.soundEnabled;
     const prevMusic = this.save.settings.musicEnabled;

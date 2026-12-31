@@ -1,19 +1,29 @@
 import {
   ABYSS_BOSS_CLEAR_TOP_Y,
-  ABYSS_BOSS_INTERVAL_DEPTH_M,
-  ABYSS_COLS,
+  ABYSS_CHALICE_COOLDOWN_REDUCTION,
+  ABYSS_DANGER_PROXIMITY_PX,
   ABYSS_DEPTH_PX_PER_METER,
   ABYSS_FIRST_BOSS_DEPTH_M,
+  ABYSS_GLOBAL_RECORD_KEY,
+  ABYSS_GOLDEN_FEVER_DURATION_SEC,
   ABYSS_INITIAL_ROWS,
+  ABYSS_RESONANCE_BLAST_RADIUS_PX,
   ABYSS_ROW_STEP_PX,
+  ABYSS_UNIT_COLS,
+  buildAsymmetricAbyssRow,
   buildAbyssBaseLevelDef,
-  buildAbyssContinuousRow,
-  computeAbyssCadenceParams,
+  computeAbyssGoldMultiplier,
+  computeAbyssPacing,
+  createAbyssRowGeneratorState,
+  createInitialEncounterDeckState,
+  getAbyssAtmosphere,
   getAbyssDropDef,
-  getAbyssTierConfig,
-  pickAbyssBossForTier,
+  pickNextAbyssEncounter,
   rollAbyssExclusiveDrop,
-  type AbyssTierConfig,
+  rollNextEncounterDepthGapM,
+  type AbyssCampaignBossPool,
+  type AbyssEncounterDeckState,
+  type AbyssRowGeneratorState,
 } from './abyssMode';
 import {
   computeAdaptiveDropParams,
@@ -418,19 +428,33 @@ export class ArkagodEngine {
   private poolNextCheckTimer = 999;
   private poolDirectionToggle: -1 | 1 = 1;
   private basePaddleY = PADDLE_Y;
-  private abyssTier: AbyssTierConfig | null = null;
+  private abyssActive = false;
+  private abyssBossPool: AbyssCampaignBossPool = {
+    subBosses: [],
+    finalBosses: [],
+    allUnlocked: [],
+    totalPossible: 15,
+  };
+  private abyssEncounterDeck: AbyssEncounterDeckState = createInitialEncounterDeckState();
+  private abyssRowGen: AbyssRowGeneratorState = createAbyssRowGeneratorState();
+  private secondaryBoss: Boss | null = null;
   private abyssPhase: 'descending' | 'clearing_boss_gap' | 'boss_fight' = 'descending';
   private abyssElapsedDescentSec = 0;
+  private abyssTotalRunSec = 0;
   private abyssDepthPx = 0;
   private abyssDepthMeters = 0;
   private abyssNextBossDepthM = ABYSS_FIRST_BOSS_DEPTH_M;
-  private abyssBossEncounters = 0;
+  private abyssBossesDefeated = 0;
   private abyssRowCounter = 0;
   private abyssLastReportedDepthM = 0;
   private abyssCrushed = false;
-  private abyssMoveState: 'moving' | 'paused' = 'paused';
-  private abyssCadenceTimer = 2.0;
-  private abyssCadenceDuration = 2.0;
+  private abyssMoveState: 'moving' | 'paused' = 'moving';
+  private abyssBreatherTimer = 7.5;
+  private abyssSeismicTimer = 0;
+  private abyssGoldenFeverSec = 0;
+  private abyssPeakArenaBricks = 48;
+  private abyssCleanRushActive = false;
+  private abyssDangerProximity = 0;
   private stageInitialBricksBottom = 368;
   private persistentTide: PersistentPoolTideState | null = null;
 
@@ -781,47 +805,64 @@ export class ArkagodEngine {
     }
   }
 
-  public startAbyssRun(tierNumber: number, carryLives = 3): void {
-    const tierCfg = getAbyssTierConfig(tierNumber);
-    this.abyssTier = tierCfg;
+  private spawnAbyssRowAt(rowY: number): void {
+    const generated = buildAsymmetricAbyssRow(
+      this.abyssRowCounter++,
+      this.abyssElapsedDescentSec,
+      this.abyssDepthMeters,
+      rowY,
+      WORLD_W,
+      this.abyssRowGen,
+      () => this.nextEntityId++
+    );
+    this.bricks.push(...generated.bricks);
+    for (const loot of generated.embeddedLoot) {
+      this.spawnSingleLoot(loot.kind, loot.amount, loot.x, loot.y, loot.color);
+    }
+  }
+
+  public startAbyssRun(bossPool: AbyssCampaignBossPool, carryLives = 3): void {
+    this.abyssActive = true;
+    this.abyssBossPool = bossPool;
+    this.abyssEncounterDeck = createInitialEncounterDeckState();
+    this.abyssRowGen = createAbyssRowGeneratorState();
+    this.secondaryBoss = null;
     this.abyssPhase = 'descending';
     this.abyssElapsedDescentSec = 0;
+    this.abyssTotalRunSec = 0;
     this.abyssDepthPx = 0;
     this.abyssDepthMeters = 0;
     this.abyssNextBossDepthM = ABYSS_FIRST_BOSS_DEPTH_M;
-    this.abyssBossEncounters = 0;
+    this.abyssBossesDefeated = 0;
     this.abyssRowCounter = 0;
     this.abyssLastReportedDepthM = 0;
     this.abyssCrushed = false;
-    this.abyssMoveState = 'paused';
-    this.abyssCadenceTimer = 3.2;
-    this.abyssCadenceDuration = 3.2;
+    this.abyssMoveState = 'moving';
+    this.abyssBreatherTimer = 7.5;
+    this.abyssSeismicTimer = 0;
+    this.abyssGoldenFeverSec = 0;
+    this.abyssPeakArenaBricks = 48;
+    this.abyssCleanRushActive = false;
+    this.abyssDangerProximity = 0;
 
-    const baseLevel = buildAbyssBaseLevelDef(tierCfg);
-    const world = getWorld(tierCfg.pantheonId);
+    const baseLevel = buildAbyssBaseLevelDef();
+    const world = getWorld('greece');
     this.beginLevelRun(world, baseLevel, 0, carryLives, false);
 
-    // Pack the top of the arena with dense sculpted rows (built bottom-to-top so the initial sculpture reads right-side up!)
+    // Pack the top with asymmetric brick-bond sculpted rows (bottom-to-top so figures read right-side up!)
     this.bricks = [];
     for (let i = 0; i < ABYSS_INITIAL_ROWS; i++) {
       const rowY = 24 + (ABYSS_INITIAL_ROWS - 1 - i) * ABYSS_ROW_STEP_PX;
-      const rowBricks = buildAbyssContinuousRow(
-        tierCfg,
-        this.abyssRowCounter++,
-        0,
-        rowY,
-        WORLD_W,
-        () => this.nextEntityId++
-      );
-      this.bricks.push(...rowBricks);
+      this.spawnAbyssRowAt(rowY);
     }
+    this.abyssPeakArenaBricks = Math.max(36, this.bricks.length);
 
     this.spawnFloatingText(
       WORLD_W / 2,
       WORLD_H * 0.56,
-      `${tierCfg.name.toUpperCase()}`,
+      'ABISMO INFINITO',
       '#7DE8FF',
-      1.15
+      1.18
     );
     this.pushHudSnapshot();
   }
@@ -832,7 +873,8 @@ export class ArkagodEngine {
     carryScore = 0,
     carryLives = 3
   ): void {
-    this.abyssTier = null;
+    this.abyssActive = false;
+    this.secondaryBoss = null;
     this.abyssPhase = 'descending';
     this.abyssElapsedDescentSec = 0;
     this.abyssDepthPx = 0;
@@ -913,7 +955,7 @@ export class ArkagodEngine {
     // Arena Reorganization runs ONLY on regular Mesopotamia phases (`random_shuffle`) and Marduk Final Boss (`marduk_self_protect`).
     // STRICT RULE: Sub-Bosses NEVER receive the Final Boss's superpower (and disabled in Endless Abyss)!
     this.arenaReorgEnabled =
-      !this.abyssTier &&
+      !this.abyssActive &&
       shouldRunArenaReorganization(this.world.id, this.level.encounterKind);
     if (this.arenaReorgEnabled) {
       if (this.level.encounterKind === 'final_boss') {
@@ -1387,7 +1429,7 @@ export class ArkagodEngine {
   }
 
   public reviveWithExtraLife(source?: 'video' | 'drachmas', drachmasCost = 0): boolean {
-    if (this.status !== 'game_over' || this.abyssTier) return false;
+    if (this.status !== 'game_over' || this.abyssActive) return false;
 
     if (source === 'video') {
       this.videoRevivesUsedInStage += 1;
@@ -1553,9 +1595,9 @@ export class ArkagodEngine {
     if (this.telemetrySentForRun && outcome !== 'win') return;
     this.telemetrySentForRun = true;
     reportStageTelemetry({
-      stageId: this.abyssTier ? `abyss_tier_${this.abyssTier.tier}` : this.level.stageId,
+      stageId: this.abyssActive ? 'abyss_infinite' : this.level.stageId,
       worldId: this.world.id,
-      levelName: this.abyssTier ? this.abyssTier.name : this.level.name,
+      levelName: this.abyssActive ? 'Abismo Infinito' : this.level.name,
       encounterKind: this.level.encounterKind,
       outcome,
       durationSec: this.stageElapsedActiveSec,
@@ -1567,8 +1609,8 @@ export class ArkagodEngine {
       boughtLivesUsed: this.boughtLivesUsedInStage,
       drachmasSpentOnLives: this.drachmasSpentOnLivesInStage,
       drachmasEarned: this.runLoot,
-      abyssTier: this.abyssTier?.tier,
-      abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
+      abyssTier: this.abyssActive ? ABYSS_GLOBAL_RECORD_KEY : undefined,
+      abyssDepthMeters: this.abyssActive ? this.abyssDepthMeters : undefined,
     });
   }
 
@@ -2076,6 +2118,9 @@ export class ArkagodEngine {
     if (this.boss) {
       this.updateBoss(dt);
     }
+    if (this.secondaryBoss) {
+      this.updateSecondaryAbyssBoss(dt);
+    }
     this.updateBossProjectiles(dt);
 
     // Fio de Átropos (Corte do Destino): zero-GC anti-frustration cut strictly when 2 destructible bricks remain!
@@ -2088,7 +2133,7 @@ export class ArkagodEngine {
       }
     }
     const atroposEligible =
-      !this.abyssTier &&
+      !this.abyssActive &&
       this.status === 'playing' &&
       !this.stageClear.isEndingOrCompleted() &&
       hasLaunchedBall;
@@ -3219,6 +3264,11 @@ export class ArkagodEngine {
           removeBolt = true;
           break;
         }
+        if (this.secondaryBoss && this.checkLaserSecondaryBossHit(bolt, prevX, prevY, projRadius)) {
+          if (this.isStageEnding) return;
+          removeBolt = true;
+          break;
+        }
 
         // Brick collision (1 hit per valid contact; also drains active Poseidon water via damageBrick!)
         let hitBrick = false;
@@ -3390,6 +3440,10 @@ export class ArkagodEngine {
 
         if (ball.vy > 0 && this.collideBallPaddle(ball)) {
           continue;
+        }
+
+        if (this.secondaryBoss) {
+          this.collideBallSecondaryBoss(ball, prevX, prevY);
         }
 
         if (this.boss) {
@@ -3586,6 +3640,7 @@ export class ArkagodEngine {
       if (dx * dx + dy * dy <= ball.radius * ball.radius) {
         const shouldBounce = !ball.fireball || brick.kind === 'obsidian';
 
+        let hitFace: 'left' | 'right' | 'top' | 'bottom' = 'bottom';
         if (shouldBounce) {
           const overlapLeft = ball.x + ball.radius - brick.x;
           const overlapRight = brick.x + brick.width - (ball.x - ball.radius);
@@ -3595,9 +3650,11 @@ export class ArkagodEngine {
           const minOverlapY = Math.min(overlapTop, overlapBottom);
 
           if (minOverlapX < minOverlapY) {
+            hitFace = overlapLeft < overlapRight ? 'left' : 'right';
             ball.vx = overlapLeft < overlapRight ? -Math.abs(ball.vx) : Math.abs(ball.vx);
             ball.x += overlapLeft < overlapRight ? -minOverlapX : minOverlapX;
           } else {
+            hitFace = overlapTop < overlapBottom ? 'top' : 'bottom';
             ball.vy = overlapTop < overlapBottom ? -Math.abs(ball.vy) : Math.abs(ball.vy);
             ball.y += overlapTop < overlapBottom ? -minOverlapY : minOverlapY;
           }
@@ -3605,6 +3662,15 @@ export class ArkagodEngine {
 
         // Charge paddle power bar ONLY when a ball touches a brick (including unbreakable obsidian blocks!)
         this.addPaddleChargeFromBallHit();
+
+        // Abyss 6:00+ Directional Energy Shield: deflects non-fireball impacts hitting the shielded face!
+        if (brick.directionalShield && !ball.fireball && brick.directionalShield === hitFace) {
+          brick.hitFlash = 0.85;
+          SoundDirector.onUnbreakableClang();
+          this.spawnSparks(ball.x, ball.y, '#7DE8FF', 9);
+          if (shouldBounce) break;
+          continue;
+        }
 
         const fbParams = getFireballUpgradeParams(this.powerLevels.upg_fireball ?? 0);
         let dmg = ball.fireball ? fbParams.heavyDamage : 1;
@@ -3773,6 +3839,9 @@ export class ArkagodEngine {
 
     if (brick.kind === 'explosive') {
       this.triggerExplosion(cx, cy, brick);
+    } else if (brick.brickSize === '2x2') {
+      // 2x2 Resonance Core shatter: explodes nearby bricks + bursts bonus Drachmas!
+      this.triggerResonanceCoreBlast(cx, cy, brick);
     } else {
       // Subtle tactile screen shake on special blocks (relic, bronze 2HP, heavy granite 3HP)
       if (brick.kind === 'relic') {
@@ -3814,7 +3883,7 @@ export class ArkagodEngine {
       bricksSinceLastDrop: this.bricksSinceLastDrop,
       attemptProfile: this.attemptDropProfile,
       isBossStage: Boolean(this.boss),
-      isAbyss: Boolean(this.abyssTier),
+      isAbyss: this.abyssActive,
     });
     if (brick.kind === 'relic' || brick.dropGuaranteed) {
       const spawned = this.spawnPowerUp(cx, cy, brick.dropGuaranteed, 1.0);
@@ -3883,6 +3952,35 @@ export class ArkagodEngine {
         '#ffd966'
       );
       this.damageBrick(target, 3, true);
+    }
+  }
+
+  private triggerResonanceCoreBlast(cx: number, cy: number, sourceBrick: Brick): void {
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, 9.5);
+    this.skyFlash = Math.max(this.skyFlash, 0.28);
+    SoundDirector.onBlockBreak('gold', this.combo);
+    triggerHaptic('heavy');
+    this.spawnSparks(cx, cy, '#FFD954', 18);
+    this.spawnSparks(cx, cy, '#C084FC', 16);
+    this.spawnFloatingText(cx, cy - 10, 'RESSONÂNCIA!', '#FFD954', 1.05);
+
+    // Extra Drachmas burst from Resonance Core
+    this.spawnSingleLoot('ether', 10, cx - 10, cy, '#7DE8FF');
+    this.spawnSingleLoot('drachma', 5, cx + 10, cy, '#FFD954');
+    this.spawnSingleLoot('drachma', 5, cx, cy - 8, '#FFD954');
+
+    const radiusSq = ABYSS_RESONANCE_BLAST_RADIUS_PX * ABYSS_RESONANCE_BLAST_RADIUS_PX;
+    const neighbors = this.bricks.filter((b) => {
+      if (b === sourceBrick || b.kind === 'obsidian') return false;
+      const dx = b.x + b.width * 0.5 - cx;
+      const dy = b.y + b.height * 0.5 - cy;
+      return dx * dx + dy * dy <= radiusSq;
+    });
+    for (const target of neighbors) {
+      if (this.isStageEnding) break;
+      if (!this.bricks.includes(target)) continue;
+      this.spawnLightningArc(cx, cy, target.x + target.width * 0.5, target.y + target.height * 0.5, '#C084FC');
+      this.damageBrick(target, 4, true);
     }
   }
 
@@ -6242,8 +6340,11 @@ export class ArkagodEngine {
   }
 
   private spawnBrickLoot(brick: Brick, cx: number, cy: number): void {
-    // Exclusive high-gold Abyss treasure drops (strictly rarer as gold value rises; NEVER drop in campaign!)
-    if (this.abyssTier) {
+    // Exclusive scalable Abyss relics (Amber +6, Ingot +18, Chalice +45 & -25% CD, Crown +120 & Golden Fever 8s!)
+    if (this.abyssActive) {
+      if (this.abyssGoldenFeverSec > 0) {
+        this.spawnSingleLoot('drachma', 3, cx, cy, '#FFD954');
+      }
       const abyssTreasure = rollAbyssExclusiveDrop();
       if (abyssTreasure) {
         this.spawnSingleLoot(
@@ -6364,7 +6465,13 @@ export class ArkagodEngine {
         drop.y - drop.radius <= bottom
       ) {
         this.lootDrops.splice(i, 1);
-        const mult = this.abyssTier ? this.abyssTier.goldMultiplier : 1;
+        const mult = this.abyssActive
+          ? computeAbyssGoldMultiplier(
+              this.abyssElapsedDescentSec,
+              this.abyssBossesDefeated,
+              this.abyssGoldenFeverSec > 0
+            )
+          : 1;
         const awarded = Math.max(1, Math.round(drop.amount * mult));
         this.runLoot += awarded;
         this.score = this.runLoot;
@@ -6377,27 +6484,51 @@ export class ArkagodEngine {
           soundEngine.playEtherCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#7ef3ff', 7);
           this.spawnSubtleLootToast(drop.x, this.paddle.y - 14, `+${awarded}`, '#7ef3ff');
+        } else if (drop.kind === 'abyss_amber') {
+          soundEngine.playDrachmaCollect();
+          this.spawnSparks(drop.x, this.paddle.y, '#F59E0B', 8);
+          this.spawnFloatingText(drop.x, this.paddle.y - 16, `+${awarded} ÂMBAR`, '#FEF08A', 0.88);
         } else if (drop.kind === 'abyss_ingot') {
           soundEngine.playEtherCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#F5C542', 10);
-          this.spawnFloatingText(drop.x, this.paddle.y - 18, `+${awarded} LINGOTE`, '#FFE27A', 0.92);
+          this.spawnFloatingText(drop.x, this.paddle.y - 18, `+${awarded} LINGOTE`, '#FFE27A', 0.94);
         } else if (drop.kind === 'abyss_chalice') {
           soundEngine.playEtherCollect();
           triggerHaptic('light');
+          // Cálice do Abismo: +45 base gold AND -25% cooldown / +25% charge boost on equipped paddle power!
+          const chargeSpec = this.getPaddleChargeSpec();
+          if (chargeSpec.hasPower && chargeSpec.chargeMax > 0) {
+            const chargeBoost = Math.max(1, Math.ceil(chargeSpec.chargeMax * ABYSS_CHALICE_COOLDOWN_REDUCTION));
+            this.thunderCharge = Math.min(chargeSpec.chargeMax, this.thunderCharge + chargeBoost);
+          }
+          if (this.paddle.laserCooldown > 0) {
+            this.paddle.laserCooldown *= 1 - ABYSS_CHALICE_COOLDOWN_REDUCTION;
+          }
           this.spawnSparks(drop.x, this.paddle.y, '#38BDF8', 14);
-          this.spawnFloatingText(drop.x, this.paddle.y - 20, `+${awarded} CÁLICE!`, '#7DE8FF', 1.0);
+          this.spawnFloatingText(
+            drop.x,
+            this.paddle.y - 20,
+            `+${awarded} CÁLICE • -25% CD!`,
+            '#7DE8FF',
+            1.0
+          );
         } else if (drop.kind === 'abyss_crown') {
           soundEngine.playPowerUp();
           triggerHaptic('heavy');
-          this.skyFlash = Math.max(this.skyFlash, 0.22);
+          // Coroa Divina: +120 base gold AND triggers Febre Dourada (8s of 2x Drachmas + golden bursts)!
+          this.abyssGoldenFeverSec = Math.max(
+            this.abyssGoldenFeverSec,
+            ABYSS_GOLDEN_FEVER_DURATION_SEC
+          );
+          this.skyFlash = Math.max(this.skyFlash, 0.28);
           this.spawnSparks(drop.x, this.paddle.y, '#C084FC', 22);
-          this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 16);
+          this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 18);
           this.spawnFloatingText(
             drop.x,
             this.paddle.y - 26,
-            `★ +${awarded} COROA DIVINA!`,
+            `★ +${awarded} FEBRE DOURADA 8s!`,
             '#FFD954',
-            1.2
+            1.18
           );
         }
         this.pushHudSnapshot();
@@ -6750,10 +6881,11 @@ export class ArkagodEngine {
     kind: StageEndingKind,
     anchor: StageEndingVisualAnchor | null
   ): void {
-    if (this.abyssTier) {
-      // In continuous Abyss mode, defeating a boss resumes endless brick descent instead of ending the stage!
+    if (this.abyssActive) {
+      // In continuous Abyss mode, defeating a boss grants +15% gold bonus & coin shower,
+      // promotes dual partner if still alive, or resumes endless brick descent!
       if (kind === 'sub_boss' || kind === 'final_boss') {
-        this.resumeAbyssDescentAfterBoss(kind === 'final_boss');
+        this.handleAbyssPrimaryBossDefeated(kind === 'final_boss');
       }
       return;
     }
@@ -6907,7 +7039,7 @@ export class ArkagodEngine {
   private checkLevelCompletion(): void {
     if (this.status !== 'playing' || this.isStageEnding) return;
     // Continuous Abyss never "completes" on empty bricks — new rows continuously descend from the top!
-    if (this.abyssTier) return;
+    if (this.abyssActive) return;
 
     const remainingDestructible = this.bricks.filter((b) => b.kind !== 'obsidian').length;
     if (this.boss !== null || remainingDestructible > 0) return;
@@ -6928,8 +7060,186 @@ export class ArkagodEngine {
     });
   }
 
+  private spawnAbyssBossCoinShower(cx: number, cy: number, isFinalBoss: boolean): void {
+    const coinCount = isFinalBoss ? 14 : 9;
+    for (let i = 0; i < coinCount; i++) {
+      const spreadX = Math.max(24, Math.min(WORLD_W - 24, cx + (Math.random() - 0.5) * 140));
+      const spreadY = cy + (Math.random() - 0.5) * 28;
+      if (i % 4 === 0) {
+        this.spawnSingleLoot('ether', 10, spreadX, spreadY, '#7DE8FF');
+      } else {
+        this.spawnSingleLoot('drachma', 5, spreadX, spreadY, '#F5C542');
+      }
+    }
+    const chaliceDef = getAbyssDropDef('abyss_chalice');
+    const ingotDef = getAbyssDropDef('abyss_ingot');
+    if (isFinalBoss && chaliceDef) {
+      this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, cx, cy, chaliceDef.color);
+    } else if (ingotDef) {
+      this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, cx, cy, ingotDef.color);
+    }
+  }
+
+  private handleAbyssPrimaryBossDefeated(wasFinalBoss: boolean): void {
+    if (!this.abyssActive) return;
+    const defeatedX = this.boss?.x ?? WORLD_W * 0.5;
+    const defeatedY = this.boss?.y ?? 112;
+    this.abyssBossesDefeated += 1;
+    this.spawnAbyssBossCoinShower(defeatedX, defeatedY, wasFinalBoss);
+
+    const newMult = computeAbyssGoldMultiplier(
+      this.abyssElapsedDescentSec,
+      this.abyssBossesDefeated,
+      this.abyssGoldenFeverSec > 0
+    );
+    this.spawnFloatingText(
+      defeatedX,
+      defeatedY + 26,
+      `+15% OURO (${newMult.toFixed(2)}x)!`,
+      '#FFD954',
+      1.15
+    );
+
+    // If a Dual Sub-Boss partner is still alive, promote it to primary boss and stay in combat!
+    if (this.secondaryBoss) {
+      SoundDirector.onSubBossDefeated();
+      this.boss = this.secondaryBoss;
+      this.secondaryBoss = null;
+      this.pushHudSnapshot();
+      return;
+    }
+
+    this.resumeAbyssDescentAfterBoss(wasFinalBoss);
+  }
+
+  private updateSecondaryAbyssBoss(dt: number): void {
+    const sb = this.secondaryBoss;
+    if (!sb) return;
+    if (sb.hitFlash > 0) sb.hitFlash = Math.max(0, sb.hitFlash - dt * 4.5);
+    if (sb.segmentInvulnTimer > 0) {
+      sb.segmentInvulnTimer = Math.max(0, sb.segmentInvulnTimer - dt);
+    }
+    // Smooth horizontal bobbing inside the right half of the arena (`WORLD_W * 0.60 .. 0.84`)
+    const anchorX = WORLD_W * 0.72;
+    sb.x = anchorX + Math.sin(this.elapsedTime * 1.45 + 1.2) * 38;
+    sb.y = 104 + Math.cos(this.elapsedTime * 2.1) * 5;
+  }
+
+  private collideBallSecondaryBoss(ball: Ball, prevX: number, prevY: number): void {
+    const sb = this.secondaryBoss;
+    if (!sb) return;
+    const hw = sb.width / 2;
+    const hh = sb.height / 2;
+    const swept = solveBossSolidCollision(
+      {
+        ballId: ball.id,
+        prevX,
+        prevY,
+        nextX: ball.x,
+        nextY: ball.y,
+        vx: ball.vx,
+        vy: ball.vy,
+        radius: ball.radius,
+        speed: ball.speed,
+      },
+      {
+        left: sb.x - hw,
+        right: sb.x + hw,
+        top: sb.y - hh,
+        bottom: sb.y + hh,
+      },
+      sb.contactDebounceByBall,
+      sb.segmentInvulnTimer,
+      this.elapsedTime,
+      BOSS_CONTACT_DEBOUNCE_SEC
+    );
+    if (!swept.collided) return;
+    ball.x = swept.resolvedX;
+    ball.y = swept.resolvedY;
+    ball.vx = swept.resolvedVx;
+    ball.vy = swept.resolvedVy;
+
+    if (swept.shouldApplyDamage) {
+      sb.segmentInvulnTimer = BOSS_CONTACT_DEBOUNCE_SEC;
+      this.damageSecondaryAbyssBoss(ball.fireball ? 2 : 1, swept.hitX, swept.hitY);
+    }
+  }
+
+  private checkLaserSecondaryBossHit(
+    bolt: LaserBolt,
+    prevX: number,
+    prevY: number,
+    projRadius: number
+  ): boolean {
+    const sb = this.secondaryBoss;
+    if (!sb) return false;
+    const hw = sb.width / 2;
+    const hh = sb.height / 2;
+    const swept = solveBossSolidCollision(
+      {
+        ballId: bolt.id,
+        prevX,
+        prevY,
+        nextX: bolt.x,
+        nextY: bolt.y,
+        vx: bolt.vx,
+        vy: bolt.vy,
+        radius: projRadius,
+        speed: Math.hypot(bolt.vx, bolt.vy) || 680,
+      },
+      {
+        left: sb.x - hw,
+        right: sb.x + hw,
+        top: sb.y - hh,
+        bottom: sb.y + hh,
+      },
+      sb.contactDebounceByBall,
+      sb.segmentInvulnTimer,
+      this.elapsedTime,
+      BOSS_CONTACT_DEBOUNCE_SEC
+    );
+    if (!swept.collided) return false;
+    if (swept.shouldApplyDamage) {
+      sb.segmentInvulnTimer = BOSS_CONTACT_DEBOUNCE_SEC;
+      this.damageSecondaryAbyssBoss(bolt.damage, swept.hitX, swept.hitY);
+    } else {
+      SoundDirector.onBlockArmorHit();
+    }
+    return true;
+  }
+
+  private damageSecondaryAbyssBoss(dmg: number, hitX: number, hitY: number): void {
+    const sb = this.secondaryBoss;
+    if (!sb) return;
+    sb.hp = Math.max(0, sb.hp - dmg);
+    sb.hitFlash = 1;
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, 4.5);
+    SoundDirector.onBossHit('sub_boss', sb.hp / Math.max(1, sb.maxHp));
+    this.spawnSparks(hitX, hitY, sb.accentColor || '#F5C542', 12);
+
+    if (sb.hp <= 0) {
+      const dx = sb.x;
+      const dy = sb.y;
+      this.secondaryBoss = null;
+      this.abyssBossesDefeated += 1;
+      SoundDirector.onSubBossDefeated();
+      this.spawnAbyssBossCoinShower(dx, dy, false);
+      const newMult = computeAbyssGoldMultiplier(
+        this.abyssElapsedDescentSec,
+        this.abyssBossesDefeated,
+        this.abyssGoldenFeverSec > 0
+      );
+      this.spawnFloatingText(dx, dy + 24, `+15% OURO (${newMult.toFixed(2)}x)!`, '#FFD954', 1.15);
+      if (!this.boss) {
+        this.resumeAbyssDescentAfterBoss(false);
+      } else {
+        this.pushHudSnapshot();
+      }
+    }
+  }
+
   private resumeAbyssDescentAfterBoss(wasFinalBoss: boolean): void {
-    if (!this.abyssTier) return;
+    if (!this.abyssActive) return;
     if (wasFinalBoss) {
       SoundDirector.onFinalBossDefeated();
     } else {
@@ -6937,8 +7247,9 @@ export class ArkagodEngine {
     }
     SoundDirector.setMusicMode('ambient', 1.0);
 
-    // Clean up any boss-specific arena hazards so descent resumes cleanly
+    // Clean up boss hazards so asymmetric descent resumes smoothly
     this.boss = null;
+    this.secondaryBoss = null;
     this.bossProjectiles = [];
     this.activePoolPower = null;
     this.arenaBounds.reset();
@@ -6950,94 +7261,101 @@ export class ArkagodEngine {
     this.paddle.y = this.basePaddleY;
 
     this.abyssPhase = 'descending';
-    this.abyssMoveState = 'paused';
-    this.abyssCadenceTimer = 3.0;
-    this.abyssCadenceDuration = 3.0;
-    this.abyssNextBossDepthM = this.abyssDepthMeters + ABYSS_BOSS_INTERVAL_DEPTH_M;
-    this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+    this.abyssMoveState = 'moving';
+    this.abyssBreatherTimer = 6.0;
+    this.abyssNextBossDepthM = this.abyssDepthMeters + rollNextEncounterDepthGapM();
+    this.callbacks.onAbyssProgress?.(ABYSS_GLOBAL_RECORD_KEY, this.abyssDepthMeters, this.runLoot);
 
-    // Restrained exclusive Abyss boss reward (keeps economy balanced with the campaign; Crown stays ultra-rare!)
-    const crownDef = getAbyssDropDef('abyss_crown');
-    const chaliceDef = getAbyssDropDef('abyss_chalice');
-    const ingotDef = getAbyssDropDef('abyss_ingot');
-    if (wasFinalBoss) {
-      if (chaliceDef) {
-        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.46, 118, chaliceDef.color);
-      }
-      if (ingotDef && Math.random() < 0.5) {
-        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.56, 122, ingotDef.color);
-      }
-      if (crownDef && Math.random() < 0.03) {
-        this.spawnSingleLoot(crownDef.kind, crownDef.baseGold, WORLD_W * 0.5, 108, crownDef.color);
-      }
-    } else {
-      if (ingotDef) {
-        this.spawnSingleLoot(ingotDef.kind, ingotDef.baseGold, WORLD_W * 0.48, 118, ingotDef.color);
-      }
-      if (chaliceDef && Math.random() < 0.25) {
-        this.spawnSingleLoot(chaliceDef.kind, chaliceDef.baseGold, WORLD_W * 0.55, 122, chaliceDef.color);
-      }
-    }
-
-    // Ensure the top fills right back up with dense sculpted rows (bottom-to-top so figures read right-side up!)
-    if (this.bricks.length < ABYSS_COLS * 3) {
-      const refillRows = 6;
+    // Repopulate top cleanly if sparse
+    if (this.bricks.length < ABYSS_UNIT_COLS * 3) {
+      const refillRows = 5;
       for (let i = 0; i < refillRows; i++) {
         const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
-        this.bricks.push(
-          ...buildAbyssContinuousRow(
-            this.abyssTier,
-            this.abyssRowCounter++,
-            this.abyssDepthMeters,
-            rowY,
-            WORLD_W,
-            () => this.nextEntityId++
-          )
-        );
+        this.spawnAbyssRowAt(rowY);
       }
     }
 
     this.spawnFloatingText(
       WORLD_W / 2,
       WORLD_H * 0.44,
-      'DESCIDA RETOMADA!',
+      `DESCIDA RETOMADA! PRÓX. ${this.abyssNextBossDepthM}m`,
       '#7DE8FF',
-      1.12
+      1.04
     );
     this.pushHudSnapshot();
   }
 
   private spawnAbyssBossInGap(): void {
-    if (!this.abyssTier) return;
-    this.abyssPhase = 'boss_fight';
-    this.abyssBossEncounters += 1;
-    const entry = pickAbyssBossForTier(this.abyssTier, this.abyssBossEncounters);
-    const scaledHp = Math.max(
-      10,
-      Math.round(entry.boss.hp * (0.88 + this.abyssTier.blockHpMultiplier * 0.14))
+    if (!this.abyssActive) return;
+    const selection = pickNextAbyssEncounter(
+      this.abyssBossPool,
+      this.abyssEncounterDeck,
+      this.abyssDepthMeters
     );
-    const bossCfg = { ...entry.boss, hp: scaledHp };
-    this.boss = this.createBoss(bossCfg);
-
-    SoundDirector.setMusicMode(entry.isFinalBoss ? 'final_boss' : 'sub_boss', 1.0);
-    if (entry.boss.cinematicTheme) {
-      SoundDirector.onBossEntrance(entry.boss.cinematicTheme);
+    if (!selection || selection.bosses.length === 0) {
+      // No campaign bosses reached yet — keep pure survival descent with zero spoilers!
+      this.abyssPhase = 'descending';
+      this.abyssNextBossDepthM = this.abyssDepthMeters + rollNextEncounterDepthGapM();
+      return;
     }
-    this.skyFlash = Math.max(this.skyFlash, 0.35);
-    this.shakeMagnitude = Math.max(this.shakeMagnitude, 8);
-    this.spawnSparks(WORLD_W / 2, 108, entry.boss.accentColor || '#F5C542', 20);
-    this.spawnFloatingText(
-      WORLD_W / 2,
-      168,
-      `${entry.isFinalBoss ? 'CHEFE' : 'SUBCHEFE'}: ${entry.boss.name}!`,
-      entry.boss.accentColor || '#F5C542',
-      1.24
-    );
+
+    this.abyssEncounterDeck = selection.nextState;
+    this.abyssPhase = 'boss_fight';
+
+    const pacing = computeAbyssPacing(this.abyssElapsedDescentSec);
+    const hpScale = 0.9 + (pacing.hpMultiplier - 1) * 0.35;
+
+    const first = selection.bosses[0];
+    const firstHp = Math.max(10, Math.round(first.boss.hp * hpScale));
+    this.boss = this.createBoss({ ...first.boss, hp: firstHp });
+
+    if (selection.kind === 'dual_sub_boss' && selection.bosses[1]) {
+      const second = selection.bosses[1];
+      const secondHp = Math.max(10, Math.round(second.boss.hp * hpScale * 0.85));
+      this.boss.hp = Math.max(10, Math.round(firstHp * 0.85));
+      this.boss.maxHp = this.boss.hp;
+      this.boss.x = WORLD_W * 0.28;
+      this.boss.width = Math.min(this.boss.width, 98);
+
+      const sec = this.createBoss({ ...second.boss, hp: secondHp });
+      sec.x = WORLD_W * 0.72;
+      sec.y = 104;
+      sec.width = Math.min(sec.width, 98);
+      this.secondaryBoss = sec;
+
+      SoundDirector.setMusicMode('sub_boss', 1.0);
+      if (first.boss.cinematicTheme) SoundDirector.onBossEntrance(first.boss.cinematicTheme);
+      this.skyFlash = Math.max(this.skyFlash, 0.42);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, 10);
+      this.spawnSparks(WORLD_W * 0.28, 108, first.boss.accentColor || '#F5C542', 16);
+      this.spawnSparks(WORLD_W * 0.72, 108, second.boss.accentColor || '#7DE8FF', 16);
+      this.spawnFloatingText(
+        WORLD_W / 2,
+        168,
+        `DUPLA DO ABISMO: ${first.boss.name} + ${second.boss.name}!`,
+        '#FFD954',
+        1.12
+      );
+    } else {
+      this.secondaryBoss = null;
+      SoundDirector.setMusicMode(first.isFinalBoss ? 'final_boss' : 'sub_boss', 1.0);
+      if (first.boss.cinematicTheme) SoundDirector.onBossEntrance(first.boss.cinematicTheme);
+      this.skyFlash = Math.max(this.skyFlash, 0.35);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, 8);
+      this.spawnSparks(WORLD_W / 2, 108, first.boss.accentColor || '#F5C542', 20);
+      this.spawnFloatingText(
+        WORLD_W / 2,
+        168,
+        `${first.isFinalBoss ? 'CHEFE' : 'SUBCHEFE'}: ${first.boss.name}!`,
+        first.boss.accentColor || '#F5C542',
+        1.22
+      );
+    }
     this.pushHudSnapshot();
   }
 
   private triggerAbyssCrushGameOver(): void {
-    if (!this.abyssTier || this.status === 'game_over') return;
+    if (!this.abyssActive || this.status === 'game_over') return;
     this.abyssCrushed = true;
     this.lives = 0;
     this.status = 'game_over';
@@ -7048,7 +7366,7 @@ export class ArkagodEngine {
     soundEngine.playGameOver();
     SoundDirector.setMusicMode('ambient', 1.0);
     this.spawnFloatingText(WORLD_W / 2, this.paddle.y - 26, 'BLOCOS ATINGIRAM O PADDLE!', '#FF3B30', 1.08);
-    this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+    this.callbacks.onAbyssProgress?.(ABYSS_GLOBAL_RECORD_KEY, this.abyssDepthMeters, this.runLoot);
     this.emitStageTelemetry('loss', 0);
     this.pushHudSnapshot();
     this.callbacks.onGameOver(
@@ -7061,7 +7379,7 @@ export class ArkagodEngine {
 
   private updateAbyssDescent(dt: number): void {
     if (
-      !this.abyssTier ||
+      !this.abyssActive ||
       this.status !== 'playing' ||
       this.isStageEnding ||
       !this.phaseStarted ||
@@ -7070,68 +7388,88 @@ export class ArkagodEngine {
       return;
     }
 
-    // While a boss is alive in the top void, blocks pause completely until the boss is defeated!
+    this.abyssTotalRunSec += dt;
+    if (this.abyssGoldenFeverSec > 0) {
+      this.abyssGoldenFeverSec = Math.max(0, this.abyssGoldenFeverSec - dt);
+    }
+
+    // While boss(es) are alive in the top void, blocks pause completely until all are defeated!
     if (this.abyssPhase === 'boss_fight') {
-      if (!this.boss) {
+      if (!this.boss && !this.secondaryBoss) {
         this.abyssPhase = 'descending';
       }
       return;
     }
 
-    // Advance run difficulty clock steadily during non-boss gameplay
     this.abyssElapsedDescentSec += dt;
-    const cadence = computeAbyssCadenceParams(this.abyssTier, this.abyssElapsedDescentSec);
 
-    // Rhythmic Pause <-> Descent cadence (gives player clean tactical windows to smash sculpted blocks!)
-    // While opening the top void for an incoming boss ('clearing_boss_gap'), keep gliding smoothly so the boss enters briskly.
-    let speedMultiplier = 1;
+    // Track peak arena fill and Clean Rush (>80% cleared -> 2.5x descent speed until repopulated!)
+    if (this.bricks.length > this.abyssPeakArenaBricks) {
+      this.abyssPeakArenaBricks = Math.min(64, this.bricks.length);
+    }
+    const cleanThreshold = Math.max(8, Math.floor(this.abyssPeakArenaBricks * 0.2));
     if (this.abyssPhase === 'descending') {
-      this.abyssCadenceTimer -= dt;
-      if (this.abyssCadenceTimer <= 0) {
-        if (this.abyssMoveState === 'paused') {
-          this.abyssMoveState = 'moving';
-          this.abyssCadenceDuration = cadence.moveDurationSec;
-          this.abyssCadenceTimer = cadence.moveDurationSec;
-        } else {
+      if (!this.abyssCleanRushActive && this.bricks.length <= cleanThreshold) {
+        this.abyssCleanRushActive = true;
+        this.abyssMoveState = 'moving';
+        this.spawnFloatingText(WORLD_W / 2, 146, 'RUSH DE LIMPEZA x2.5!', '#7DE8FF', 1.0);
+      } else if (this.abyssCleanRushActive && this.bricks.length >= 24) {
+        this.abyssCleanRushActive = false;
+      }
+    } else {
+      this.abyssCleanRushActive = false;
+    }
+
+    const pacing = computeAbyssPacing(
+      this.abyssElapsedDescentSec,
+      this.bricks.length,
+      this.abyssCleanRushActive
+    );
+
+    // 0:00–1:30 micro-breathers (`2.8s`), disabled during Clean Rush or boss-gap clearing
+    if (this.abyssPhase === 'descending' && pacing.microBreatherSec > 0 && !this.abyssCleanRushActive) {
+      this.abyssBreatherTimer -= dt;
+      if (this.abyssBreatherTimer <= 0) {
+        if (this.abyssMoveState === 'moving') {
           this.abyssMoveState = 'paused';
-          this.abyssCadenceDuration = cadence.pauseDurationSec;
-          this.abyssCadenceTimer = cadence.pauseDurationSec;
+          this.abyssBreatherTimer = pacing.microBreatherSec;
+        } else {
+          this.abyssMoveState = 'moving';
+          this.abyssBreatherTimer = pacing.microBreatherIntervalSec;
         }
         this.pushHudSnapshot();
       }
-
       if (this.abyssMoveState === 'paused') {
-        // Still keep the screen full if the player completely cleared all bricks during the pause!
         if (this.bricks.length === 0) {
-          const refillRows = 5;
-          for (let i = 0; i < refillRows; i++) {
-            const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
-            this.bricks.push(
-              ...buildAbyssContinuousRow(
-                this.abyssTier,
-                this.abyssRowCounter++,
-                this.abyssDepthMeters,
-                rowY,
-                WORLD_W,
-                () => this.nextEntityId++
-              )
-            );
+          for (let i = 0; i < 5; i++) {
+            this.spawnAbyssRowAt(24 + (4 - i) * ABYSS_ROW_STEP_PX);
           }
         }
         return;
       }
-
-      // Smooth ease-in/out envelope during each descent pulse so bricks start & stop organically
-      const prog = Math.max(0, Math.min(1, 1 - this.abyssCadenceTimer / Math.max(0.01, this.abyssCadenceDuration)));
-      speedMultiplier = 0.35 + 0.85 * Math.sin(prog * Math.PI);
+    } else {
+      this.abyssMoveState = 'moving';
     }
 
-    // While clearing the top void for a boss, cap glide speed calmly so bricks never rush into the paddle!
+    // Seismic Pulses (3:30+: 18px drop every 25s; 6:00+: every 18s with screen shake!)
+    let seismicExtraDy = 0;
+    if (this.abyssPhase === 'descending' && pacing.seismicIntervalSec !== null) {
+      this.abyssSeismicTimer += dt;
+      if (this.abyssSeismicTimer >= pacing.seismicIntervalSec) {
+        this.abyssSeismicTimer -= pacing.seismicIntervalSec;
+        seismicExtraDy = pacing.seismicDropPx;
+        this.shakeMagnitude = Math.max(this.shakeMagnitude, 10.5);
+        this.skyFlash = Math.max(this.skyFlash, 0.22);
+        triggerHaptic('medium');
+        this.spawnFloatingText(WORLD_W / 2, 134, '⚡ PULSO SÍSMICO!', '#F59E0B', 1.08);
+      }
+    }
+
     const effectiveSpeedPx =
       this.abyssPhase === 'clearing_boss_gap'
-        ? Math.min(10.5, cadence.moveSpeedPx * 1.35)
-        : cadence.moveSpeedPx * speedMultiplier;
-    const dy = effectiveSpeedPx * dt;
+        ? Math.min(13.5, Math.max(9.5, pacing.baseSpeedPx * 1.25))
+        : pacing.effectiveSpeedPx;
+    const dy = effectiveSpeedPx * dt + seismicExtraDy;
     if (dy <= 0) return;
 
     this.abyssDepthPx += dy;
@@ -7140,23 +7478,36 @@ export class ArkagodEngine {
       this.abyssDepthMeters = nextMeters;
       if (this.abyssDepthMeters >= this.abyssLastReportedDepthM + 5) {
         this.abyssLastReportedDepthM = this.abyssDepthMeters;
-        this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+        this.callbacks.onAbyssProgress?.(ABYSS_GLOBAL_RECORD_KEY, this.abyssDepthMeters, this.runLoot);
       }
     }
 
-    // Move all bricks smoothly downward; Game Over immediately if ANY brick hits the paddle or its rail line!
+    // Move all bricks downward; track proximity danger alert (<= 65px) and Game Over on paddle contact!
     const paddleRailY = this.paddle.y;
+    let lowestBottom = 0;
     for (const b of this.bricks) {
       b.y += dy;
-      if (b.y + b.height >= paddleRailY) {
+      const bottom = b.y + b.height;
+      if (bottom > lowestBottom) lowestBottom = bottom;
+      if (bottom >= paddleRailY) {
         this.spawnBrickShards(b.x + b.width / 2, b.y + b.height / 2, b.color, b.accent);
         this.triggerAbyssCrushGameOver();
         return;
       }
     }
 
-    // Trigger boss preparation at depth milestones (stop spawning new rows so a top void opens!)
-    if (this.abyssPhase === 'descending' && this.abyssDepthMeters >= this.abyssNextBossDepthM) {
+    const gapToPaddle = paddleRailY - lowestBottom;
+    this.abyssDangerProximity =
+      gapToPaddle <= ABYSS_DANGER_PROXIMITY_PX
+        ? Math.max(0, Math.min(1, 1 - gapToPaddle / ABYSS_DANGER_PROXIMITY_PX))
+        : 0;
+
+    // Trigger weighted boss encounter at depth milestone (ONLY if campaign pool has >= 1 unlocked master!)
+    if (
+      this.abyssPhase === 'descending' &&
+      this.abyssBossPool.allUnlocked.length > 0 &&
+      this.abyssDepthMeters >= this.abyssNextBossDepthM
+    ) {
       this.abyssPhase = 'clearing_boss_gap';
       this.abyssMoveState = 'moving';
       this.spawnFloatingText(WORLD_W / 2, 130, 'MESTRE SE APROXIMA...', '#F5C542', 1.05);
@@ -7171,21 +7522,10 @@ export class ArkagodEngine {
       return;
     }
 
-    // Normal continuous descent: keep feeding dense sculpted rows from the top!
+    // Continuous asymmetric brick-bond row feeding from top
     if (this.bricks.length === 0) {
-      const refillRows = 5;
-      for (let i = 0; i < refillRows; i++) {
-        const rowY = 24 + (refillRows - 1 - i) * ABYSS_ROW_STEP_PX;
-        this.bricks.push(
-          ...buildAbyssContinuousRow(
-            this.abyssTier,
-            this.abyssRowCounter++,
-            this.abyssDepthMeters,
-            rowY,
-            WORLD_W,
-            () => this.nextEntityId++
-          )
-        );
+      for (let i = 0; i < 5; i++) {
+        this.spawnAbyssRowAt(24 + (4 - i) * ABYSS_ROW_STEP_PX);
       }
       return;
     }
@@ -7193,15 +7533,7 @@ export class ArkagodEngine {
     let topmostY = Math.min(...this.bricks.map((b) => b.y));
     while (topmostY >= 24 + ABYSS_ROW_STEP_PX) {
       const newY = topmostY - ABYSS_ROW_STEP_PX;
-      const newRow = buildAbyssContinuousRow(
-        this.abyssTier,
-        this.abyssRowCounter++,
-        this.abyssDepthMeters,
-        newY,
-        WORLD_W,
-        () => this.nextEntityId++
-      );
-      this.bricks.push(...newRow);
+      this.spawnAbyssRowAt(newY);
       topmostY = newY;
     }
   }
@@ -7399,6 +7731,21 @@ export class ArkagodEngine {
       lootDrops: this.lootDrops,
       lasers: this.lasers,
       boss: this.boss,
+      secondaryBoss: this.secondaryBoss,
+      abyssAtmosphere: this.abyssActive
+        ? (() => {
+            const atmo = getAbyssAtmosphere(this.abyssDepthMeters);
+            return {
+              depthMeters: this.abyssDepthMeters,
+              skyTop: atmo.skyTop,
+              skyMid: atmo.skyMid,
+              skyBottom: atmo.skyBottom,
+              particleColor: atmo.particleColor,
+              dangerProximity: this.abyssDangerProximity,
+              goldenFeverSec: this.abyssGoldenFeverSec,
+            };
+          })()
+        : null,
       bossProjectiles: this.bossProjectiles,
       activePoolPower: this.activePoolPower,
       persistentTide: this.persistentTide,
@@ -7492,15 +7839,32 @@ export class ArkagodEngine {
       status: this.status,
       earnedStars: this.earnedStars,
       bricksRemaining: remainingDestructible,
-      abyssTier: this.abyssTier?.tier,
-      abyssTierName: this.abyssTier?.name,
-      abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
-      abyssBossActive: this.abyssTier ? this.abyssPhase === 'boss_fight' : undefined,
-      abyssPaused: this.abyssTier
+      abyssActive: this.abyssActive || undefined,
+      abyssTier: this.abyssActive ? ABYSS_GLOBAL_RECORD_KEY : undefined,
+      abyssTierName: this.abyssActive ? 'Abismo Infinito' : undefined,
+      abyssDepthMeters: this.abyssActive ? this.abyssDepthMeters : undefined,
+      abyssElapsedSec: this.abyssActive ? Math.floor(this.abyssTotalRunSec) : undefined,
+      abyssBossesDefeated: this.abyssActive ? this.abyssBossesDefeated : undefined,
+      abyssDualBossActive: this.abyssActive ? Boolean(this.secondaryBoss) : undefined,
+      abyssSecondaryBossName: this.secondaryBoss ? this.secondaryBoss.name : null,
+      abyssSecondaryBossHp: this.secondaryBoss?.hp ?? 0,
+      abyssSecondaryBossMaxHp: this.secondaryBoss?.maxHp ?? 0,
+      abyssBossActive: this.abyssActive ? this.abyssPhase === 'boss_fight' : undefined,
+      abyssPaused: this.abyssActive
         ? this.abyssPhase === 'boss_fight' || this.abyssMoveState === 'paused'
         : undefined,
-      abyssCrushed: this.abyssTier ? this.abyssCrushed : undefined,
-      abyssGoldMultiplier: this.abyssTier?.goldMultiplier,
+      abyssCrushed: this.abyssActive ? this.abyssCrushed : undefined,
+      abyssGoldMultiplier: this.abyssActive
+        ? computeAbyssGoldMultiplier(
+            this.abyssElapsedDescentSec,
+            this.abyssBossesDefeated,
+            this.abyssGoldenFeverSec > 0
+          )
+        : undefined,
+      abyssGoldenFeverSec: this.abyssActive ? Number(this.abyssGoldenFeverSec.toFixed(1)) : undefined,
+      abyssCleanRush: this.abyssActive ? this.abyssCleanRushActive : undefined,
+      abyssDangerAlert: this.abyssActive ? this.abyssDangerProximity > 0 : undefined,
+      abyssUnlockedBossCount: this.abyssActive ? this.abyssBossPool.allUnlocked.length : undefined,
     });
   }
 

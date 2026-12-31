@@ -227,6 +227,9 @@ export interface Paddle {
   invulnTimer: number;
 }
 
+export type BrickSizeVariant = '1x1' | '2x1' | '2x2';
+export type DirectionalShieldSide = 'top' | 'bottom' | 'left' | 'right';
+
 export interface Brick {
   id: number;
   col: number;
@@ -245,11 +248,16 @@ export interface Brick {
   hardenedCount?: number;
   hardenedFlash?: number;
   dropGuaranteed?: PowerUpType;
+  /** Asymmetric brick size for Abyss mode (`1x1`, `2x1` Runic Monolith, `2x2` Resonance Core) */
+  brickSize?: BrickSizeVariant;
+  /** Directional energy shield side (Abyss 6:00+): deflects direct hits from that face */
+  directionalShield?: DirectionalShieldSide;
 }
 
 export type LootKind =
   | 'drachma'
   | 'ether'
+  | 'abyss_amber'
   | 'abyss_ingot'
   | 'abyss_chalice'
   | 'abyss_crown';
@@ -1369,11 +1377,22 @@ export interface HudSnapshot {
   status: 'playing' | 'paused' | 'level_complete' | 'game_over' | 'campaign_victory';
   earnedStars: number;
   bricksRemaining: number;
+  abyssActive?: boolean;
   abyssTier?: number;
   abyssTierName?: string;
   abyssDepthMeters?: number;
+  abyssElapsedSec?: number;
+  abyssBossesDefeated?: number;
+  abyssDualBossActive?: boolean;
+  abyssSecondaryBossName?: string | null;
+  abyssSecondaryBossHp?: number;
+  abyssSecondaryBossMaxHp?: number;
   abyssBossActive?: boolean;
   abyssPaused?: boolean;
   abyssCrushed?: boolean;
   abyssGoldMultiplier?: number;
+  abyssGoldenFeverSec?: number;
+  abyssCleanRush?: boolean;
+  abyssDangerAlert?: boolean;
+  abyssUnlockedBossCount?: number;
 }

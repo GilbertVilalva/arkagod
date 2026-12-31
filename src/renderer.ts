@@ -68,6 +68,16 @@ export interface RenderState {
   lootDrops: LootDrop[];
   lasers: LaserBolt[];
   boss: Boss | null;
+  secondaryBoss?: Boss | null;
+  abyssAtmosphere?: {
+    depthMeters: number;
+    skyTop: string;
+    skyMid: string;
+    skyBottom: string;
+    particleColor: string;
+    dangerProximity: number;
+    goldenFeverSec: number;
+  } | null;
   bossProjectiles: BossProjectile[];
   activePoolPower: ActivePoolPowerRuntime | null;
   persistentTide: PersistentPoolTideState | null;
@@ -133,6 +143,57 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
 
   // 1. Zeus / Mount Olympus thematic sky backdrop
   drawZeusBackdrop(ctx, level, time, skyFlash, state.skyLightnings);
+
+  // 1a. Depth-reactive Abyss atmosphere (0m -> 100m -> 250m -> 500m+), ambient depth embers & Golden Fever aura
+  if (state.abyssAtmosphere) {
+    const atmo = state.abyssAtmosphere;
+    const grad = ctx.createLinearGradient(0, 0, 0, WORLD_H);
+    grad.addColorStop(0, atmo.skyTop);
+    grad.addColorStop(0.55, atmo.skyMid);
+    grad.addColorStop(1, atmo.skyBottom);
+    ctx.save();
+    ctx.globalAlpha = 0.86;
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Lightweight deterministic depth particles (zero allocations per frame!)
+    ctx.fillStyle = atmo.goldenFeverSec > 0 ? '#FFD954' : atmo.particleColor;
+    for (let i = 0; i < 18; i++) {
+      const px = ((i * 73 + 29) % WORLD_W) + Math.sin(time * 0.9 + i) * 8;
+      const py = WORLD_H - ((time * (18 + (i % 4) * 9) + i * 51) % WORLD_H);
+      const pr = 1.2 + (i % 3) * 0.65;
+      ctx.globalAlpha = atmo.goldenFeverSec > 0 ? 0.55 : 0.3;
+      ctx.fillRect(px, py, pr * 2, pr * 2);
+    }
+
+    // Golden Fever (Coroa Divina 8s) radiant border shimmer
+    if (atmo.goldenFeverSec > 0) {
+      const pulse = 0.22 + 0.16 * Math.sin(time * 8);
+      ctx.globalAlpha = pulse;
+      ctx.strokeStyle = '#FFD954';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, WORLD_W - 6, WORLD_H - 6);
+    }
+
+    // Pulsing crimson proximity alert when lowest brick is <= 65px from paddle!
+    if (atmo.dangerProximity > 0) {
+      const freq = 5 + atmo.dangerProximity * 9;
+      const pulse =
+        (0.18 + 0.38 * (0.5 + 0.5 * Math.sin(time * freq))) * (0.55 + atmo.dangerProximity * 0.45);
+      const alertTop = Math.max(0, state.paddle.y - 68);
+      const alertGrad = ctx.createLinearGradient(0, alertTop, 0, state.paddle.y + 8);
+      alertGrad.addColorStop(0, 'rgba(255, 59, 48, 0)');
+      alertGrad.addColorStop(1, `rgba(255, 59, 48, ${pulse.toFixed(3)})`);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = alertGrad;
+      ctx.fillRect(0, alertTop, WORLD_W, state.paddle.y + 8 - alertTop);
+
+      ctx.strokeStyle = `rgba(255, 110, 90, ${(pulse * 1.15).toFixed(3)})`;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(2, alertTop, WORLD_W - 4, WORLD_H - alertTop - 2);
+    }
+    ctx.restore();
+  }
 
   // 1b. Progressive Mesopotamian Destiny Proximity Indicator (pre-climax stages only, purely visual!)
   if (state.destinyProximity?.visible) {
@@ -205,6 +266,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
   }
 
   // 5. Boss (Zeus / Ãris / Hades) & Sub-Boss Arena Mechanics (drawn beneath #FFFFFF orb!)
+  if (state.secondaryBoss) {
+    drawBoss(ctx, state.secondaryBoss, time);
+  }
   if (state.boss) {
     drawBoss(ctx, state.boss, time);
     if (state.boss.irisState) {
@@ -1258,6 +1322,73 @@ function drawBrick(ctx: CanvasRenderingContext2D, brick: Brick, time: number): v
     ctx.restore();
   }
 
+  // Asymmetric Abyss Brick Overlays: 2x1 Runic Monolith & 2x2 Resonance Core
+  if (brick.brickSize === '2x1') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 217, 122, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+    const cxm = x + w * 0.5;
+    const cym = y + h * 0.5;
+    ctx.strokeStyle = 'rgba(255, 240, 178, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cxm - 7, cym - 4);
+    ctx.lineTo(cxm, cym - 7);
+    ctx.lineTo(cxm + 7, cym - 4);
+    ctx.moveTo(cxm - 7, cym + 4);
+    ctx.lineTo(cxm, cym + 7);
+    ctx.lineTo(cxm + 7, cym + 4);
+    ctx.stroke();
+    ctx.restore();
+  } else if (brick.brickSize === '2x2') {
+    const cxr = x + w * 0.5;
+    const cyr = y + h * 0.5;
+    const pulse = 0.65 + 0.35 * Math.sin(time * 5.2 + brick.id);
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 217, 84, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2.0;
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = `rgba(192, 132, 252, ${(0.24 * pulse).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(cxr, cyr, Math.min(w, h) * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFF5B8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cxr, cyr - 11);
+    ctx.lineTo(cxr + 11, cyr);
+    ctx.lineTo(cxr, cyr + 11);
+    ctx.lineTo(cxr - 11, cyr);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Directional Energy Shield Face (Abyss 6:00+): bright metallic cyan-gold deflector bar on shielded edge
+  if (brick.directionalShield) {
+    ctx.save();
+    ctx.strokeStyle = '#7DE8FF';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (brick.directionalShield === 'bottom') {
+      ctx.moveTo(x + 2, y + h - 1.5);
+      ctx.lineTo(x + w - 2, y + h - 1.5);
+    } else if (brick.directionalShield === 'top') {
+      ctx.moveTo(x + 2, y + 1.5);
+      ctx.lineTo(x + w - 2, y + 1.5);
+    } else if (brick.directionalShield === 'left') {
+      ctx.moveTo(x + 1.5, y + 2);
+      ctx.lineTo(x + 1.5, y + h - 2);
+    } else {
+      ctx.moveTo(x + w - 1.5, y + 2);
+      ctx.lineTo(x + w - 1.5, y + h - 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Armor reinforcement corner rivets for heavy multi-HP bricks (3-HP Granite, 4-HP Deep Steel, 5-HP Mythic Alloy)
   if (kind === 'bronze' && brick.maxHp >= 3) {
     const rivetColor =
@@ -1897,6 +2028,30 @@ function drawLootDrop(ctx: CanvasRenderingContext2D, drop: LootDrop): void {
     const r = drop.radius;
     ctx.scale(spinW, 1);
     ctx.drawImage(getCachedDrachmaSprite(), -r - 1, -r - 1, (r + 1) * 2, (r + 1) * 2);
+  } else if (drop.kind === 'abyss_amber') {
+    // Common Exclusive Abyss Drop: Faceted Glowing Amber Shard (+6 base gold)
+    const r = drop.radius;
+    ctx.rotate(Math.sin(drop.spin * 0.9) * 0.32);
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.12);
+    ctx.lineTo(r * 0.78, -r * 0.25);
+    ctx.lineTo(r * 0.52, r * 0.95);
+    ctx.lineTo(-r * 0.52, r * 0.95);
+    ctx.lineTo(-r * 0.78, -r * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.72);
+    ctx.lineTo(r * 0.28, -r * 0.12);
+    ctx.lineTo(0, r * 0.42);
+    ctx.lineTo(-r * 0.28, -r * 0.12);
+    ctx.closePath();
+    ctx.fill();
   } else if (drop.kind === 'abyss_ingot') {
     // Uncommon Abyss Drop: 3D beveled Gold Bullion Ingot (+15 base gold)
     const r = drop.radius;

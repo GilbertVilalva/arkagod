@@ -6,212 +6,56 @@ import { IRIS_SUB_BOSS_CONFIG } from './irisBoss';
 import { MESO_FINAL_BOSS_CONFIG } from './mardukBoss';
 import { MESOPOTAMIA_BOSSES_CONFIG } from './mesopotamiaBosses';
 import { POSEIDON_SUB_BOSS_CONFIG } from './poseidonBoss';
-import type { BossConfig, Brick, BrickKind, LevelDef } from './types';
+import { isStagePlayable, isWorldUnlocked } from './storage';
+import type {
+  BossConfig,
+  Brick,
+  BrickKind,
+  DirectionalShieldSide,
+  LevelDef,
+  LootKind,
+  SaveData,
+  WorldDef,
+} from './types';
 
 export type PantheonId = 'greece' | 'mesopotamia' | 'aethel';
 
-export interface AbyssTierConfig {
-  tier: number;
-  id: string;
-  name: string;
-  pantheonId: PantheonId;
-  requiredStars: number;
-  /** Panteões permitidos na rotação de chefes e subchefes deste Tier */
-  allowedPantheons: PantheonId[];
-  /** Multiplicadores base para a descida contínua de blocos */
-  blockHpMultiplier: number;
-  descentSpeedMultiplier: number;
-  goldMultiplier: number;
-}
+// =========================================================================
+// CORE CONSTANTS (FREE ENTRY • ZERO STAR LOCKS • ZERO FIXED TIERS)
+// =========================================================================
 
-export interface PlayerProgressSnapshot {
-  totalStars: number;
-  unlockedPantheons: PantheonId[];
-  /** Recorde de profundidade (em metros) alcançado no Abismo por Tier */
-  abyssBestWaveByTier: Record<number, number>;
-}
-
-export interface AbyssTierStatus {
-  config: AbyssTierConfig;
-  isUnlocked: boolean;
-  missingStars: number;
-  missingPantheon: boolean;
-  bestWave: number;
-}
-
+/** Global record slot inside `save.abyssBestWaveByTier` (single unified Abyss mode, no locked tiers) */
+export const ABYSS_GLOBAL_RECORD_KEY = 1;
 export const ABYSS_DEPTH_PX_PER_METER = 8;
 export const ABYSS_ROW_STEP_PX = 25;
 export const ABYSS_BRICK_HEIGHT_PX = 22;
-export const ABYSS_COLS = 11;
+export const ABYSS_UNIT_COLS = 11;
 export const ABYSS_INITIAL_ROWS = 7;
-export const ABYSS_FIRST_BOSS_DEPTH_M = 28;
-export const ABYSS_BOSS_INTERVAL_DEPTH_M = 36;
 export const ABYSS_BOSS_CLEAR_TOP_Y = 216;
+export const ABYSS_DANGER_PROXIMITY_PX = 65;
 
-/**
- * Calcula o teto máximo de estrelas do Panteão N (com crescimento de +10% de fases por panteão):
- * - P1 (Grécia):      100 fases + 4 subchefes + 1 chefe = 105 encontros -> 315 ★
- * - P2 (Mesopotâmia): 110 fases + 4 subchefes + 1 chefe = 115 encontros -> 345 ★
- * - P3 (Aethel):      121 fases + 4 subchefes + 1 chefe = 126 encontros -> 378 ★
- * - P4 (Egito):       133 fases + 4 subchefes + 1 chefe = 138 encontros -> 414 ★
- */
-export function getPantheonMaxStarsByOrder(pantheonOrder: number): number {
-  const ord = Math.max(1, Math.round(pantheonOrder));
-  let phases = 100;
-  for (let i = 2; i <= ord; i++) {
-    phases = Math.round(phases * 1.1);
-  }
-  return (phases + 5) * 3;
-}
+/** Asymmetric Encounter Deck Milestones */
+export const ABYSS_FIRST_BOSS_DEPTH_M = 25;
+export const ABYSS_ENCOUNTER_GAP_MIN_M = 30;
+export const ABYSS_ENCOUNTER_GAP_MAX_M = 44;
+export const ABYSS_DUAL_EVENT_MIN_DEPTH_M = 150;
+export const ABYSS_DUAL_EVENT_EVERY_N = 4;
+export const ABYSS_SUB_BOSS_WEIGHT = 0.65;
+export const ABYSS_FINAL_BOSS_WEIGHT = 0.35;
+export const ABYSS_BOSS_GOLD_BONUS_STEP = 0.15;
 
-/**
- * Fórmula de progressão do Abismo Infinito sincronizada ao crescimento +10% por panteão:
- * - Tier 1 (Grécia):      60% de P1 (315 ★) = 189 ★
- * - Tier 2 (Mesopotâmia): 100% do teto de P1 = 315 ★ + Panteão II liberado
- * - Tier 3 (Aethel):      teto(P1) + 80% de P2 (345 ★) = 315 + 276 = 591 ★ + Panteão III liberado
- * - Tier N (N >= 3):      sum(P1..P_{N-2}) + 80% de P_{N-1} + Panteão N liberado
- */
-export function getRequiredStarsForTier(tier: number): number {
-  if (tier <= 1) return Math.round(getPantheonMaxStarsByOrder(1) * 0.6); // 189 ★
-  if (tier === 2) return getPantheonMaxStarsByOrder(1); // 315 ★
-  let baseSum = 0;
-  for (let k = 1; k <= tier - 2; k++) {
-    baseSum += getPantheonMaxStarsByOrder(k);
-  }
-  return baseSum + Math.round(getPantheonMaxStarsByOrder(tier - 1) * 0.8);
-}
-
-export const ABYSS_TIERS: AbyssTierConfig[] = [
-  {
-    tier: 1,
-    id: 'abyss_olympus',
-    name: 'Abismo Olimpiano',
-    pantheonId: 'greece',
-    requiredStars: getRequiredStarsForTier(1), // 189 ★
-    allowedPantheons: ['greece'],
-    blockHpMultiplier: 1.0,
-    descentSpeedMultiplier: 1.0,
-    goldMultiplier: 1.0,
-  },
-  {
-    tier: 2,
-    id: 'abyss_babylon',
-    name: 'Abismo de Babilônia',
-    pantheonId: 'mesopotamia',
-    requiredStars: getRequiredStarsForTier(2), // 315 ★
-    allowedPantheons: ['greece', 'mesopotamia'],
-    blockHpMultiplier: 1.35,
-    descentSpeedMultiplier: 1.1,
-    goldMultiplier: 1.2,
-  },
-  {
-    tier: 3,
-    id: 'abyss_astral',
-    name: 'Abismo Astral',
-    pantheonId: 'aethel',
-    requiredStars: getRequiredStarsForTier(3), // 591 ★
-    allowedPantheons: ['greece', 'mesopotamia', 'aethel'],
-    blockHpMultiplier: 1.8,
-    descentSpeedMultiplier: 1.2,
-    goldMultiplier: 1.45,
-  },
-];
-
-export function getAbyssTierConfig(tierNumber: number): AbyssTierConfig {
-  return ABYSS_TIERS.find((t) => t.tier === tierNumber) ?? ABYSS_TIERS[0];
-}
-
-/**
- * Avalia cada Tier com trava dupla anti-bypass:
- * precisa atingir as estrelas E ter o panteão correspondente desbloqueado.
- */
-export function evaluateAbyssTiers(progress: PlayerProgressSnapshot): AbyssTierStatus[] {
-  return ABYSS_TIERS.map((config) => {
-    const missingStars = Math.max(0, config.requiredStars - progress.totalStars);
-    const missingPantheon = !progress.unlockedPantheons.includes(config.pantheonId);
-    const isUnlocked = missingStars === 0 && !missingPantheon;
-
-    return {
-      config,
-      isUnlocked,
-      missingStars,
-      missingPantheon,
-      bestWave: progress.abyssBestWaveByTier[config.tier] ?? 0,
-    };
-  });
-}
-
-/**
- * Retorna o próximo Tier bloqueado para alimentar a barra de expectativa na aba ABISMO do Hub.
- */
-export function getNextAbyssMilestone(progress: PlayerProgressSnapshot): AbyssTierStatus | null {
-  const statuses = evaluateAbyssTiers(progress);
-  return statuses.find((s) => !s.isUnlocked) ?? null;
-}
-
-/**
- * Gera a piscina fechada de chefes/subchefes permitida para o Tier selecionado.
- * Impede que chefes de um panteão não alcançado apareçam na run.
- */
-export function buildBossPoolForTier<T extends { pantheonId: PantheonId }>(
-  tierNumber: number,
-  allBosses: T[]
-): T[] {
-  const config = ABYSS_TIERS.find((t) => t.tier === tierNumber);
-  if (!config) return [];
-
-  const allowedSet = new Set<PantheonId>(config.allowedPantheons);
-  return allBosses.filter((boss) => allowedSet.has(boss.pantheonId));
-}
-
-/**
- * Texto curto pronto para o botão/tooltip na aba ABISMO do Hub.
- */
-export function getAbyssHubLabel(progress: PlayerProgressSnapshot): {
-  unlocked: boolean;
-  title: string;
-  subtitle: string;
-} {
-  const statuses = evaluateAbyssTiers(progress);
-  const highestUnlocked = [...statuses].reverse().find((s) => s.isUnlocked);
-  const nextMilestone = statuses.find((s) => !s.isUnlocked);
-
-  if (!highestUnlocked) {
-    const first = statuses[0];
-    return {
-      unlocked: false,
-      title: 'ABISMO INFINITO',
-      subtitle: `Faltam ${first.missingStars} ★ para liberar`,
-    };
-  }
-
-  const bestLabel = `TIER ${highestUnlocked.config.tier} • ${highestUnlocked.bestWave}m`;
-
-  if (nextMilestone) {
-    if (nextMilestone.missingStars > 0) {
-      return {
-        unlocked: true,
-        title: bestLabel,
-        subtitle: `Faltam ${nextMilestone.missingStars} ★ para Tier ${nextMilestone.config.tier}`,
-      };
-    }
-
-    return {
-      unlocked: true,
-      title: bestLabel,
-      subtitle: `Libere o Panteão ${nextMilestone.config.tier} para Tier ${nextMilestone.config.tier}`,
-    };
-  }
-
-  return {
-    unlocked: true,
-    title: bestLabel,
-    subtitle: 'Todos os Tiers liberados',
-  };
-}
+/** Special Relic & Clean Rush Constants */
+export const ABYSS_GOLDEN_FEVER_DURATION_SEC = 8;
+export const ABYSS_GOLDEN_FEVER_GOLD_MULTIPLIER = 2.0;
+export const ABYSS_CHALICE_COOLDOWN_REDUCTION = 0.25;
+export const ABYSS_CLEAN_RUSH_MULTIPLIER = 2.5;
+export const ABYSS_ANTI_STALL_BRICK_THRESHOLD = 12;
+export const ABYSS_ANTI_STALL_SPEED_BONUS = 1.15;
+export const ABYSS_SEISMIC_PULSE_PX = 18;
+export const ABYSS_RESONANCE_BLAST_RADIUS_PX = 82;
 
 // =========================================================================
-// CONTINUOUS ABYSS DESCENT & CLOSED-POOL BOSS ROSTER (ZERO WAVES!)
+// TYPES & SNAPSHOT INTERFACES
 // =========================================================================
 
 export interface AbyssBossEntry {
@@ -220,6 +64,108 @@ export interface AbyssBossEntry {
   isFinalBoss: boolean;
   boss: BossConfig;
 }
+
+export interface AbyssCampaignBossPool {
+  subBosses: AbyssBossEntry[];
+  finalBosses: AbyssBossEntry[];
+  allUnlocked: AbyssBossEntry[];
+  totalPossible: number;
+}
+
+export interface AbyssProgressSummary {
+  /** Always true: free entry into Abyss with zero star gates */
+  unlocked: boolean;
+  bestDepthMeters: number;
+  bossPool: AbyssCampaignBossPool;
+}
+
+export type AbyssEncounterKind = 'sub_boss' | 'final_boss' | 'dual_sub_boss';
+
+export interface AbyssEncounterDeckState {
+  encounterCount: number;
+  post150EncounterCount: number;
+  lastBossIds: string[];
+}
+
+export interface AbyssEncounterSelection {
+  kind: AbyssEncounterKind;
+  bosses: AbyssBossEntry[];
+  nextState: AbyssEncounterDeckState;
+}
+
+export interface AbyssPacingSnapshot {
+  tierBracket: '0_1m30' | '1m30_3m30' | '3m30_6m' | '6m_9m' | '9m_plus';
+  baseSpeedPx: number;
+  effectiveSpeedPx: number;
+  microBreatherSec: number;
+  microBreatherIntervalSec: number;
+  seismicIntervalSec: number | null;
+  seismicDropPx: number;
+  directionalShieldsEnabled: boolean;
+  hpMultiplier: number;
+  timeGoldMultiplier: number;
+  antiStallActive: boolean;
+  cleanRushActive: boolean;
+}
+
+export type AbyssTreasureKind =
+  | 'abyss_amber'
+  | 'abyss_ingot'
+  | 'abyss_chalice'
+  | 'abyss_crown';
+
+export interface AbyssExclusiveDropDef {
+  kind: AbyssTreasureKind;
+  name: string;
+  rarity: 'comum' | 'incomum' | 'raro' | 'lendario';
+  baseGold: number;
+  dropChance: number;
+  color: string;
+  accent: string;
+  radius: number;
+  specialEffect?: 'cooldown_minus_25' | 'golden_fever_8s';
+}
+
+export interface AbyssEmbeddedLootSpawn {
+  x: number;
+  y: number;
+  kind: LootKind;
+  amount: number;
+  color: string;
+}
+
+export interface AbyssRowGeneratorState {
+  /** Columns reserved vertically by a `2x2` Resonance Core spawned on the immediately lower row */
+  reservedUpperCols: Set<number>;
+  /** Cached transformation per 8-row sculpture block */
+  sculptureSeed: number;
+  currentSculptureBlock: number;
+  flipX: boolean;
+  shiftCols: number;
+  diagonalCutDir: -1 | 0 | 1;
+  voidCol: number;
+}
+
+export interface AbyssGeneratedRow {
+  bricks: Brick[];
+  embeddedLoot: AbyssEmbeddedLootSpawn[];
+  patternId: string;
+}
+
+export interface AbyssAtmospherePalette {
+  biomeName: string;
+  skyTop: string;
+  skyMid: string;
+  skyBottom: string;
+  glow: string;
+  particleColor: string;
+  cloud: string;
+  pillar: string;
+}
+
+// =========================================================================
+// COMPLETE CAMPAIGN BOSS ROSTER (FILTERED AT RUNTIME BY REAL SAVE PROGRESS)
+// =========================================================================
 
 export const ABYSS_SUB_BOSS_ROSTER: AbyssBossEntry[] = [
   // Pantheon I — Greece
@@ -455,68 +401,355 @@ export const ABYSS_FINAL_BOSS_ROSTER: AbyssBossEntry[] = [
   },
 ];
 
-export interface AbyssCadenceParams {
-  moveSpeedPx: number;
-  moveDurationSec: number;
-  pauseDurationSec: number;
-  difficultyProgress: number;
+// =========================================================================
+// 1. DYNAMIC ANTI-BYPASS CAMPAIGN BOSS POOL & FREE-ENTRY HUB LABELS
+// =========================================================================
+
+export function getBestAbyssDepthMeters(save: SaveData): number {
+  const rec = save.abyssBestWaveByTier;
+  if (!rec) return 0;
+  let best = 0;
+  for (const val of Object.values(rec)) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > best) {
+      best = Math.floor(val);
+    }
+  }
+  return best;
 }
 
 /**
- * Cadência Survivor lenta com pausas generosas e aumento bem gradual de dificuldade:
- * - Início (0s): pausa ampla (5.2s) e descida lenta (4.8 px/s * tier) — confortável para chegar aos chefes!
- * - Evolução gradual ao longo de ~8 minutos (0s -> 480s): pausas encurtam suavemente até 1.7s
- *   e a velocidade sobe aos poucos até 16.5 px/s (* tier).
+ * Reads live campaign save progress and returns ONLY the sub-bosses and final bosses
+ * that the player has already REACHED or DEFEATED in the campaign (strict anti-bypass!).
  */
-export function computeAbyssCadenceParams(
-  tierConfig: AbyssTierConfig,
-  elapsedSec: number
-): AbyssCadenceParams {
-  const sec = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
-  // Slow, satisfying survivor difficulty curve over 480 seconds (8 minutes)
-  const t = Math.min(1, sec / 480);
-  const eased = Math.pow(t, 1.15);
+export function buildCampaignBossPool(
+  save: SaveData,
+  allWorlds: WorldDef[]
+): AbyssCampaignBossPool {
+  const worldMap = new Map<string, WorldDef>();
+  for (const w of allWorlds) {
+    worldMap.set(w.id, w);
+  }
 
-  const baseSpeed = 4.8 + (16.5 - 4.8) * eased;
-  const moveSpeedPx = Number((baseSpeed * tierConfig.descentSpeedMultiplier).toFixed(2));
-  const moveDurationSec = Number((1.9 + 0.85 * eased).toFixed(2));
-  const pauseDurationSec = Number(
-    Math.max(1.7, (5.2 - 3.5 * eased) / Math.sqrt(tierConfig.descentSpeedMultiplier)).toFixed(2)
-  );
+  const isBossEligible = (entry: AbyssBossEntry): boolean => {
+    const world = worldMap.get(entry.pantheonId);
+    if (!world) return false;
+    // Defeated boss in save always counts
+    if (save.stages?.[entry.id]?.completed) return true;
+    // Reached boss in an unlocked pantheon (playable node along the map path)
+    if (!isWorldUnlocked(save, world, allWorlds)) return false;
+    return isStagePlayable(save, world, entry.id);
+  };
+
+  const subBosses = ABYSS_SUB_BOSS_ROSTER.filter(isBossEligible);
+  const finalBosses = ABYSS_FINAL_BOSS_ROSTER.filter(isBossEligible);
 
   return {
-    moveSpeedPx,
-    moveDurationSec,
-    pauseDurationSec,
-    difficultyProgress: Number(eased.toFixed(3)),
+    subBosses,
+    finalBosses,
+    allUnlocked: [...subBosses, ...finalBosses],
+    totalPossible: ABYSS_SUB_BOSS_ROSTER.length + ABYSS_FINAL_BOSS_ROSTER.length,
+  };
+}
+
+export function getAbyssHubLabel(
+  save: SaveData,
+  allWorlds: WorldDef[]
+): {
+  unlocked: boolean;
+  title: string;
+  subtitle: string;
+  bestDepthMeters: number;
+  unlockedBossCount: number;
+} {
+  const bestDepthMeters = getBestAbyssDepthMeters(save);
+  const pool = buildCampaignBossPool(save, allWorlds);
+  const bossCount = pool.allUnlocked.length;
+  const bossText =
+    bossCount === 0
+      ? 'Entrada Livre • Sobrevivência'
+      : `${bossCount} mestre${bossCount > 1 ? 's' : ''} na piscina`;
+
+  return {
+    unlocked: true,
+    title: bestDepthMeters > 0 ? `ABISMO • RECORDE ${bestDepthMeters}m` : 'ABISMO INFINITO',
+    subtitle: bestDepthMeters > 0 ? `Entrada Livre • ${bossText}` : `Entrada Livre • ${bossText}`,
+    bestDepthMeters,
+    unlockedBossCount: bossCount,
   };
 }
 
 // =========================================================================
-// EXCLUSIVE ABYSS TREASURE DROPS (Higher Gold = Higher Rarity!)
+// 2. WEIGHTED ENCOUNTER DECK (NO FIXED 2+1 CYCLE, NO CONSECUTIVE REPEATS)
 // =========================================================================
 
-export type AbyssTreasureKind = 'abyss_ingot' | 'abyss_chalice' | 'abyss_crown';
+export function createInitialEncounterDeckState(): AbyssEncounterDeckState {
+  return {
+    encounterCount: 0,
+    post150EncounterCount: 0,
+    lastBossIds: [],
+  };
+}
 
-export interface AbyssExclusiveDropDef {
-  kind: AbyssTreasureKind;
-  name: string;
-  rarity: 'incomum' | 'raro' | 'lendario';
-  baseGold: number;
-  /** Per-brick drop probability (strictly decreases as baseGold increases!) */
-  dropChance: number;
-  color: string;
-  accent: string;
-  radius: number;
+/** Rolls next asymmetric boss encounter interval between 30m and 44m (inclusive) */
+export function rollNextEncounterDepthGapM(rng: () => number = Math.random): number {
+  const span = ABYSS_ENCOUNTER_GAP_MAX_M - ABYSS_ENCOUNTER_GAP_MIN_M + 1;
+  return ABYSS_ENCOUNTER_GAP_MIN_M + Math.min(span - 1, Math.floor(rng() * span));
+}
+
+function pickExcludingRecent(
+  candidates: AbyssBossEntry[],
+  lastIds: string[],
+  rng: () => number
+): AbyssBossEntry | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+  const lastSet = new Set(lastIds);
+  const fresh = candidates.filter((b) => !lastSet.has(b.id));
+  const pool = fresh.length > 0 ? fresh : candidates;
+  return pool[Math.floor(rng() * pool.length) % pool.length];
+}
+
+function pickDualSubBossPair(
+  subBosses: AbyssBossEntry[],
+  lastIds: string[],
+  rng: () => number
+): [AbyssBossEntry, AbyssBossEntry] | null {
+  if (subBosses.length < 2) return null;
+  const first = pickExcludingRecent(subBosses, lastIds, rng);
+  if (!first) return null;
+
+  const remaining = subBosses.filter((b) => b.id !== first.id);
+  const lastSet = new Set(lastIds);
+
+  // Strongly prefer a second sub-boss from a DIFFERENT pantheon (and not just seen!)
+  const crossPantheonFresh = remaining.filter(
+    (b) => b.pantheonId !== first.pantheonId && !lastSet.has(b.id)
+  );
+  const crossPantheonAny = remaining.filter((b) => b.pantheonId !== first.pantheonId);
+  const samePantheonFresh = remaining.filter((b) => !lastSet.has(b.id));
+
+  const secondPool =
+    crossPantheonFresh.length > 0
+      ? crossPantheonFresh
+      : crossPantheonAny.length > 0
+        ? crossPantheonAny
+        : samePantheonFresh.length > 0
+          ? samePantheonFresh
+          : remaining;
+
+  const second = secondPool[Math.floor(rng() * secondPool.length) % secondPool.length];
+  return [first, second];
+}
+
+/**
+ * Weighted Abyss Encounter Deck:
+ * - At 25m (encounter #1): guaranteed Sub-Boss from unlocked campaign pool.
+ * - After 150m: every 4th post-150m encounter summons a Dual Sub-Boss event if >= 2 sub-bosses are unlocked
+ *   (preferring distinct pantheons).
+ * - Otherwise: 65% Sub-Boss / 35% Final Boss (strictly from campaign-unlocked bosses; never repeats consecutively).
+ */
+export function pickNextAbyssEncounter(
+  pool: AbyssCampaignBossPool,
+  state: AbyssEncounterDeckState,
+  depthMeters: number,
+  rng: () => number = Math.random
+): AbyssEncounterSelection | null {
+  if (pool.allUnlocked.length === 0) return null;
+
+  const nextEncounterNum = state.encounterCount + 1;
+  const nextPost150 =
+    depthMeters >= ABYSS_DUAL_EVENT_MIN_DEPTH_M
+      ? state.post150EncounterCount + 1
+      : state.post150EncounterCount;
+
+  // 1) First encounter at 25m: guaranteed Sub-Boss (fallback to Final Boss only if sub-boss pool is empty)
+  if (state.encounterCount === 0) {
+    const first =
+      pickExcludingRecent(pool.subBosses, state.lastBossIds, rng) ??
+      pickExcludingRecent(pool.finalBosses, state.lastBossIds, rng);
+    if (!first) return null;
+    return {
+      kind: first.isFinalBoss ? 'final_boss' : 'sub_boss',
+      bosses: [first],
+      nextState: {
+        encounterCount: nextEncounterNum,
+        post150EncounterCount: nextPost150,
+        lastBossIds: [first.id],
+      },
+    };
+  }
+
+  // 2) Dual Sub-Boss event after 150m (every 4th encounter past 150m, if >= 2 sub-bosses unlocked)
+  if (
+    depthMeters >= ABYSS_DUAL_EVENT_MIN_DEPTH_M &&
+    nextPost150 % ABYSS_DUAL_EVENT_EVERY_N === 0 &&
+    pool.subBosses.length >= 2
+  ) {
+    const pair = pickDualSubBossPair(pool.subBosses, state.lastBossIds, rng);
+    if (pair) {
+      return {
+        kind: 'dual_sub_boss',
+        bosses: [pair[0], pair[1]],
+        nextState: {
+          encounterCount: nextEncounterNum,
+          post150EncounterCount: nextPost150,
+          lastBossIds: [pair[0].id, pair[1].id],
+        },
+      };
+    }
+  }
+
+  // 3) Weighted deck: 65% Sub-Boss / 35% Final Boss
+  const wantSub = rng() < ABYSS_SUB_BOSS_WEIGHT;
+  let chosen: AbyssBossEntry | null = null;
+  if (wantSub) {
+    chosen =
+      pickExcludingRecent(pool.subBosses, state.lastBossIds, rng) ??
+      pickExcludingRecent(pool.finalBosses, state.lastBossIds, rng);
+  } else {
+    chosen =
+      pickExcludingRecent(pool.finalBosses, state.lastBossIds, rng) ??
+      pickExcludingRecent(pool.subBosses, state.lastBossIds, rng);
+  }
+
+  if (!chosen) return null;
+
+  return {
+    kind: chosen.isFinalBoss ? 'final_boss' : 'sub_boss',
+    bosses: [chosen],
+    nextState: {
+      encounterCount: nextEncounterNum,
+      post150EncounterCount: nextPost150,
+      lastBossIds: [chosen.id],
+    },
+  };
+}
+
+// =========================================================================
+// 3. CONTINUOUS TIME & DEPTH PACING + SEISMIC PULSES + CLEAN RUSH
+// =========================================================================
+
+/**
+ * Time-based continuous survivor pacing curve (replaces fixed Tier multipliers & rigid pauses):
+ * - 0:00-1:30:  5.5 px/s, micro-breathers 2.8s, HP 1.00x, Gold 1.00x
+ * - 1:30-3:30:  8.5 px/s, no fixed pause (+15% anti-stall if <12 bricks), HP 1.35x, Gold 1.35x
+ * - 3:30-6:00: 12.0 px/s, seismic pulse 18px / 25s, HP 1.85x, Gold 1.80x
+ * - 6:00-9:00: 15.5 px/s, seismic pulse 18px / 18s + directional shields, HP 2.50x, Gold 2.40x
+ * - 9:00+:     infinite scaling (+1.2 px/s & +0.30x Gold per extra minute)
+ * - Clean Rush: if >80% of arena is cleared (`activeBrickCount <= clearRushThreshold`), speed x2.5!
+ */
+export function computeAbyssPacing(
+  elapsedSec: number,
+  activeBrickCount = 30,
+  cleanRushActive = false
+): AbyssPacingSnapshot {
+  const sec = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
+
+  let tierBracket: AbyssPacingSnapshot['tierBracket'];
+  let baseSpeedPx: number;
+  let microBreatherSec = 0;
+  let microBreatherIntervalSec = 0;
+  let seismicIntervalSec: number | null = null;
+  let directionalShieldsEnabled = false;
+  let hpMultiplier: number;
+  let timeGoldMultiplier: number;
+
+  if (sec < 90) {
+    tierBracket = '0_1m30';
+    baseSpeedPx = 5.5;
+    microBreatherSec = 2.8;
+    microBreatherIntervalSec = 7.5;
+    hpMultiplier = 1.0;
+    timeGoldMultiplier = 1.0;
+  } else if (sec < 210) {
+    tierBracket = '1m30_3m30';
+    baseSpeedPx = 8.5;
+    hpMultiplier = 1.35;
+    timeGoldMultiplier = 1.35;
+  } else if (sec < 360) {
+    tierBracket = '3m30_6m';
+    baseSpeedPx = 12.0;
+    seismicIntervalSec = 25;
+    hpMultiplier = 1.85;
+    timeGoldMultiplier = 1.8;
+  } else if (sec < 540) {
+    tierBracket = '6m_9m';
+    baseSpeedPx = 15.5;
+    seismicIntervalSec = 18;
+    directionalShieldsEnabled = true;
+    hpMultiplier = 2.5;
+    timeGoldMultiplier = 2.4;
+  } else {
+    tierBracket = '9m_plus';
+    const extraMinutes = (sec - 540) / 60;
+    baseSpeedPx = Number((15.5 + extraMinutes * 1.2).toFixed(2));
+    seismicIntervalSec = Math.max(12, Number((18 - Math.floor(extraMinutes) * 0.6).toFixed(1)));
+    directionalShieldsEnabled = true;
+    hpMultiplier = Number((2.5 + extraMinutes * 0.35).toFixed(2));
+    timeGoldMultiplier = Number((2.4 + extraMinutes * 0.3).toFixed(2));
+  }
+
+  const antiStallActive = sec >= 90 && activeBrickCount < ABYSS_ANTI_STALL_BRICK_THRESHOLD;
+  let effectiveSpeedPx = baseSpeedPx;
+  if (antiStallActive) {
+    effectiveSpeedPx *= ABYSS_ANTI_STALL_SPEED_BONUS;
+  }
+  if (cleanRushActive) {
+    effectiveSpeedPx *= ABYSS_CLEAN_RUSH_MULTIPLIER;
+  }
+
+  return {
+    tierBracket,
+    baseSpeedPx,
+    effectiveSpeedPx: Number(effectiveSpeedPx.toFixed(2)),
+    microBreatherSec,
+    microBreatherIntervalSec,
+    seismicIntervalSec,
+    seismicDropPx: seismicIntervalSec !== null ? ABYSS_SEISMIC_PULSE_PX : 0,
+    directionalShieldsEnabled,
+    hpMultiplier,
+    timeGoldMultiplier,
+    antiStallActive,
+    cleanRushActive,
+  };
+}
+
+// =========================================================================
+// 4. SCALABLE GOLD ECONOMY & 4 EXCLUSIVE ABYSS RELICS
+// =========================================================================
+
+/**
+ * Combined Abyss Gold Multiplier:
+ * `timeGoldMultiplier(elapsedSec) * (1 + 0.15 * bossesDefeated) * (goldenFever ? 2.0 : 1.0)`
+ */
+export function computeAbyssGoldMultiplier(
+  elapsedSec: number,
+  bossesDefeated: number,
+  goldenFeverActive = false
+): number {
+  const pacing = computeAbyssPacing(elapsedSec);
+  const bossBonus = 1 + Math.max(0, Math.floor(bossesDefeated)) * ABYSS_BOSS_GOLD_BONUS_STEP;
+  const feverMult = goldenFeverActive ? ABYSS_GOLDEN_FEVER_GOLD_MULTIPLIER : 1.0;
+  return Number((pacing.timeGoldMultiplier * bossBonus * feverMult).toFixed(3));
 }
 
 export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
   {
+    kind: 'abyss_amber',
+    name: 'Fragmento de Âmbar',
+    rarity: 'comum',
+    baseGold: 6,
+    dropChance: 0.032,
+    color: '#F59E0B',
+    accent: '#FEF08A',
+    radius: 8.5,
+  },
+  {
     kind: 'abyss_ingot',
     name: 'Lingote Dourado',
     rarity: 'incomum',
-    baseGold: 15,
-    dropChance: 0.018,
+    baseGold: 18,
+    dropChance: 0.016,
     color: '#F5C542',
     accent: '#FFF3B0',
     radius: 10,
@@ -525,21 +758,23 @@ export const ABYSS_EXCLUSIVE_DROPS: AbyssExclusiveDropDef[] = [
     kind: 'abyss_chalice',
     name: 'Cálice do Abismo',
     rarity: 'raro',
-    baseGold: 40,
+    baseGold: 45,
     dropChance: 0.0045,
     color: '#38BDF8',
     accent: '#F5C542',
     radius: 11,
+    specialEffect: 'cooldown_minus_25',
   },
   {
     kind: 'abyss_crown',
     name: 'Coroa Divina',
     rarity: 'lendario',
-    baseGold: 100,
-    dropChance: 0.0006,
+    baseGold: 120,
+    dropChance: 0.0008,
     color: '#A855F7',
     accent: '#FFD954',
     radius: 12.5,
+    specialEffect: 'golden_fever_8s',
   },
 ];
 
@@ -548,15 +783,14 @@ export function getAbyssDropDef(kind: string): AbyssExclusiveDropDef | undefined
 }
 
 /**
- * Rolls for an exclusive Abyss gold treasure drop when breaking a brick in Abyss mode.
- * Rarest highest-value treasures are evaluated first in cumulative probability bands.
+ * Rolls for an exclusive Abyss treasure drop when breaking a brick.
+ * Evaluated rarest -> most common so cumulative bands never overlap.
  */
 export function rollAbyssExclusiveDrop(
   rng: () => number = Math.random
 ): AbyssExclusiveDropDef | null {
   const r = rng();
   let acc = 0;
-  // Ordered rarest -> most common so cumulative buckets never overlap
   for (let i = ABYSS_EXCLUSIVE_DROPS.length - 1; i >= 0; i--) {
     const def = ABYSS_EXCLUSIVE_DROPS[i];
     acc += def.dropChance;
@@ -567,39 +801,17 @@ export function rollAbyssExclusiveDrop(
   return null;
 }
 
-/**
- * Velocidade contínua de descida durante cada janela ativa (px/s):
- * Começa lenta e vai acelerando gradualmente com o tempo de descida.
- */
-export function computeAbyssContinuousSpeedPx(
-  tierConfig: AbyssTierConfig,
-  elapsedDescentSec: number
-): number {
-  return computeAbyssCadenceParams(tierConfig, elapsedDescentSec).moveSpeedPx;
-}
-
-export function pickAbyssBossForTier(
-  tierConfig: AbyssTierConfig,
-  encounterIndex: number,
-  rng: () => number = Math.random
-): AbyssBossEntry {
-  const isFinal = encounterIndex > 0 && encounterIndex % 3 === 0;
-  const roster = isFinal ? ABYSS_FINAL_BOSS_ROSTER : ABYSS_SUB_BOSS_ROSTER;
-  const pool = buildBossPoolForTier(tierConfig.tier, roster);
-  return pool[Math.floor(rng() * pool.length)] ?? pool[0];
-}
+// =========================================================================
+// 5. ASYMMETRIC BRICK-BOND ARCHITECTURE & TRANSFORMED SCULPTURES
+// =========================================================================
 
 export interface AbyssSculptedPattern {
   id: string;
   name: string;
-  /** Top-to-bottom 11-column rows: M=Marble(blue), B=Bronze(gold), R=Relic(bright gold), E=Explosive(crimson), .=sculpted cutout */
+  /** Top-to-bottom 11-column rows: M=Marble, B=Bronze, R=Relic, E=Explosive, .=void */
   rows: string[];
 }
 
-/**
- * 8 figuras mitológicas e geométricas esculpidas em blocos (11 colunas, alta densidade sem monotonia, ZERO obsidian!).
- * Cada padrão é separado por uma faixa ornamental para formar uma muralha esculpida contínua.
- */
 export const ABYSS_SCULPTED_PATTERNS: AbyssSculptedPattern[] = [
   {
     id: 'olympus_temple',
@@ -715,62 +927,188 @@ export const ABYSS_SCULPTED_PATTERNS: AbyssSculptedPattern[] = [
   },
 ];
 
-/**
- * Resolve qual linha esculpida corresponde ao índice `rowIndex` (0 = fileira mais baixa da figura,
- * entrando de baixo para cima no topo da tela para que cada figura desça na orientação correta!).
- */
-export function getSculptedRowSpec(rowIndex: number): {
-  patternId: string;
-  patternRow: string;
-} {
-  const safeIdx = Math.max(0, Math.floor(rowIndex));
-  const patternBlockHeight = 8;
-  const patternNumber = Math.floor(safeIdx / patternBlockHeight);
-  const offsetInPattern = safeIdx % patternBlockHeight;
-  const pattern = ABYSS_SCULPTED_PATTERNS[patternNumber % ABYSS_SCULPTED_PATTERNS.length];
-  // Feed rows from bottom of the artwork to top so the sculpture emerges right-side up from the top edge!
-  const rowFromBottom = pattern.rows.length - 1 - (offsetInPattern % pattern.rows.length);
+export function createAbyssRowGeneratorState(seed = Math.floor(Math.random() * 100000)): AbyssRowGeneratorState {
   return {
-    patternId: pattern.id,
-    patternRow: pattern.rows[rowFromBottom] ?? 'BBBBBBBBBBB',
+    reservedUpperCols: new Set<number>(),
+    sculptureSeed: seed,
+    currentSculptureBlock: -1,
+    flipX: false,
+    shiftCols: 0,
+    diagonalCutDir: 0,
+    voidCol: 5,
   };
 }
 
-/**
- * Gera uma fileira esculpida de blocos para a descida contínua do Abismo.
- * Nunca insere blocos `obsidian` inquebráveis para evitar derrota inevitável ao atingir o paddle.
- */
-export function buildAbyssContinuousRow(
-  tierConfig: AbyssTierConfig,
+function refreshSculptureTransform(
+  state: AbyssRowGeneratorState,
+  sculptureBlock: number,
+  rng: () => number
+): void {
+  if (state.currentSculptureBlock === sculptureBlock) return;
+  state.currentSculptureBlock = sculptureBlock;
+  state.flipX = rng() < 0.5;
+  state.shiftCols = Math.floor(rng() * 5) - 2; // -2..+2 asymmetric lateral shift
+  const cutRoll = rng();
+  state.diagonalCutDir = cutRoll < 0.34 ? -1 : cutRoll < 0.68 ? 1 : 0;
+  state.voidCol = 2 + Math.floor(rng() * (ABYSS_UNIT_COLS - 4));
+}
+
+export function getTransformedSculptedRow(
   rowIndex: number,
+  state: AbyssRowGeneratorState,
+  rng: () => number = Math.random
+): { patternId: string; chars: string[]; hasTacticalVoidAt: number | null } {
+  const safeIdx = Math.max(0, Math.floor(rowIndex));
+  const blockH = 8;
+  const sculptureBlock = Math.floor(safeIdx / blockH);
+  const offsetInBlock = safeIdx % blockH;
+
+  refreshSculptureTransform(state, sculptureBlock, rng);
+
+  const patternIdx =
+    (sculptureBlock + (state.sculptureSeed % ABYSS_SCULPTED_PATTERNS.length)) %
+    ABYSS_SCULPTED_PATTERNS.length;
+  const pattern = ABYSS_SCULPTED_PATTERNS[patternIdx];
+  const rowFromBottom = pattern.rows.length - 1 - (offsetInBlock % pattern.rows.length);
+  const raw = (pattern.rows[rowFromBottom] ?? 'BBBBBBBBBBB').padEnd(ABYSS_UNIT_COLS, '.');
+
+  let chars = raw.slice(0, ABYSS_UNIT_COLS).split('');
+
+  // 1) Horizontal mirror
+  if (state.flipX) {
+    chars = chars.reverse();
+  }
+
+  // 2) Asymmetric circular lateral shift
+  if (state.shiftCols !== 0) {
+    const shifted = new Array<string>(ABYSS_UNIT_COLS);
+    for (let c = 0; c < ABYSS_UNIT_COLS; c++) {
+      const dst = ((c + state.shiftCols) % ABYSS_UNIT_COLS + ABYSS_UNIT_COLS) % ABYSS_UNIT_COLS;
+      shifted[dst] = chars[c];
+    }
+    chars = shifted;
+  }
+
+  // 3) Diagonal shear / slash cutout across the sculpture for crisp bank-shot lanes
+  if (state.diagonalCutDir !== 0) {
+    const slashCol =
+      state.diagonalCutDir > 0
+        ? (offsetInBlock + 2) % ABYSS_UNIT_COLS
+        : (ABYSS_UNIT_COLS - 2 - offsetInBlock + ABYSS_UNIT_COLS) % ABYSS_UNIT_COLS;
+    chars[slashCol] = '.';
+  }
+
+  // 4) Tactical internal void pocket (rows 3..4 of each sculpture) holding internal coins/relics!
+  let hasTacticalVoidAt: number | null = null;
+  if (offsetInBlock === 3 || offsetInBlock === 4) {
+    const vc = state.voidCol;
+    chars[vc] = '.';
+    if (vc + 1 < ABYSS_UNIT_COLS) chars[vc + 1] = '.';
+    if (offsetInBlock === 3) {
+      hasTacticalVoidAt = vc;
+    }
+  }
+
+  return { patternId: pattern.id, chars, hasTacticalVoidAt };
+}
+
+/**
+ * Generates one asymmetric Brick-Bond row for the Abyss:
+ * - Odd rows staggered horizontally by `+0.5 * unitWidth` (breaking the rigid 11-col grid!).
+ * - Mixed brick footprints: `1x1` normal, `2x1` Runic Monolith (~2.4x HP), `2x2` Resonance Core (rare, explodes neighbors!).
+ * - Transformed sculpted patterns with tactical internal voids containing Drachmas / relics.
+ * - Directional shield faces enabled from `6:00+` (`elapsedSec >= 360`).
+ * - ZERO unbreakable obsidian (`O`) bricks!
+ */
+export function buildAsymmetricAbyssRow(
+  rowIndex: number,
+  elapsedSec: number,
   depthMeters: number,
   y: number,
   arenaWidth: number,
+  genState: AbyssRowGeneratorState,
   nextId: () => number,
-  _rng: () => number = Math.random
-): Brick[] {
+  rng: () => number = Math.random
+): AbyssGeneratedRow {
   const sidePad = 14;
   const gap = 3;
-  const cols = ABYSS_COLS;
-  const brickW = (arenaWidth - sidePad * 2 - gap * (cols - 1)) / cols;
+  const usableW = arenaWidth - sidePad * 2;
+  const unitW = (usableW - gap * (ABYSS_UNIT_COLS - 1)) / ABYSS_UNIT_COLS;
   const brickH = ABYSS_BRICK_HEIGHT_PX;
+  const isOddRow = rowIndex % 2 === 1;
+  const halfOffsetX = isOddRow ? unitW * 0.5 : 0;
+  const colLimit = isOddRow ? ABYSS_UNIT_COLS - 1 : ABYSS_UNIT_COLS;
 
-  const { patternRow } = getSculptedRowSpec(rowIndex);
-  const depthFactor = 1 + Math.min(1.25, Math.floor(depthMeters / 70) * 0.14);
-  const hpMult = tierConfig.blockHpMultiplier * depthFactor;
+  const pacing = computeAbyssPacing(elapsedSec);
+  const depthFactor = 1 + Math.min(1.1, Math.floor(depthMeters / 90) * 0.12);
+  const hpMult = pacing.hpMultiplier * depthFactor;
+
+  const { patternId, chars, hasTacticalVoidAt } = getTransformedSculptedRow(rowIndex, genState, rng);
+
+  // Columns already occupied by a `2x2` brick extending upward from the previous row
+  const blockedCols = genState.reservedUpperCols;
+  const nextReservedUpper = new Set<number>();
 
   const bricks: Brick[] = [];
-  for (let c = 0; c < cols; c++) {
-    const ch = patternRow[c] ?? '.';
-    if (ch === '.' || ch === ' ') continue;
+  const embeddedLoot: AbyssEmbeddedLootSpawn[] = [];
+
+  // Spawn embedded coins/relic inside the sculpture's tactical void pocket
+  if (hasTacticalVoidAt !== null && hasTacticalVoidAt < colLimit) {
+    const vx = sidePad + halfOffsetX + hasTacticalVoidAt * (unitW + gap) + unitW;
+    const isRelicPocket = rng() < 0.28;
+    embeddedLoot.push({
+      x: Math.min(arenaWidth - sidePad - 12, Math.max(sidePad + 12, vx)),
+      y: y + brickH * 0.5,
+      kind: isRelicPocket ? 'ether' : 'drachma',
+      amount: isRelicPocket ? 10 : 5,
+      color: isRelicPocket ? '#7DE8FF' : '#F5C542',
+    });
+  }
+
+  let c = 0;
+  while (c < colLimit) {
+    const ch = chars[c] ?? '.';
+    if (ch === '.' || ch === ' ' || blockedCols.has(c)) {
+      c += 1;
+      continue;
+    }
+
+    const bx = sidePad + halfOffsetX + c * (unitW + gap);
+    const canSpan2 =
+      c + 1 < colLimit &&
+      (chars[c + 1] ?? '.') !== '.' &&
+      !blockedCols.has(c + 1);
+
+    // Roll rare 2x2 Resonance Core (~5.5% when spanning 2 cols on valid rows) or 2x1 Runic Monolith (~16%)
+    const sizeRoll = rng();
+    let brickSize: '1x1' | '2x1' | '2x2' = '1x1';
+    if (canSpan2 && rowIndex >= 2 && sizeRoll < 0.055) {
+      brickSize = '2x2';
+    } else if (canSpan2 && sizeRoll < 0.22) {
+      brickSize = '2x1';
+    }
 
     let kind: BrickKind = 'marble';
     let baseHp = 1;
-    let color = '#1E3A68';
+    let color = '#1E3156';
     let accent = '#7DE8FF';
     let points = 130;
 
-    if (ch === 'E') {
+    if (brickSize === '2x2') {
+      // 2x2 Resonance Core: explodes adjacent bricks & yields bonus Drachmas on shatter!
+      kind = 'relic';
+      baseHp = 2.8;
+      color = '#3B1E6B';
+      accent = '#F5C542';
+      points = 420;
+    } else if (brickSize === '2x1') {
+      // 2x1 Runic Monolith (~2.4x HP!)
+      kind = 'bronze';
+      baseHp = 2.4;
+      color = '#4F3518';
+      accent = '#FFD97A';
+      points = 290;
+    } else if (ch === 'E') {
       kind = 'explosive';
       baseHp = 1;
       color = '#581522';
@@ -788,26 +1126,37 @@ export function buildAbyssContinuousRow(
       color = '#523A18';
       accent = '#F5C542';
       points = 180;
-    } else {
-      // 'M' — Ice-sapphire sculpted marble
-      kind = 'marble';
-      baseHp = 1;
-      color = '#1E3156';
-      accent = '#7DE8FF';
-      points = 130;
     }
 
     const scaledHp =
-      kind === 'explosive' ? 1 : Math.max(1, Math.min(5, Math.round(baseHp * hpMult)));
+      kind === 'explosive'
+        ? 1
+        : Math.max(1, Math.min(14, Math.round(baseHp * hpMult)));
+
+    const width = brickSize === '1x1' ? unitW : unitW * 2 + gap;
+    const height = brickSize === '2x2' ? brickH * 2 + gap : brickH;
+    const by = brickSize === '2x2' ? y - (brickH + gap) : y;
+
+    // Directional energy shield face (active from 6:00+ on ~15% of non-explosive 1x1/2x1 bricks!)
+    let directionalShield: DirectionalShieldSide | undefined;
+    if (
+      pacing.directionalShieldsEnabled &&
+      kind !== 'explosive' &&
+      brickSize !== '2x2' &&
+      rng() < 0.15
+    ) {
+      const sides: DirectionalShieldSide[] = ['bottom', 'left', 'right'];
+      directionalShield = sides[Math.floor(rng() * sides.length)];
+    }
 
     bricks.push({
       id: nextId(),
       col: c,
       row: rowIndex,
-      x: sidePad + c * (brickW + gap),
-      y,
-      width: brickW,
-      height: brickH,
+      x: bx,
+      y: by,
+      width,
+      height,
       kind,
       hp: scaledHp,
       maxHp: scaledHp,
@@ -815,56 +1164,103 @@ export function buildAbyssContinuousRow(
       accent,
       points,
       hitFlash: 0,
+      brickSize,
+      directionalShield,
     });
+
+    if (brickSize === '2x2') {
+      nextReservedUpper.add(c);
+      nextReservedUpper.add(c + 1);
+      c += 2;
+    } else if (brickSize === '2x1') {
+      c += 2;
+    } else {
+      c += 1;
+    }
   }
 
-  return bricks;
+  genState.reservedUpperCols = nextReservedUpper;
+
+  return { bricks, embeddedLoot, patternId };
 }
 
-export function buildAbyssBaseLevelDef(tierConfig: AbyssTierConfig): LevelDef {
-  const palette: LevelDef['palette'] =
-    tierConfig.tier === 3
-      ? {
-          skyTop: '#060A18',
-          skyMid: '#0B132B',
-          skyBottom: '#171C3B',
-          glow: 'rgba(139, 92, 246, 0.22)',
-          cloud: 'rgba(125, 232, 255, 0.12)',
-          pillar: '#18213D',
-        }
-      : tierConfig.tier === 2
-        ? {
-            skyTop: '#0E0A06',
-            skyMid: '#18110B',
-            skyBottom: '#26190E',
-            glow: 'rgba(245, 158, 11, 0.2)',
-            cloud: 'rgba(20, 184, 166, 0.1)',
-            pillar: '#24180F',
-          }
-        : {
-            skyTop: '#060B1A',
-            skyMid: '#0B132B',
-            skyBottom: '#132042',
-            glow: 'rgba(0, 212, 255, 0.18)',
-            cloud: 'rgba(245, 197, 66, 0.1)',
-            pillar: '#16213F',
-          };
+// =========================================================================
+// 6. DEPTH-REACTIVE ATMOSPHERE (0m -> 100m -> 250m -> 500m+)
+// =========================================================================
 
+export function getAbyssAtmosphere(depthMeters: number): AbyssAtmospherePalette {
+  const m = Math.max(0, depthMeters);
+  if (m < 100) {
+    return {
+      biomeName: 'Fosso das Estrelas',
+      skyTop: '#060C1D',
+      skyMid: '#0B132B',
+      skyBottom: '#142447',
+      glow: 'rgba(125, 232, 255, 0.24)',
+      particleColor: '#7DE8FF',
+      cloud: '#1A2D54',
+      pillar: '#355085',
+    };
+  }
+  if (m < 250) {
+    return {
+      biomeName: 'Abismo de Obsidiana',
+      skyTop: '#090720',
+      skyMid: '#130F38',
+      skyBottom: '#241852',
+      glow: 'rgba(167, 139, 250, 0.28)',
+      particleColor: '#C084FC',
+      cloud: '#241B52',
+      pillar: '#543D8A',
+    };
+  }
+  if (m < 500) {
+    return {
+      biomeName: 'Fenda do Tártaro',
+      skyTop: '#14060D',
+      skyMid: '#210A16',
+      skyBottom: '#3A1320',
+      glow: 'rgba(245, 158, 11, 0.30)',
+      particleColor: '#F59E0B',
+      cloud: '#381523',
+      pillar: '#7A352A',
+    };
+  }
   return {
-    stageId: `${tierConfig.id}_endless`,
-    id: 1,
-    blockIndex: tierConfig.tier,
-    phaseNumber: 1,
+    biomeName: 'Singularidade Primordial',
+    skyTop: '#0D0414',
+    skyMid: '#1E0924',
+    skyBottom: '#3E1C14',
+    glow: 'rgba(255, 215, 84, 0.34)',
+    particleColor: '#FFD954',
+    cloud: '#381A28',
+    pillar: '#8F5B24',
+  };
+}
+
+export function buildAbyssBaseLevelDef(): LevelDef {
+  const atmo = getAbyssAtmosphere(0);
+  return {
+    stageId: 'abyss_infinite',
+    id: 9001,
+    blockIndex: 1,
     encounterKind: 'phase',
-    worldId: tierConfig.pantheonId,
-    name: tierConfig.name,
-    subtitle: 'Descida Contínua',
-    palette,
-    ballSpeed: getPantheonBossBallSpeed() + (tierConfig.tier - 1) * 18,
-    dropChance: 0.15,
-    maxDrops: 999,
-    starThresholds: [2000, 4000, 6000],
+    worldId: 'greece',
+    name: 'Abismo Infinito',
+    subtitle: 'Descida Contínua • Entrada Livre',
+    palette: {
+      skyTop: atmo.skyTop,
+      skyMid: atmo.skyMid,
+      skyBottom: atmo.skyBottom,
+      glow: atmo.glow,
+      cloud: atmo.cloud,
+      pillar: atmo.pillar,
+    },
+    ballSpeed: getPantheonBossBallSpeed(),
+    dropChance: 0.14,
+    maxDrops: 12,
+    starThresholds: [2500, 6000, 12000],
     zeusHazard: null,
-    layout: [],
+    layout: ['...........'],
   };
 }

@@ -4002,6 +4002,21 @@ body {
   cursor: pointer;
 }
 
+.abyss-pool-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(125, 232, 255, 0.14);
+  border: 1px solid rgba(243, 213, 141, 0.45);
+  color: #f3d58d;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.abyss-pool-empty {
+  color: #98a8c7;
+  line-height: 1.4;
+}
+
 /* =========================================================
    PRE-LAUNCH PADDLE SELECTOR ARROWS (ALIGNED ON PADDLE ROW)
    ========================================================= */
