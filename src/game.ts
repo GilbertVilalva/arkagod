@@ -1856,7 +1856,7 @@ export class ArkagodEngine {
         } else {
           this.elapsedTime += dt;
           this.updateVisualParticlesOnly(dt);
-    this.atroposThread.particlePool.step(dt * 1000);
+    this.atroposThread.stepVisualDecay(dt * 1000);
         }
         this.draw();
       } catch (err) {
@@ -1962,7 +1962,7 @@ export class ArkagodEngine {
         if (this.lightningArcs[i].life <= 0) this.lightningArcs.splice(i, 1);
       }
       this.updateVisualParticlesOnly(dt);
-    this.atroposThread.particlePool.step(dt * 1000);
+    this.atroposThread.stepVisualDecay(dt * 1000);
 
       if (this.hudSyncTimer >= 0.1) {
         this.hudSyncTimer = 0;

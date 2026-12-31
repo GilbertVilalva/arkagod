@@ -133,6 +133,24 @@ export class AtroposThreadController {
     this.particlePool.reset();
   }
 
+  /**
+   * Advances ONLY the active beam/flash decay & spark pool (used during STAGE_ENDING / victory outro
+   * so the fatal last-block strike finishes fading out cleanly and never freezes on screen!).
+   */
+  public stepVisualDecay(dtMs: number): void {
+    this.particlePool.step(dtMs);
+    if (this.atroposActive) {
+      this.clearTimer();
+    }
+    if (!this.vfxActive) return;
+    this.vfxElapsedMs += dtMs;
+    if (this.vfxElapsedMs >= ATROPOS_VFX_DURATION_MS) {
+      this.vfxActive = false;
+      this.vfxElapsedMs = 0;
+      this.targetBrickId = -1;
+    }
+  }
+
   private clearTimer(): void {
     this.atroposActive = false;
     this.atroposRemainingMs = ATROPOS_TIMER_DURATION_MS;

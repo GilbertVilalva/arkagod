@@ -124,6 +124,15 @@ const initialSlotRefs = ctrl.particlePool.slots.map((s) => s);
     bricks.splice(0, 1);
   });
   assert(hits === 2 && bricks.length === 0 && !ctrl.atroposActive, 'Must clear & stop once 0 destructible bricks remain');
+
+  // Simulate STAGE_ENDING calling stepVisualDecay (instead of step) -> beam/flash & sparks MUST vanish cleanly!
+  assert(ctrl.vfxActive, 'Impact fade should still be running right after fatal strike');
+  ctrl.stepVisualDecay(ATROPOS_VFX_DURATION_MS);
+  ctrl.stepVisualDecay(ATROPOS_SPARK_LIFE_MS);
+  assert(
+    !ctrl.vfxActive && ctrl.particlePool.activeCount === 0,
+    'stepVisualDecay during STAGE_ENDING must completely clear beam, flash, and sparks'
+  );
 }
 
 console.log('ALL ATROPOS THREAD (ZERO-GC, 1-2 BRICKS, 20S RECHARGE) TESTS PASSED');
