@@ -342,21 +342,22 @@ function buildPacingNumericProfile(
   const p = Math.max(1, Math.min(safeTotal, Math.round(phaseNumber)));
   const t = (p - 1) / Math.max(1, safeTotal - 1);
   const tier = getPantheonTier(worldId);
-  const onboardingScale = worldId === 'greece' && p <= 4 ? 0.2 : 1.0;
+  const onboardingScale = worldId === 'greece' && p <= 4 ? 0.55 : 1.0;
   const macro = clamp01(t * 0.78 + tier * 0.14);
 
+  // Calibrated for ~3-minute average stage duration (~145–205 total HP avg) while preserving sawtooth contrast!
   if (pacing === 'swarm') {
     return {
       archetype: pacing,
       geometryDriven,
       geometricArchetype: archetype,
       templateId,
-      targetRows: Math.min(9, Math.round(6 + macro * 2.5)),
-      minDestructibleBricks: Math.round(54 + macro * 20),
-      maxDestructibleBricks: 86,
+      targetRows: Math.min(10, Math.round(8 + macro * 2.0)),
+      minDestructibleBricks: Math.round(74 + macro * 20),
+      maxDestructibleBricks: 102,
       maxObsidian: 2,
-      armoredRatio: clamp01((0.1 + macro * 0.14) * onboardingScale),
-      heavyRatio: 0,
+      armoredRatio: clamp01((0.26 + macro * 0.1) * onboardingScale),
+      heavyRatio: clamp01((0.06 + macro * 0.06) * onboardingScale),
       fortressRatio: 0,
       mythicRatio: 0,
     };
@@ -368,14 +369,14 @@ function buildPacingNumericProfile(
       geometryDriven: true,
       geometricArchetype: archetype,
       templateId,
-      targetRows: Math.min(8, Math.round(6 + macro * 1.4)),
-      minDestructibleBricks: 24,
-      maxDestructibleBricks: 42,
+      targetRows: Math.min(10, Math.round(8 + macro * 1.8)),
+      minDestructibleBricks: Math.round(44 + macro * 12),
+      maxDestructibleBricks: 64,
       maxObsidian: Math.min(8, 5 + Math.floor(macro * 3.2)),
-      armoredRatio: clamp01((0.18 + macro * 0.26) * onboardingScale),
-      heavyRatio: clamp01(Math.max(0, macro - 0.18) * 0.22 * onboardingScale),
-      fortressRatio: clamp01(Math.max(0, macro - 0.5) * 0.12 * onboardingScale),
-      mythicRatio: 0,
+      armoredRatio: clamp01((0.36 + macro * 0.14) * onboardingScale),
+      heavyRatio: clamp01((0.2 + macro * 0.18) * onboardingScale),
+      fortressRatio: clamp01((0.08 + macro * 0.18) * onboardingScale),
+      mythicRatio: clamp01(Math.max(0, macro - 0.35) * 0.14 * onboardingScale),
     };
   }
 
@@ -385,14 +386,14 @@ function buildPacingNumericProfile(
       geometryDriven,
       geometricArchetype: archetype,
       templateId,
-      targetRows: Math.min(9, Math.round(6 + macro * 2.3)),
-      minDestructibleBricks: Math.round(40 + macro * 18),
-      maxDestructibleBricks: 68,
+      targetRows: Math.min(10, Math.round(8 + macro * 2.0)),
+      minDestructibleBricks: Math.round(64 + macro * 20),
+      maxDestructibleBricks: 92,
       maxObsidian: 5,
-      armoredRatio: clamp01((0.28 + macro * 0.28) * onboardingScale),
-      heavyRatio: clamp01((0.12 + macro * 0.24) * onboardingScale),
-      fortressRatio: clamp01(Math.max(0, macro - 0.22) * 0.24 * onboardingScale),
-      mythicRatio: clamp01(Math.max(0, macro - 0.52) * 0.15 * onboardingScale),
+      armoredRatio: clamp01((0.28 + macro * 0.12) * onboardingScale),
+      heavyRatio: clamp01((0.26 + macro * 0.12) * onboardingScale),
+      fortressRatio: clamp01((0.16 + macro * 0.18) * onboardingScale),
+      mythicRatio: clamp01((0.06 + macro * 0.18) * onboardingScale),
     };
   }
 
@@ -401,12 +402,12 @@ function buildPacingNumericProfile(
     geometryDriven,
     geometricArchetype: archetype,
     templateId,
-    targetRows: 7,
-    minDestructibleBricks: 24,
-    maxDestructibleBricks: 46,
+    targetRows: Math.min(9, Math.round(8 + macro * 1.0)),
+    minDestructibleBricks: Math.round(46 + macro * 12),
+    maxDestructibleBricks: 68,
     maxObsidian: 0,
-    armoredRatio: clamp01((0.12 + macro * 0.18) * onboardingScale),
-    heavyRatio: clamp01(Math.max(0, macro - 0.45) * 0.1 * onboardingScale),
+    armoredRatio: clamp01((0.3 + macro * 0.14) * onboardingScale),
+    heavyRatio: clamp01((0.1 + macro * 0.14) * onboardingScale),
     fortressRatio: 0,
     mythicRatio: 0,
   };
@@ -639,7 +640,26 @@ function shapeAndArmorGrid(
         if (grid[r][c] === 'O') grid[r][c] = p1;
       }
     }
+    let step = 0;
+    while (
+      grid.length < profile.targetRows &&
+      grid.length < 10 &&
+      countDestructible(grid) < profile.minDestructibleBricks
+    ) {
+      step++;
+      const rib = buildSwarmRibRow(worldId, phaseNumber, step + 1);
+      if (step % 2 === 1) grid.push(rib);
+      else grid.unshift(rib);
+    }
     let dest = countDestructible(grid);
+    for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+      for (let c = 1; c < GRID_COLS - 1 && dest < profile.minDestructibleBricks; c++) {
+        if (grid[r][c] === '.' && (grid[r][c - 1] !== '.' || grid[r][c + 1] !== '.')) {
+          grid[r][c] = (r + c) % 2 === 0 ? p1 : p2;
+          dest++;
+        }
+      }
+    }
     if (dest > profile.maxDestructibleBricks) {
       for (let r = 0; r < grid.length && dest > profile.maxDestructibleBricks; r++) {
         for (let c = 0; c < GRID_COLS && dest > profile.maxDestructibleBricks; c++) {
@@ -652,6 +672,17 @@ function shapeAndArmorGrid(
       }
     }
   } else if (profile.archetype === 'funnel') {
+    let step = 0;
+    while (
+      grid.length < profile.targetRows &&
+      grid.length < 10 &&
+      countDestructible(grid) < profile.minDestructibleBricks
+    ) {
+      step++;
+      const rib = buildSwarmRibRow(worldId, phaseNumber, step + 3);
+      if (step % 2 === 1) grid.unshift(rib);
+      else grid.push(rib);
+    }
     let dest = countDestructible(grid);
     if (dest > profile.maxDestructibleBricks) {
       for (let r = 0; r < grid.length && dest > profile.maxDestructibleBricks; r++) {
@@ -685,8 +716,8 @@ function shapeAndArmorGrid(
     let step = 0;
     while (
       grid.length < profile.targetRows &&
-      grid.length < 9 &&
-      countDestructible(grid) < profile.maxDestructibleBricks - 8
+      grid.length < 10 &&
+      countDestructible(grid) < profile.maxDestructibleBricks - 6
     ) {
       step++;
       const rib = buildSwarmRibRow(worldId, phaseNumber, step);
@@ -705,12 +736,20 @@ function shapeAndArmorGrid(
         }
       }
     }
+    for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+      for (let c = 0; c < GRID_COLS && dest < profile.minDestructibleBricks; c++) {
+        if (grid[r][c] === '.') {
+          grid[r][c] = (r + c) % 2 === 0 ? p1 : p2;
+          dest++;
+        }
+      }
+    }
   } else {
     // Fortress
     let step = 0;
     while (
       grid.length < profile.targetRows &&
-      grid.length < 9 &&
+      grid.length < 10 &&
       countDestructible(grid) < profile.minDestructibleBricks
     ) {
       step++;
@@ -722,6 +761,14 @@ function shapeAndArmorGrid(
     for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
       for (let c = 1; c < GRID_COLS - 1 && dest < profile.minDestructibleBricks; c++) {
         if (grid[r][c] === '.' && (grid[r][c - 1] !== '.' || grid[r][c + 1] !== '.')) {
+          grid[r][c] = (r + c) % 2 === 0 ? p1 : p3;
+          dest++;
+        }
+      }
+    }
+    for (let r = 0; r < grid.length && dest < profile.minDestructibleBricks; r++) {
+      for (let c = 0; c < GRID_COLS && dest < profile.minDestructibleBricks; c++) {
+        if (grid[r][c] === '.') {
           grid[r][c] = (r + c) % 2 === 0 ? p1 : p3;
           dest++;
         }
@@ -907,7 +954,7 @@ function applyComplementaryMutation(
   if (
     attempt >= 8 &&
     attempt % 3 === 0 &&
-    grid.length <= 8 &&
+    grid.length <= 9 &&
     profile.archetype !== 'breather' &&
     countDestructible(grid) + 3 <= profile.maxDestructibleBricks
   ) {
@@ -941,8 +988,8 @@ function satisfiesPacingInvariants(
 
   if (pacing === 'funnel') {
     return (
-      metrics.destructibleCount >= 22 &&
-      metrics.destructibleCount <= 44 &&
+      metrics.destructibleCount >= 40 &&
+      metrics.destructibleCount <= 68 &&
       metrics.obsidianCount >= 2
     );
   }
@@ -950,13 +997,13 @@ function satisfiesPacingInvariants(
     return (
       metrics.hp4Count === 0 &&
       metrics.hp5Count === 0 &&
-      metrics.hp1Count / Math.max(1, metrics.destructibleCount) >= 0.65
+      metrics.hp1Count / Math.max(1, metrics.destructibleCount) >= 0.48
     );
   }
   if (pacing === 'breather') {
-    return metrics.obsidianCount === 0 && metrics.destructibleCount <= 48 && metrics.destructibleCount >= 18;
+    return metrics.obsidianCount === 0 && metrics.destructibleCount <= 72 && metrics.destructibleCount >= 40;
   }
-  return metrics.destructibleCount >= 24;
+  return metrics.destructibleCount >= 52;
 }
 
 // =========================================================

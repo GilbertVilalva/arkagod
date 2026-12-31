@@ -269,14 +269,14 @@ for (const world of WORLDS_TO_CHECK) {
 
     if (pacing === 'funnel') {
       assert(
-        m.destructibleCount >= 22 && m.destructibleCount <= 44 && m.obsidianCount >= 2,
-        `${lvl.stageId} (funnel): expected 22–44 bricks & >=2 O, got ${m.destructibleCount} bricks, ${m.obsidianCount} O`
+        m.destructibleCount >= 40 && m.destructibleCount <= 68 && m.obsidianCount >= 2,
+        `${lvl.stageId} (funnel): expected 40–68 bricks & >=2 O, got ${m.destructibleCount} bricks, ${m.obsidianCount} O`
       );
     } else if (pacing === 'swarm') {
       assert(m.hp4Count === 0 && m.hp5Count === 0, `${lvl.stageId} (swarm): no 4-5 HP sponges`);
-      assert(m.hp1Count / Math.max(1, m.destructibleCount) >= 0.65, `${lvl.stageId} (swarm): dominant 1-HP ratio`);
+      assert(m.hp1Count / Math.max(1, m.destructibleCount) >= 0.48, `${lvl.stageId} (swarm): dominant 1-HP ratio`);
     } else if (pacing === 'breather') {
-      assert(m.obsidianCount === 0 && m.destructibleCount <= 48, `${lvl.stageId} (breather): open layout violated`);
+      assert(m.obsidianCount === 0 && m.destructibleCount <= 72, `${lvl.stageId} (breather): open layout violated`);
     }
 
     if (prevTotalHp > 0 && m.totalHp < prevTotalHp) sawtoothDrops++;

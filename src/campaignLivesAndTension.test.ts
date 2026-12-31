@@ -154,7 +154,24 @@ function testCampaignLifeGoals(): void {
   );
   assert(comboWithLastDrop.nextPersistentLives === 1, 'Lives kept at 1');
 
-  // 5. Cap enforcement: at 4/4 in Mesopotamia, bonus cannot exceed cap
+  // 5. No post-stage bonus life when already at 3 or more lives!
+  const atThreeLives = evaluateCampaignLifeGoal({
+    worldId: 'greece',
+    remainingLives: 3,
+    livesLostInStage: 0,
+    earnedStars: 3,
+    wasFirstCompletion: true,
+    relicDestroyed: true,
+    maxComboReached: 12,
+    hadLastBallDrop: false,
+  });
+  assert(
+    atThreeLives.lifeGoalEarned === false && atThreeLives.pendingBonusLife === 0,
+    'Must NOT grant bonus life when player already has 3 lives'
+  );
+  assert(atThreeLives.nextPersistentLives === 3, 'Persistent lives stay at 3');
+
+  // Also at cap (4/4 in Mesopotamia), bonus cannot exceed cap
   const atCap = evaluateCampaignLifeGoal({
     worldId: 'mesopotamia',
     remainingLives: 4,

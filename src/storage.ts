@@ -24,6 +24,7 @@ export const STARTING_DRACHMAS = 0;
 /** Persistent campaign life economy guardrails (strictly isolated from Endless Abyss!) */
 export const MIN_ENTRY_LIVES = 1;
 export const STARTING_CAMPAIGN_LIVES = 3;
+export const LIFE_GOAL_MAX_LIVES = 3;
 export const MAX_LIVES_CAP_STANDARD = 5;
 export const MAX_LIVES_CAP_ADVANCED = 4;
 export const LIFE_GOAL_COMBO_TARGET = 8;
@@ -54,6 +55,7 @@ export interface CampaignLifeGoalEvaluation {
 
 /**
  * Evaluates post-stage life-goal reward (max +1 life per completed campaign stage):
+ * - Only granted when the player currently has fewer than `LIFE_GOAL_MAX_LIVES` (3) lives.
  * - Primary Goal: 0 ball drops (`livesLostInStage === 0`) OR first-time `3 ★` completion.
  * - Secondary Goal: destroyed a Relic (`R`) brick OR hit `8x` combo without losing the last ball.
  * Respects `MIN_ENTRY_LIVES = 1` and per-pantheon `MAX_LIVES_CAP` (`5` Greece / `4` advanced).
@@ -81,7 +83,9 @@ export function evaluateCampaignLifeGoal(
     reason = `Combo ${LIFE_GOAL_COMBO_TARGET}x`;
   }
 
-  const canAddLife = keptLives < maxCap;
+  // Never grant a post-stage bonus life when the player already has 3 or more lives!
+  const bonusCeiling = Math.min(maxCap, LIFE_GOAL_MAX_LIVES);
+  const canAddLife = keptLives < bonusCeiling;
   const pendingBonusLife = goalMet && canAddLife ? 1 : 0;
   const lifeGoalEarned = pendingBonusLife > 0;
   const nextPersistentLives = Math.min(maxCap, keptLives + pendingBonusLife);

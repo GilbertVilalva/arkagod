@@ -3110,13 +3110,10 @@ class ArkagodApp {
       }
 
       const lifeGoal = this.lastStageLifeGoal;
-      const lifeBadgeHtml = lifeGoal
-        ? lifeGoal.lifeGoalEarned
-          ? `<span class="modal-loot-chip life-bonus">♥ PRÓXIMA FASE: +1 VIDA (META CUMPRIDA${
-              lifeGoal.reason ? ` • ${this.escapeHtml(lifeGoal.reason)}` : ''
-            }) • ${lifeGoal.nextPersistentLives}/${lifeGoal.maxCap}</span>`
-          : `<span class="modal-loot-chip life-kept">♥ VIDAS MANTIDAS: ${lifeGoal.nextPersistentLives}/${lifeGoal.maxCap}</span>`
-        : '';
+      const lifeBadgeHtml =
+        lifeGoal && lifeGoal.lifeGoalEarned
+          ? `<span class="modal-loot-chip life-bonus">♥ +1 Vida</span>`
+          : '';
 
       modalSlot.innerHTML = `
         <div class="modal-backdrop" data-modal="complete">
