@@ -28,12 +28,13 @@ export interface DivinePowerDef {
 
 // =========================================================
 // ECONOMY-CALIBRATED DROP UPGRADES (Lv.0 -> Lv.5)
-// Real audited stage income (~70% catch + 10 orb clear):
-//   - Grécia: ~85–130 Dracmas/fase (~11.900 total no 1º panteão)
-//   - Mesopotâmia: ~60 Dracmas/fase (~6.800 total no 2º panteão)
-// Strategic Pricing Tiers:
-//   - Tier 1 (Utilitários/Defesa/Negativos): 220 -> 480 -> 920 -> 1.650 -> 2.800 (6.070 total)
-//   - Tier 2 (Ofensivos/Vida Extra):         340 -> 720 -> 1.380 -> 2.450 -> 4.100 (8.990 total)
+// Calibrated to real Campaign + Endless Abyss Drachma flow:
+//   - Campanha normal (~70% coleta):
+//       Grécia ~190–300/fase | Mesopotâmia ~260–410/fase | Aethel ~340–530/fase
+//   - Abismo Infinito: ~400–650 (run curta 2–3min) até ~1.200–2.500+ (runs longas)
+// Strategic Pricing Tiers (long-term choices, impossible to max quickly!):
+//   - Tier 1 (Utilitários/Defesa/Negativos): 800 -> 2.000 -> 4.500 -> 9.500 -> 18.000 (34.800 total)
+//   - Tier 2 (Ofensivos/Vida Extra):       1.200 -> 3.000 -> 6.800 -> 14.000 -> 26.000 (51.000 total)
 // =========================================================
 export const DROP_UPGRADES: DivinePowerDef[] = [
   // ---------- POSITIVE DROPS ----------
@@ -52,11 +53,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Multiplica por 3 cada bola que estiver em campo. Evoluir aumenta a chance de esse bônus cair dos blocos.',
     levels: [
-      { level: 1, cost: 340, summary: 'Aparece um pouco mais fácil (+7% chance)' },
-      { level: 2, cost: 720, summary: 'Aparece mais fácil (+14% chance)' },
-      { level: 3, cost: 1380, summary: 'Aparece bem mais fácil (+21% chance)' },
-      { level: 4, cost: 2450, summary: 'Chance alta de aparecer (+28% chance)' },
-      { level: 5, cost: 4100, summary: 'Frequência máxima (+42% chance)' },
+      { level: 1, cost: 1200, summary: 'Aparece um pouco mais fácil (+7% chance)' },
+      { level: 2, cost: 3000, summary: 'Aparece mais fácil (+14% chance)' },
+      { level: 3, cost: 6800, summary: 'Aparece bem mais fácil (+21% chance)' },
+      { level: 4, cost: 14000, summary: 'Chance alta de aparecer (+28% chance)' },
+      { level: 5, cost: 26000, summary: 'Frequência máxima (+42% chance)' },
     ],
   },
   {
@@ -74,11 +75,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Aumenta a largura da sua barra por alguns segundos (padrão: 6s). Evoluir faz durar mais e ficar um pouco mais larga.',
     levels: [
-      { level: 1, cost: 220, summary: 'Dura 7s e aumenta um pouco mais a barra' },
-      { level: 2, cost: 480, summary: 'Dura 8s com ganho maior de largura' },
-      { level: 3, cost: 920, summary: 'Dura 9,5s com barra bem mais ampla' },
-      { level: 4, cost: 1650, summary: 'Dura 11s com barra muito ampla' },
-      { level: 5, cost: 2800, summary: 'Dura 12,5s com largura máxima do bônus' },
+      { level: 1, cost: 800, summary: 'Dura 7s e aumenta um pouco mais a barra' },
+      { level: 2, cost: 2000, summary: 'Dura 8s com ganho maior de largura' },
+      { level: 3, cost: 4500, summary: 'Dura 9,5s com barra bem mais ampla' },
+      { level: 4, cost: 9500, summary: 'Dura 11s com barra muito ampla' },
+      { level: 5, cost: 18000, summary: 'Dura 12,5s com largura máxima do bônus' },
     ],
   },
   {
@@ -96,11 +97,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'A barra dispara projéteis para cima por 4s em fases comuns (duração reduzida em 40% contra chefes e subchefes). Evoluir aumenta a duração em % e acelera os disparos.',
     levels: [
-      { level: 1, cost: 340, summary: '+10% de duração nos tiros e disparos um pouco mais rápidos' },
-      { level: 2, cost: 720, summary: '+20% de duração nos tiros com cadência mais rápida' },
-      { level: 3, cost: 1380, summary: '+32% de duração nos tiros com boa sequência' },
-      { level: 4, cost: 2450, summary: '+45% de duração nos tiros e disparos rápidos' },
-      { level: 5, cost: 4100, summary: '+60% de duração nos tiros e cadência máxima' },
+      { level: 1, cost: 1200, summary: '+10% de duração nos tiros e disparos um pouco mais rápidos' },
+      { level: 2, cost: 3000, summary: '+20% de duração nos tiros com cadência mais rápida' },
+      { level: 3, cost: 6800, summary: '+32% de duração nos tiros com boa sequência' },
+      { level: 4, cost: 14000, summary: '+45% de duração nos tiros e disparos rápidos' },
+      { level: 5, cost: 26000, summary: '+60% de duração nos tiros e cadência máxima' },
     ],
   },
   {
@@ -118,11 +119,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Transforma a bola em fogo para atravessar blocos comuns por alguns segundos (padrão: 4,5s). Evoluir prolonga o efeito e fortalece o impacto.',
     levels: [
-      { level: 1, cost: 340, summary: 'Dura 5,2s atravessando blocos comuns' },
-      { level: 2, cost: 720, summary: 'Dura 6s atravessando blocos comuns' },
-      { level: 3, cost: 1380, summary: 'Dura 6,8s atravessando blocos comuns' },
-      { level: 4, cost: 2450, summary: 'Dura 7,6s e bate mais forte em blocos duros' },
-      { level: 5, cost: 4100, summary: 'Dura 8,5s com impacto máximo de fogo' },
+      { level: 1, cost: 1200, summary: 'Dura 5,2s atravessando blocos comuns' },
+      { level: 2, cost: 3000, summary: 'Dura 6s atravessando blocos comuns' },
+      { level: 3, cost: 6800, summary: 'Dura 6,8s atravessando blocos comuns' },
+      { level: 4, cost: 14000, summary: 'Dura 7,6s e bate mais forte em blocos duros' },
+      { level: 5, cost: 26000, summary: 'Dura 8,5s com impacto máximo de fogo' },
     ],
   },
   {
@@ -140,11 +141,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Cria uma linha brilhante abaixo da barra que rebate a bola se ela escapar (padrão: 5s). Evoluir faz a barreira durar mais tempo.',
     levels: [
-      { level: 1, cost: 220, summary: 'A barreira dura 6s na arena' },
-      { level: 2, cost: 480, summary: 'A barreira dura 7s na arena' },
-      { level: 3, cost: 920, summary: 'A barreira dura 8,5s na arena' },
-      { level: 4, cost: 1650, summary: 'A barreira dura 10s na arena' },
-      { level: 5, cost: 2800, summary: 'A barreira dura 11,5s na arena' },
+      { level: 1, cost: 800, summary: 'A barreira dura 6s na arena' },
+      { level: 2, cost: 2000, summary: 'A barreira dura 7s na arena' },
+      { level: 3, cost: 4500, summary: 'A barreira dura 8,5s na arena' },
+      { level: 4, cost: 9500, summary: 'A barreira dura 10s na arena' },
+      { level: 5, cost: 18000, summary: 'A barreira dura 11,5s na arena' },
     ],
   },
   {
@@ -160,13 +161,13 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     accent: '#ff5277',
     kind: 'passive',
     description:
-      'Drop raro que dá +1 vida na fase. Evoluir melhora a chance de aparecer e dá um pequeno bônus de moedas se suas vidas já estiverem cheias.',
+      'Drop raro que dá +1 vida na fase. Evoluir melhora a chance de aparecer e dá um bônus maior de moedas se suas vidas já estiverem cheias.',
     levels: [
-      { level: 1, cost: 340, summary: 'Cai um pouco mais fácil (+15%) • +15 moedas se cheia' },
-      { level: 2, cost: 720, summary: 'Cai mais fácil (+30%) • +20 moedas se cheia' },
-      { level: 3, cost: 1380, summary: 'Cai mais fácil (+45%) • +30 moedas se cheia' },
-      { level: 4, cost: 2450, summary: 'Chance elevada (+62%) • +40 moedas se cheia' },
-      { level: 5, cost: 4100, summary: 'Chance máxima (+88%) • +55 moedas se cheia' },
+      { level: 1, cost: 1200, summary: 'Cai um pouco mais fácil (+15%) • +40 moedas se cheia' },
+      { level: 2, cost: 3000, summary: 'Cai mais fácil (+30%) • +60 moedas se cheia' },
+      { level: 3, cost: 6800, summary: 'Cai mais fácil (+45%) • +85 moedas se cheia' },
+      { level: 4, cost: 14000, summary: 'Chance elevada (+62%) • +115 moedas se cheia' },
+      { level: 5, cost: 26000, summary: 'Chance máxima (+88%) • +150 moedas se cheia' },
     ],
   },
 
@@ -186,11 +187,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Encolhe bastante a barra por 9s. Evoluir faz esse efeito ruim passar mais rápido e reduzir menos a largura da barra.',
     levels: [
-      { level: 1, cost: 220, summary: 'Dura 8,2s e encolhe um pouco menos a barra' },
-      { level: 2, cost: 480, summary: 'Dura 7,4s e reduz menos a largura' },
-      { level: 3, cost: 920, summary: 'Dura 6,6s com redução moderada' },
-      { level: 4, cost: 1650, summary: 'Dura 5,8s com redução menor' },
-      { level: 5, cost: 2800, summary: 'Dura só 5s e encolhe bem menos a barra' },
+      { level: 1, cost: 800, summary: 'Dura 8,2s e encolhe um pouco menos a barra' },
+      { level: 2, cost: 2000, summary: 'Dura 7,4s e reduz menos a largura' },
+      { level: 3, cost: 4500, summary: 'Dura 6,6s com redução moderada' },
+      { level: 4, cost: 9500, summary: 'Dura 5,8s com redução menor' },
+      { level: 5, cost: 18000, summary: 'Dura só 5s e encolhe bem menos a barra' },
     ],
   },
   {
@@ -208,11 +209,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Acelera bastante a bola por 8,5s (+30%), dificultando o controle. Evoluir reduz o tempo e deixa a aceleração mais suave.',
     levels: [
-      { level: 1, cost: 220, summary: 'Dura 7,8s com aceleração menor (+26%)' },
-      { level: 2, cost: 480, summary: 'Dura 7,1s com aceleração menor (+22%)' },
-      { level: 3, cost: 920, summary: 'Dura 6,4s com aceleração moderada (+18%)' },
-      { level: 4, cost: 1650, summary: 'Dura 5,7s com aceleração leve (+15%)' },
-      { level: 5, cost: 2800, summary: 'Dura só 5s com aceleração suave (+12%)' },
+      { level: 1, cost: 800, summary: 'Dura 7,8s com aceleração menor (+26%)' },
+      { level: 2, cost: 2000, summary: 'Dura 7,1s com aceleração menor (+22%)' },
+      { level: 3, cost: 4500, summary: 'Dura 6,4s com aceleração moderada (+18%)' },
+      { level: 4, cost: 9500, summary: 'Dura 5,7s com aceleração leve (+15%)' },
+      { level: 5, cost: 18000, summary: 'Dura só 5s com aceleração suave (+12%)' },
     ],
   },
   {
@@ -230,11 +231,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Deixa a barra pesada e lenta por 8s. Evoluir reduz o tempo do efeito e faz a barra responder melhor ao seu toque.',
     levels: [
-      { level: 1, cost: 220, summary: 'Dura 7,2s e a barra fica menos pesada' },
-      { level: 2, cost: 480, summary: 'Dura 6,5s com resposta melhor' },
-      { level: 3, cost: 920, summary: 'Dura 5,8s com peso moderado' },
-      { level: 4, cost: 1650, summary: 'Dura 5,1s acompanhando bem o dedo' },
-      { level: 5, cost: 2800, summary: 'Dura só 4,5s com resposta quase normal' },
+      { level: 1, cost: 800, summary: 'Dura 7,2s e a barra fica menos pesada' },
+      { level: 2, cost: 2000, summary: 'Dura 6,5s com resposta melhor' },
+      { level: 3, cost: 4500, summary: 'Dura 5,8s com peso moderado' },
+      { level: 4, cost: 9500, summary: 'Dura 5,1s acompanhando bem o dedo' },
+      { level: 5, cost: 18000, summary: 'Dura só 4,5s com resposta quase normal' },
     ],
   },
   {
@@ -252,11 +253,11 @@ export const DROP_UPGRADES: DivinePowerDef[] = [
     description:
       'Diminui bastante o tamanho da bola por 9,5s, deixando difícil acompanhar. Evoluir faz voltar ao normal mais rápido e encolher menos.',
     levels: [
-      { level: 1, cost: 220, summary: 'Dura 8,6s e encolhe um pouco menos' },
-      { level: 2, cost: 480, summary: 'Dura 7,7s mais fácil de acompanhar' },
-      { level: 3, cost: 920, summary: 'Dura 6,8s com redução moderada' },
-      { level: 4, cost: 1650, summary: 'Dura 5,9s com redução pequena' },
-      { level: 5, cost: 2800, summary: 'Dura só 5s quase no tamanho normal' },
+      { level: 1, cost: 800, summary: 'Dura 8,6s e encolhe um pouco menos' },
+      { level: 2, cost: 2000, summary: 'Dura 7,7s mais fácil de acompanhar' },
+      { level: 3, cost: 4500, summary: 'Dura 6,8s com redução moderada' },
+      { level: 4, cost: 9500, summary: 'Dura 5,9s com redução pequena' },
+      { level: 5, cost: 18000, summary: 'Dura só 5s quase no tamanho normal' },
     ],
   },
 ];
@@ -351,7 +352,7 @@ export function getShieldUpgradeParams(level: number) {
 export function getExtraLifeUpgradeParams(level: number) {
   const idx = Math.max(0, Math.min(5, level));
   const weightBonus = [0, 0.6, 1.2, 1.8, 2.5, 3.5][idx];
-  const fullLivesLootBonus = [10, 15, 20, 30, 40, 55][idx];
+  const fullLivesLootBonus = [25, 40, 60, 85, 115, 150][idx];
   return { weightBonus, fullLivesLootBonus };
 }
 

@@ -4209,8 +4209,8 @@ export class ArkagodEngine {
     if (boss.hp <= 0) {
       const bx = boss.x;
       const by = boss.y;
-      // Epic boss treasure reward added to the level pouch (5 Crystals = 50 + 25 Dracmas = 75)
-      this.runLoot += 75;
+      // Epic Zeus final-boss treasure reward added to the level pouch
+      this.runLoot += 220;
       this.score = this.runLoot;
       this.boss = null;
       this.bossProjectiles = [];
@@ -6389,7 +6389,11 @@ export class ArkagodEngine {
   }
 
   private spawnBrickLoot(brick: Brick, cx: number, cy: number): void {
+    const variant = resolveBrickVariant(brick.kind, brick.color, brick.maxHp);
+    const crystals = getMidasCrystalsParams(this.powerLevels.midas_crystals ?? 0);
+
     // Exclusive scalable Abyss relics (Amber +6, Ingot +18, Chalice +45 & -25% CD, Crown +120 & Golden Fever 8s!)
+    // Abyss keeps its base +1/+10 fallback since all Abyss drops are scaled by computeAbyssGoldMultiplier().
     if (this.abyssActive) {
       if (this.abyssGoldenFeverSec > 0) {
         this.spawnSingleLoot('drachma', 3, cx, cy, '#FFD954');
@@ -6405,44 +6409,81 @@ export class ArkagodEngine {
         );
         return;
       }
+
+      if (variant === 'relic_gold') {
+        this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
+        this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+        return;
+      }
+      if (variant === 'granite_heavy') {
+        if (Math.random() < 0.32 + crystals.crystalBonus) {
+          this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
+        } else {
+          this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+        }
+        return;
+      }
+      if (variant === 'bronze_carved') {
+        if (Math.random() < 0.14 + crystals.crystalBonus) {
+          this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
+        } else if (Math.random() < 0.7) {
+          this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+        }
+        return;
+      }
+      if (variant === 'explosive_amber') {
+        this.spawnSingleLoot('ether', 10, cx, cy, '#7ef3ff');
+        return;
+      }
+
+      const roll = Math.random();
+      if (roll < 0.06 + crystals.crystalBonus) {
+        this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
+      } else if (roll < 0.54 + crystals.crystalBonus * 0.5) {
+        this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+      }
+      return;
     }
 
-    const variant = resolveBrickVariant(brick.kind, brick.color, brick.maxHp);
-    const crystals = getMidasCrystalsParams(this.powerLevels.midas_crystals ?? 0);
+    // Campaign stages: richer gold flow scaling smoothly across pantheons
+    // Grécia (1.0x: ~190–300/fase) -> Mesopotâmia (1.35x: ~260–410/fase) -> Aethel (1.70x: ~340–530/fase)
+    const pantheonGoldScale =
+      this.world.id === 'aethel' ? 1.7 : this.world.id === 'mesopotamia' ? 1.35 : 1.0;
+    const scaleGold = (base: number): number => Math.max(1, Math.round(base * pantheonGoldScale));
 
-    // Relics & heavy granite drop gleaming Cristais de Éter (+10)
+    // Relics & heavy granite drop gleaming Cristais de Éter
     if (variant === 'relic_gold') {
-      this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
-      this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+      this.spawnSingleLoot('ether', scaleGold(24), cx, cy, '#67d8ff');
+      this.spawnSingleLoot('drachma', scaleGold(8), cx, cy, '#f5c749');
       return;
     }
     if (variant === 'granite_heavy') {
-      if (Math.random() < 0.32 + crystals.crystalBonus) {
-        this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
+      if (Math.random() < 0.42 + crystals.crystalBonus) {
+        this.spawnSingleLoot('ether', scaleGold(15), cx, cy, '#67d8ff');
       } else {
-        this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+        this.spawnSingleLoot('drachma', scaleGold(5), cx, cy, '#f5c749');
       }
       return;
     }
     if (variant === 'bronze_carved') {
-      if (Math.random() < 0.14 + crystals.crystalBonus) {
-        this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
-      } else if (Math.random() < 0.7) {
-        this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+      if (Math.random() < 0.22 + crystals.crystalBonus) {
+        this.spawnSingleLoot('ether', scaleGold(15), cx, cy, '#67d8ff');
+      } else if (Math.random() < 0.72) {
+        this.spawnSingleLoot('drachma', scaleGold(4), cx, cy, '#f5c749');
       }
       return;
     }
     if (variant === 'explosive_amber') {
-      this.spawnSingleLoot('ether', 10, cx, cy, '#7ef3ff');
+      this.spawnSingleLoot('ether', scaleGold(18), cx, cy, '#7ef3ff');
       return;
     }
 
-    // Standard carved stone blocks: common Dracma (+1) drop, rare Cristal de Éter (+10) drop
+    // Standard carved stone blocks: richer Dracma (+3 base) & Cristal de Éter (+15 base)
     const roll = Math.random();
-    if (roll < 0.06 + crystals.crystalBonus) {
-      this.spawnSingleLoot('ether', 10, cx, cy, '#67d8ff');
-    } else if (roll < 0.54 + crystals.crystalBonus * 0.5) {
-      this.spawnSingleLoot('drachma', 1, cx, cy, '#f5c749');
+    if (roll < 0.1 + crystals.crystalBonus) {
+      this.spawnSingleLoot('ether', scaleGold(15), cx, cy, '#67d8ff');
+    } else if (roll < 0.68 + crystals.crystalBonus * 0.5) {
+      this.spawnSingleLoot('drachma', scaleGold(3), cx, cy, '#f5c749');
     }
   }
 

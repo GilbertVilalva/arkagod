@@ -356,13 +356,14 @@ class ArkagodApp {
 
   private getExtraLifeCost(): number {
     // Escalates every time the player returns to the Game Over menu in this attempt:
-    // 1st visit: 50, 2nd: 100, 3rd: 200, 4th: 400, 5th: 800, 6th+: +400 each
+    // Calibrated to real campaign (~190–450/stage) + Abyss (~400–650/short run) economy:
+    // 1st visit: 150, 2nd: 350, 3rd: 750, 4th: 1500, 5th: 3000, 6th+: +1500 each
     const visit = Math.max(1, this.gameOverVisitsInRun);
-    const ladder = [50, 100, 200, 400, 800];
+    const ladder = [150, 350, 750, 1500, 3000];
     if (visit <= ladder.length) {
       return ladder[visit - 1];
     }
-    return 800 + (visit - ladder.length) * 400;
+    return 3000 + (visit - ladder.length) * 1500;
   }
 
   private bankUnclaimedRunLoot(totalRunLoot: number): void {
