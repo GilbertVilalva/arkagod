@@ -865,28 +865,60 @@ body {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.96);
 }
 
-/* Abismo Infinito Prestige Card (Bronze-Gold Double Rim + Crisp Lock + Chest Seal) */
+/* Abismo Infinito Prestige Card (Cosmic Abyss Vortex + Unified Infinity Crest + Carved Gold Frame) */
 .gb-abyss-card {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  width: min(84%, 298px);
-  padding: 10px 14px;
-  border-radius: 11px;
-  background: linear-gradient(180deg, rgba(28, 49, 86, 0.96) 0%, rgba(13, 25, 50, 0.98) 100%);
+  gap: 12px;
+  width: min(86%, 306px);
+  min-height: 60px;
+  padding: 9px 14px;
+  border-radius: 13px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 22% 50%, rgba(125, 232, 255, 0.2) 0%, rgba(124, 58, 237, 0.14) 36%, transparent 70%),
+    radial-gradient(ellipse at 84% 50%, rgba(243, 213, 141, 0.16) 0%, transparent 62%),
+    linear-gradient(180deg, #162149 0%, #0b132b 58%, #070c1e 100%);
   border: 2px solid var(--gold-rim);
   box-shadow:
-    0 0 0 1.5px rgba(90, 62, 20, 0.85),
-    0 8px 22px rgba(0, 0, 0, 0.82),
-    inset 0 1px 0 var(--gold-bevel-inset),
-    inset 0 -3px 7px rgba(3, 8, 20, 0.85);
+    0 0 0 1.5px rgba(74, 48, 12, 0.92),
+    0 10px 24px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 245, 200, 0.42),
+    inset 0 -4px 10px rgba(3, 6, 18, 0.9);
   cursor: pointer;
-  transition: transform 0.12s ease;
+  transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.gb-abyss-card::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 9px;
+  border: 1px solid rgba(243, 213, 141, 0.22);
+  pointer-events: none;
 }
 
 .gb-abyss-card:active {
   transform: scale(0.97);
+}
+
+.gb-abyss-emblem {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(125, 232, 255, 0.26) 0%, rgba(139, 92, 246, 0.14) 55%, transparent 76%);
+}
+
+.gb-abyss-emblem-svg {
+  width: 38px;
+  height: 38px;
 }
 
 .gb-abyss-lock {
@@ -904,40 +936,49 @@ body {
 }
 
 .gb-abyss-copy {
+  position: relative;
   flex: 1;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   min-width: 0;
 }
 
 .gb-abyss-title {
   font-family: Georgia, serif;
-  font-size: 0.84rem;
+  font-size: 0.96rem;
   font-weight: 900;
-  letter-spacing: 0.07em;
-  color: #FFF6DC;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.09em;
+  background: linear-gradient(180deg, #FFFDF0 0%, #F7DF9C 62%, #D49E3D 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.95));
+  white-space: nowrap;
 }
 
 .gb-abyss-sub {
   font-size: 0.68rem;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  color: var(--gold-bright);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  letter-spacing: 0.06em;
+  color: #8DE9FF;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
 }
 
 .gb-abyss-chest {
-  width: 46px;
-  height: 40px;
+  position: relative;
+  width: 44px;
+  height: 38px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(243, 213, 141, 0.24) 0%, transparent 72%);
+  background: radial-gradient(circle, rgba(243, 213, 141, 0.28) 0%, transparent 72%);
 }
 
 .gb-chest-svg {

@@ -711,7 +711,7 @@ class ArkagodApp {
           <div class="map-topbar-center">
             <div class="map-topbar-title">ABISMO INFINITO</div>
             <div class="map-topbar-sub">
-              Entrada Livre • Recorde <strong>${bestDepth}m</strong>
+              Recorde <strong>${bestDepth}m</strong>
             </div>
           </div>
           <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
@@ -721,8 +721,8 @@ class ArkagodApp {
           <div class="abyss-tier-card unlocked">
             <div class="abyss-tier-head">
               <div>
-                <div class="abyss-tier-eyebrow">ENTRADA LIVRE • SEM TRAVA DE ESTRELAS</div>
-                <div class="abyss-tier-name">Descida Assimétrica Infinita</div>
+                <div class="abyss-tier-eyebrow">ABISMO INFINITO</div>
+                <div class="abyss-tier-name">Descida Assimétrica</div>
               </div>
               <div class="abyss-tier-record">
                 <span>RECORDE</span>
@@ -852,12 +852,40 @@ class ArkagodApp {
     const starSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><linearGradient id="gbStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF9C4"/><stop offset="52%" stop-color="#F5C542"/><stop offset="100%" stop-color="#9E5E0B"/></linearGradient></defs><path d="M14 2.2l3.5 7.1 7.8 1.1-5.6 5.5 1.3 7.7L14 20l-7 3.6 1.3-7.7-5.6-5.5 7.8-1.1z" fill="url(#gbStarG)" stroke="#FFF3BF" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
     const trophySvg = `<svg viewBox="0 0 40 40" class="gb-trophy-svg" aria-hidden="true"><defs><linearGradient id="gbTrophyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF7C8"/><stop offset="50%" stop-color="#E6B344"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M8.5 29.5C5.2 25.4 4.8 18.6 7.5 13M31.5 29.5c3.3-4.1 3.7-10.9 1-16.5" fill="none" stroke="#D9AD52" stroke-width="2" stroke-linecap="round"/><path d="M13 8.5h14v7.5a7 7 0 0 1-14 0V8.5z" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.3"/><path d="M13 10.5H9.4c0 4 1.5 6.1 4 6.6M27 10.5h3.6c0 4-1.5 6.1-4 6.6" fill="none" stroke="#F3D58D" stroke-width="2" stroke-linecap="round"/><rect x="17.5" y="23" width="5" height="5" fill="#C98A22"/><rect x="13" y="28" width="14" height="4" rx="1.6" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.1"/></svg>`;
     const chestSvg = `<svg viewBox="0 0 48 42" class="gb-chest-svg" aria-hidden="true"><defs><linearGradient id="gbChestWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#C0762E"/><stop offset="55%" stop-color="#7B4113"/><stop offset="100%" stop-color="#472107"/></linearGradient><linearGradient id="gbChestGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF6BA"/><stop offset="52%" stop-color="#E7B343"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M6 15l4.5-9h27l4.5 9H6z" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4" stroke-linejoin="round"/><rect x="6" y="15" width="36" height="21" rx="3.2" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4"/><ellipse cx="24" cy="16" rx="12" ry="3.8" fill="#FFE87A" opacity="0.92"/><rect x="6" y="15" width="36" height="4" fill="url(#gbChestGold)"/><rect x="13" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="31.8" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="20.5" y="16.5" width="7" height="8" rx="1.6" fill="url(#gbChestGold)" stroke="#532B06" stroke-width="1.2"/><circle cx="24" cy="20.5" r="1.4" fill="#3B1D04"/></svg>`;
-    const padlockSvg = `<svg viewBox="0 0 28 30" class="gb-padlock-svg" aria-hidden="true"><defs><linearGradient id="gbLockMetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#DCE8F8"/><stop offset="55%" stop-color="#8EA8C9"/><stop offset="100%" stop-color="#4A607E"/></linearGradient></defs><path d="M8.5 13V9.5a5.5 5.5 0 0 1 11 0V13" fill="none" stroke="url(#gbLockMetal)" stroke-width="3" stroke-linecap="round"/><rect x="5" y="12.5" width="18" height="14" rx="3" fill="url(#gbLockMetal)" stroke="#F3D58D" stroke-width="1.3"/><circle cx="14" cy="18.5" r="2.1" fill="#0B132B"/><path d="M14 20v3.2" stroke="#0B132B" stroke-width="2" stroke-linecap="round"/></svg>`;
-    const unlockedStarSvg = `<svg viewBox="0 0 28 28" class="gb-padlock-svg" aria-hidden="true"><path d="M14 2l3 8.2L25.5 14 17 17.8 14 26l-3-8.2L2.5 14 11 10.2z" fill="#7DE8FF" stroke="#FFF4C2" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
     const swordsSvg = `<svg viewBox="0 0 48 48" class="gb-swords-svg" aria-hidden="true"><defs><linearGradient id="gbBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="50%" stop-color="#D7E5F7"/><stop offset="100%" stop-color="#6F89AD"/></linearGradient><linearGradient id="gbHilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF2B2"/><stop offset="55%" stop-color="#D9A43A"/><stop offset="100%" stop-color="#7B4C0D"/></linearGradient></defs><path d="M8 7l6.2 1.2L34 28l-4.6 4.6L9.6 12.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M40 7l-6.2 1.2L14 28l4.6 4.6 19.8-19.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M29.5 31l8.5-8.5 3 3-8.5 8.5zM18.5 31L10 22.5l-3 3 8.5 8.5z" fill="url(#gbHilt)" stroke="#472804" stroke-width="1.2" stroke-linejoin="round"/><path d="M34 34.5l5.4 5.4-3 3L31 37.5zM14 34.5l-5.4 5.4 3 3 5.4-5.4z" fill="#9E6216" stroke="#FFE89C" stroke-width="1.1"/></svg>`;
     const navShopSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbBagG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E7BA68"/><stop offset="55%" stop-color="#A87329"/><stop offset="100%" stop-color="#5B380F"/></linearGradient></defs><path d="M10.5 6.5h7l-1.3 3.2h-4.4z" fill="#F3D58D" stroke="#68410E" stroke-width="1"/><path d="M10 9.5h8c3.6 2.5 5.4 6.5 4.8 11-.4 2.7-2.6 4.3-5.8 4.3h-6c-3.2 0-5.4-1.6-5.8-4.3-.6-4.5 1.2-8.5 4.8-11z" fill="url(#gbBagG)" stroke="#F3D58D" stroke-width="1.3"/><rect x="9.6" y="9" width="8.8" height="2.4" rx="1.2" fill="#FFF0B0"/><circle cx="14" cy="17.5" r="3.4" fill="#F5C542" stroke="#6B3D08" stroke-width="1"/></svg>`;
     const navHeroesSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbHelmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0B2"/><stop offset="50%" stop-color="#D49E3B"/><stop offset="100%" stop-color="#6E450D"/></linearGradient></defs><path d="M7.5 14.5C7.5 9.2 10.4 6 14 6s6.5 3.2 6.5 8.5v7.5l-3.8-1.6v-4.2h-5.4v4.2L7.5 22v-7.5z" fill="url(#gbHelmG)" stroke="#FFF2BE" stroke-width="1.2" stroke-linejoin="round"/><path d="M14 3.5v4.5" stroke="#FF5A4E" stroke-width="3" stroke-linecap="round"/><path d="M10.5 14h7v2.4h-7z" fill="#0D1932"/></svg>`;
-    const navAbyssSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><circle cx="14" cy="14" r="10.2" fill="#0B162E" stroke="#F3D58D" stroke-width="1.8"/><circle cx="14" cy="14" r="7" fill="none" stroke="#67D8FF" stroke-width="1.8" stroke-dasharray="6 3"/><path d="M9.6 14c0-1.9 1.6-3.2 3.1-2.2 1 .7 1.6 1.5 2.6 2.2 1.5 1 3.1-.3 3.1-2.2 0-1.9-1.6-3.2-3.1-2.2" fill="none" stroke="#FFF2B8" stroke-width="1.6" stroke-linecap="round"/><circle cx="14" cy="14" r="2.2" fill="#7DE8FF"/></svg>`;
+    const buildAbyssEmblemSvg = (idPrefix: string, cls: string): string => `
+      <svg viewBox="0 0 40 40" class="${cls}" aria-hidden="true">
+        <defs>
+          <radialGradient id="${idPrefix}Core" cx="50%" cy="50%" r="54%">
+            <stop offset="0%" stop-color="#281C66"/>
+            <stop offset="52%" stop-color="#0E173B"/>
+            <stop offset="100%" stop-color="#040814"/>
+          </radialGradient>
+          <linearGradient id="${idPrefix}Gold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#FFF7C8"/>
+            <stop offset="50%" stop-color="#E7B54A"/>
+            <stop offset="100%" stop-color="#8B5712"/>
+          </linearGradient>
+          <linearGradient id="${idPrefix}Inf" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#7DE8FF"/>
+            <stop offset="50%" stop-color="#FFF6CA"/>
+            <stop offset="100%" stop-color="#C084FC"/>
+          </linearGradient>
+        </defs>
+        <circle cx="20" cy="20" r="17.5" fill="url(#${idPrefix}Core)" stroke="url(#${idPrefix}Gold)" stroke-width="2.2"/>
+        <circle cx="20" cy="20" r="14.2" fill="none" stroke="rgba(167,139,250,0.42)" stroke-width="1.2" stroke-dasharray="6 4"/>
+        <path d="M8.5 14.5A12.5 12.5 0 0 1 25.5 8.2M31.5 25.5A12.5 12.5 0 0 1 14.5 31.8" fill="none" stroke="#67D8FF" stroke-width="1.6" stroke-linecap="round" opacity="0.82"/>
+        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="#060B1D" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="url(#${idPrefix}Gold)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="url(#${idPrefix}Inf)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="20" cy="20" r="2.2" fill="#FFFFFF"/>
+        <circle cx="20" cy="20" r="4.2" fill="#7DE8FF" opacity="0.28"/>
+      </svg>
+    `;
+    const abyssCardEmblemSvg = buildAbyssEmblemSvg('gbAbyssCard', 'gb-abyss-emblem-svg');
+    const navAbyssSvg = buildAbyssEmblemSvg('gbAbyssNav', 'gb-nav-svg');
     const navMissionsSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbScrollG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0C8"/><stop offset="100%" stop-color="#C79955"/></linearGradient></defs><rect x="7" y="5" width="14" height="18" rx="2.4" fill="url(#gbScrollG)" stroke="#7B5416" stroke-width="1.4"/><path d="M5.5 7.2h17M5.5 20.8h17" stroke="#F3D58D" stroke-width="2.4" stroke-linecap="round"/><path d="M10 11h8M10 14.2h8M10 17.4h5.5" stroke="#5A360B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
     const renderNavBadge = (count: number): string => {
@@ -990,12 +1018,16 @@ class ArkagodApp {
             </span>
           </button>
 
-          <!-- Abismo Infinito Prestige Card (Reinforced Bronze-Gold Rim + Crisp Lock + Chest Seal) -->
+          <!-- Abismo Infinito Prestige Card (Unified Infinity-Abyss Crest + Cosmic Vortex Panel) -->
           <button class="gb-abyss-card ${abyssHub.unlocked ? 'is-unlocked' : ''}" data-action="open-abyss" type="button">
-            <span class="gb-abyss-lock" aria-hidden="true">${abyssHub.unlocked ? unlockedStarSvg : padlockSvg}</span>
+            <span class="gb-abyss-emblem" aria-hidden="true">${abyssCardEmblemSvg}</span>
             <span class="gb-abyss-copy">
               <span class="gb-abyss-title">${this.escapeHtml(abyssHub.title)}</span>
-              <span class="gb-abyss-sub">${this.escapeHtml(abyssHub.subtitle)}</span>
+              ${
+                abyssHub.subtitle
+                  ? `<span class="gb-abyss-sub">${this.escapeHtml(abyssHub.subtitle)}</span>`
+                  : ''
+              }
             </span>
             <span class="gb-abyss-chest" aria-hidden="true">${chestSvg}</span>
           </button>

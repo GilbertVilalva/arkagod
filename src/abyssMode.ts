@@ -464,15 +464,19 @@ export function getAbyssHubLabel(
   const bestDepthMeters = getBestAbyssDepthMeters(save);
   const pool = buildCampaignBossPool(save, allWorlds);
   const bossCount = pool.allUnlocked.length;
-  const bossText =
-    bossCount === 0
-      ? 'Entrada Livre • Sobrevivência'
-      : `${bossCount} mestre${bossCount > 1 ? 's' : ''} na piscina`;
+
+  const parts: string[] = [];
+  if (bestDepthMeters > 0) {
+    parts.push(`Recorde ${bestDepthMeters}m`);
+  }
+  if (bossCount > 0) {
+    parts.push(`${bossCount} mestre${bossCount > 1 ? 's' : ''}`);
+  }
 
   return {
     unlocked: true,
-    title: bestDepthMeters > 0 ? `ABISMO • RECORDE ${bestDepthMeters}m` : 'ABISMO INFINITO',
-    subtitle: bestDepthMeters > 0 ? `Entrada Livre • ${bossText}` : `Entrada Livre • ${bossText}`,
+    title: 'ABISMO INFINITO',
+    subtitle: parts.join(' • '),
     bestDepthMeters,
     unlockedBossCount: bossCount,
   };
