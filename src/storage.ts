@@ -202,9 +202,23 @@ export interface PantheonUnlockStatus {
   ratio: number;
 }
 
+export function getWorldPhaseCount(world: WorldDef): number {
+  const fromLevels = world.levels.filter((l) => l.encounterKind === 'phase').length;
+  if (fromLevels > 0) return fromLevels;
+  const fromBlocks = world.blocks.reduce(
+    (sum, b) => sum + Math.max(0, b.phaseRange[1] - b.phaseRange[0] + 1),
+    0
+  );
+  return fromBlocks > 0 ? fromBlocks : 100;
+}
+
 export function getWorldMaxStars(world: WorldDef): number {
-  const stageCount = world.levels.length > 0 ? world.levels.length : 105;
-  return stageCount * 3;
+  if (world.levels.length > 0) {
+    return world.levels.length * 3;
+  }
+  const phaseCount = getWorldPhaseCount(world);
+  const subBossCount = world.blocks.filter((b) => Boolean(b.subBoss)).length;
+  return (phaseCount + subBossCount + 1) * 3;
 }
 
 export function getGlobalEarnedStars(data: SaveData, allWorlds: WorldDef[]): number {

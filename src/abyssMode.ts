@@ -49,18 +49,45 @@ export const ABYSS_BOSS_INTERVAL_DEPTH_M = 36;
 export const ABYSS_BOSS_CLEAR_TOP_Y = 216;
 
 /**
- * Fórmula de progressão (100 fases/panteão = 300 estrelas por ciclo):
- * - Tier 1: 180 ★ (60% do Panteão I)
- * - Tier 2: 300 ★ (nunca menor que o teto do Panteão I) + Panteão II liberado
- * - Tier N (N >= 3): 300 * (N - 2) + 240 ★ + Panteão N liberado
+ * Calcula o teto máximo de estrelas do Panteão N (com crescimento de +10% de fases por panteão):
+ * - P1 (Grécia):      100 fases + 4 subchefes + 1 chefe = 105 encontros -> 315 ★
+ * - P2 (Mesopotâmia): 110 fases + 4 subchefes + 1 chefe = 115 encontros -> 345 ★
+ * - P3 (Aethel):      121 fases + 4 subchefes + 1 chefe = 126 encontros -> 378 ★
+ * - P4 (Egito):       133 fases + 4 subchefes + 1 chefe = 138 encontros -> 414 ★
  */
+export function getPantheonMaxStarsByOrder(pantheonOrder: number): number {
+  const ord = Math.max(1, Math.round(pantheonOrder));
+  let phases = 100;
+  for (let i = 2; i <= ord; i++) {
+    phases = Math.round(phases * 1.1);
+  }
+  return (phases + 5) * 3;
+}
+
+/**
+ * Fórmula de progressão do Abismo Infinito sincronizada ao crescimento +10% por panteão:
+ * - Tier 1 (Grécia):      60% de P1 (315 ★) = 189 ★
+ * - Tier 2 (Mesopotâmia): 100% do teto de P1 = 315 ★ + Panteão II liberado
+ * - Tier 3 (Aethel):      teto(P1) + 80% de P2 (345 ★) = 315 + 276 = 591 ★ + Panteão III liberado
+ * - Tier N (N >= 3):      sum(P1..P_{N-2}) + 80% de P_{N-1} + Panteão N liberado
+ */
+export function getRequiredStarsForTier(tier: number): number {
+  if (tier <= 1) return Math.round(getPantheonMaxStarsByOrder(1) * 0.6); // 189 ★
+  if (tier === 2) return getPantheonMaxStarsByOrder(1); // 315 ★
+  let baseSum = 0;
+  for (let k = 1; k <= tier - 2; k++) {
+    baseSum += getPantheonMaxStarsByOrder(k);
+  }
+  return baseSum + Math.round(getPantheonMaxStarsByOrder(tier - 1) * 0.8);
+}
+
 export const ABYSS_TIERS: AbyssTierConfig[] = [
   {
     tier: 1,
     id: 'abyss_olympus',
     name: 'Abismo Olimpiano',
     pantheonId: 'greece',
-    requiredStars: 180,
+    requiredStars: getRequiredStarsForTier(1), // 189 ★
     allowedPantheons: ['greece'],
     blockHpMultiplier: 1.0,
     descentSpeedMultiplier: 1.0,
@@ -71,7 +98,7 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     id: 'abyss_babylon',
     name: 'Abismo de Babilônia',
     pantheonId: 'mesopotamia',
-    requiredStars: 300,
+    requiredStars: getRequiredStarsForTier(2), // 315 ★
     allowedPantheons: ['greece', 'mesopotamia'],
     blockHpMultiplier: 1.35,
     descentSpeedMultiplier: 1.1,
@@ -82,23 +109,13 @@ export const ABYSS_TIERS: AbyssTierConfig[] = [
     id: 'abyss_astral',
     name: 'Abismo Astral',
     pantheonId: 'aethel',
-    requiredStars: 540,
+    requiredStars: getRequiredStarsForTier(3), // 591 ★
     allowedPantheons: ['greece', 'mesopotamia', 'aethel'],
     blockHpMultiplier: 1.8,
     descentSpeedMultiplier: 1.2,
     goldMultiplier: 1.45,
   },
 ];
-
-/**
- * Calcula o requisito de estrelas para futuros panteões (N >= 3):
- * Tier 1 = 180, Tier 2 = 300, Tier 3 = 540, Tier 4 = 840, Tier N = 300 * (N - 2) + 240.
- */
-export function getRequiredStarsForTier(tier: number): number {
-  if (tier <= 1) return 180;
-  if (tier === 2) return 300;
-  return 300 * (tier - 2) + 240;
-}
 
 export function getAbyssTierConfig(tierNumber: number): AbyssTierConfig {
   return ABYSS_TIERS.find((t) => t.tier === tierNumber) ?? ABYSS_TIERS[0];

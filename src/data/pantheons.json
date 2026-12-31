@@ -160,11 +160,11 @@
         "atmosphere": "ziggurat_embers"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "mes_b1", "name": "Portas de Ishtar", "phaseRange": [1, 20], "subBoss": { "stageId": "mes_sub_pazuzu", "name": "PAZUZU", "title": "Subchefe I • Vento do Deserto", "hp": 12, "accent": "#F59E0B" } },
-        { "blockIndex": 2, "blockId": "mes_b2", "name": "Jardins Suspensos", "phaseRange": [21, 40], "subBoss": { "stageId": "mes_sub_ishtar", "name": "ISHTAR", "title": "Subchefe II • Estrela da Guerra", "hp": 14, "accent": "#14B8A6" } },
-        { "blockIndex": 3, "blockId": "mes_b3", "name": "Muralhas de Uruk", "phaseRange": [41, 60], "subBoss": { "stageId": "mes_sub_gilgamesh", "name": "GILGAMESH", "title": "Subchefe III • Rei Herói de Uruk", "hp": 16, "accent": "#F5C542" } },
-        { "blockIndex": 4, "blockId": "mes_b4", "name": "Abismo Primordial", "phaseRange": [61, 80], "subBoss": { "stageId": "mes_sub_tiamat", "name": "TIAMAT", "title": "Subchefe IV • Mãe do Caos", "hp": 18, "accent": "#FF3B30" } },
-        { "blockIndex": 5, "blockId": "mes_b5", "name": "Zigurate Supremo", "phaseRange": [81, 100], "subBoss": null }
+        { "blockIndex": 1, "blockId": "mes_b1", "name": "Portas de Ishtar", "phaseRange": [1, 22], "subBoss": { "stageId": "mes_sub_pazuzu", "name": "PAZUZU", "title": "Subchefe I • Vento do Deserto", "hp": 12, "accent": "#F59E0B" } },
+        { "blockIndex": 2, "blockId": "mes_b2", "name": "Jardins Suspensos", "phaseRange": [23, 44], "subBoss": { "stageId": "mes_sub_ishtar", "name": "ISHTAR", "title": "Subchefe II • Estrela da Guerra", "hp": 14, "accent": "#14B8A6" } },
+        { "blockIndex": 3, "blockId": "mes_b3", "name": "Muralhas de Uruk", "phaseRange": [45, 66], "subBoss": { "stageId": "mes_sub_gilgamesh", "name": "GILGAMESH", "title": "Subchefe III • Rei Herói de Uruk", "hp": 16, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "mes_b4", "name": "Abismo Primordial", "phaseRange": [67, 88], "subBoss": { "stageId": "mes_sub_tiamat", "name": "TIAMAT", "title": "Subchefe IV • Mãe do Caos", "hp": 18, "accent": "#FF3B30" } },
+        { "blockIndex": 5, "blockId": "mes_b5", "name": "Zigurate Supremo", "phaseRange": [89, 110], "subBoss": null }
       ]
     },
     {
@@ -200,11 +200,11 @@
         "atmosphere": "astral_eclipse"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "aet_b1", "name": "Anéis do Horizonte", "phaseRange": [1, 20], "subBoss": { "stageId": "aet_sub_vaelen", "name": "VAELEN", "title": "Subchefe I • O Compasso do Horizonte", "hp": 14, "accent": "#F5B942" } },
-        { "blockIndex": 2, "blockId": "aet_b2", "name": "Poço de Prisma", "phaseRange": [21, 40], "subBoss": { "stageId": "aet_sub_soryn", "name": "SORYN", "title": "Subchefe II • O Poço de Prisma", "hp": 16, "accent": "#7DE8FF" } },
-        { "blockIndex": 3, "blockId": "aet_b3", "name": "Trilhos Magnéticos", "phaseRange": [41, 60], "subBoss": { "stageId": "aet_sub_kaelor", "name": "KAELOR", "title": "Subchefe III • O Trilho Magnético", "hp": 18, "accent": "#8B5CF6" } },
-        { "blockIndex": 4, "blockId": "aet_b4", "name": "Zonas de Eclipse", "phaseRange": [61, 80], "subBoss": { "stageId": "aet_sub_nyra", "name": "NYRA", "title": "Subchefe IV • A Oráculo do Eclipse", "hp": 20, "accent": "#A78BFA" } },
-        { "blockIndex": 5, "blockId": "aet_b5", "name": "Coroa do Eclipse", "phaseRange": [81, 100], "subBoss": null }
+        { "blockIndex": 1, "blockId": "aet_b1", "name": "Anéis do Horizonte", "phaseRange": [1, 24], "subBoss": { "stageId": "aet_sub_vaelen", "name": "VAELEN", "title": "Subchefe I • O Compasso do Horizonte", "hp": 14, "accent": "#F5B942" } },
+        { "blockIndex": 2, "blockId": "aet_b2", "name": "Poço de Prisma", "phaseRange": [25, 48], "subBoss": { "stageId": "aet_sub_soryn", "name": "SORYN", "title": "Subchefe II • O Poço de Prisma", "hp": 16, "accent": "#7DE8FF" } },
+        { "blockIndex": 3, "blockId": "aet_b3", "name": "Trilhos Magnéticos", "phaseRange": [49, 72], "subBoss": { "stageId": "aet_sub_kaelor", "name": "KAELOR", "title": "Subchefe III • O Trilho Magnético", "hp": 18, "accent": "#8B5CF6" } },
+        { "blockIndex": 4, "blockId": "aet_b4", "name": "Zonas de Eclipse", "phaseRange": [73, 96], "subBoss": { "stageId": "aet_sub_nyra", "name": "NYRA", "title": "Subchefe IV • A Oráculo do Eclipse", "hp": 20, "accent": "#A78BFA" } },
+        { "blockIndex": 5, "blockId": "aet_b5", "name": "Coroa do Eclipse", "phaseRange": [97, 121], "subBoss": null }
       ]
     },
     {
@@ -239,11 +239,11 @@
         "atmosphere": "solar_sands"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "egy_b1", "name": "Dunas de Gizé", "phaseRange": [1, 20], "subBoss": { "stageId": "egy_sub_01", "name": "SOBEK", "title": "Subchefe I • Presa do Nilo", "hp": 38, "accent": "#F59E0B" } },
-        { "blockIndex": 2, "blockId": "egy_b2", "name": "Templo de Karnak", "phaseRange": [21, 40], "subBoss": { "stageId": "egy_sub_02", "name": "SEKHMET", "title": "Subchefe II • Chama Escarlate", "hp": 44, "accent": "#FF3B30" } },
-        { "blockIndex": 3, "blockId": "egy_b3", "name": "Câmara da Balança", "phaseRange": [41, 60], "subBoss": { "stageId": "egy_sub_03", "name": "ANÚBIS", "title": "Subchefe III • Guardião das Almas", "hp": 50, "accent": "#FFD700" } },
-        { "blockIndex": 4, "blockId": "egy_b4", "name": "Céus de Hórus", "phaseRange": [61, 80], "subBoss": { "stageId": "egy_sub_04", "name": "HÓRUS", "title": "Subchefe IV • Olho Dourado", "hp": 56, "accent": "#38BDF8" } },
-        { "blockIndex": 5, "blockId": "egy_b5", "name": "Barca Solar de Duat", "phaseRange": [81, 100], "subBoss": { "stageId": "egy_sub_05", "name": "APÓFIS", "title": "Subchefe V • Serpente da Noite", "hp": 62, "accent": "#FF3B30" } }
+        { "blockIndex": 1, "blockId": "egy_b1", "name": "Dunas de Gizé", "phaseRange": [1, 26], "subBoss": { "stageId": "egy_sub_01", "name": "SOBEK", "title": "Subchefe I • Presa do Nilo", "hp": 38, "accent": "#F59E0B" } },
+        { "blockIndex": 2, "blockId": "egy_b2", "name": "Templo de Karnak", "phaseRange": [27, 53], "subBoss": { "stageId": "egy_sub_02", "name": "SEKHMET", "title": "Subchefe II • Chama Escarlate", "hp": 44, "accent": "#FF3B30" } },
+        { "blockIndex": 3, "blockId": "egy_b3", "name": "Câmara da Balança", "phaseRange": [54, 80], "subBoss": { "stageId": "egy_sub_03", "name": "ANÚBIS", "title": "Subchefe III • Guardião das Almas", "hp": 50, "accent": "#FFD700" } },
+        { "blockIndex": 4, "blockId": "egy_b4", "name": "Céus de Hórus", "phaseRange": [81, 106], "subBoss": { "stageId": "egy_sub_04", "name": "HÓRUS", "title": "Subchefe IV • Olho Dourado", "hp": 56, "accent": "#38BDF8" } },
+        { "blockIndex": 5, "blockId": "egy_b5", "name": "Barca Solar de Duat", "phaseRange": [107, 133], "subBoss": null }
       ]
     },
     {
@@ -278,11 +278,11 @@
         "atmosphere": "jade_jungle_fire"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "mao_b1", "name": "Selva de Jade", "phaseRange": [1, 20], "subBoss": { "stageId": "mao_sub_01", "name": "TLÁLOC", "title": "Subchefe I • Chuva de Obsidiana", "hp": 42, "accent": "#10F5A0" } },
-        { "blockIndex": 2, "blockId": "mao_b2", "name": "Pirâmide da Lua", "phaseRange": [21, 40], "subBoss": { "stageId": "mao_sub_02", "name": "CAMAZOTZ", "title": "Subchefe II • Sombra da Caverna", "hp": 48, "accent": "#FF3B30" } },
-        { "blockIndex": 3, "blockId": "mao_b3", "name": "Altar de Xibalbá", "phaseRange": [41, 60], "subBoss": { "stageId": "mao_sub_03", "name": "TEZCATLIPOCA", "title": "Subchefe III • Espelho Fumegante", "hp": 54, "accent": "#F5C542" } },
-        { "blockIndex": 4, "blockId": "mao_b4", "name": "Forja do Quinto Sol", "phaseRange": [61, 80], "subBoss": { "stageId": "mao_sub_04", "name": "HUITZILOPOCHTLI", "title": "Subchefe IV • Sol de Guerra", "hp": 60, "accent": "#FF3B30" } },
-        { "blockIndex": 5, "blockId": "mao_b5", "name": "Cume da Serpente", "phaseRange": [81, 100], "subBoss": { "stageId": "mao_sub_05", "name": "KUKULKÁN", "title": "Subchefe V • Vento Esmeralda", "hp": 66, "accent": "#10F5A0" } }
+        { "blockIndex": 1, "blockId": "mao_b1", "name": "Selva de Jade", "phaseRange": [1, 29], "subBoss": { "stageId": "mao_sub_01", "name": "TLÁLOC", "title": "Subchefe I • Chuva de Obsidiana", "hp": 42, "accent": "#10F5A0" } },
+        { "blockIndex": 2, "blockId": "mao_b2", "name": "Pirâmide da Lua", "phaseRange": [30, 58], "subBoss": { "stageId": "mao_sub_02", "name": "CAMAZOTZ", "title": "Subchefe II • Sombra da Caverna", "hp": 48, "accent": "#FF3B30" } },
+        { "blockIndex": 3, "blockId": "mao_b3", "name": "Altar de Xibalbá", "phaseRange": [59, 87], "subBoss": { "stageId": "mao_sub_03", "name": "TEZCATLIPOCA", "title": "Subchefe III • Espelho Fumegante", "hp": 54, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "mao_b4", "name": "Forja do Quinto Sol", "phaseRange": [88, 116], "subBoss": { "stageId": "mao_sub_04", "name": "HUITZILOPOCHTLI", "title": "Subchefe IV • Sol de Guerra", "hp": 60, "accent": "#FF3B30" } },
+        { "blockIndex": 5, "blockId": "mao_b5", "name": "Cume da Serpente", "phaseRange": [117, 146], "subBoss": null }
       ]
     },
     {
@@ -317,11 +317,11 @@
         "atmosphere": "aurora_frost"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "nor_b1", "name": "Fiordes de Midgard", "phaseRange": [1, 20], "subBoss": { "stageId": "nor_sub_01", "name": "FENRIR", "title": "Subchefe I • Lobo das Correntes", "hp": 46, "accent": "#CBD5E1" } },
-        { "blockIndex": 2, "blockId": "nor_b2", "name": "Gelo de Jotunheim", "phaseRange": [21, 40], "subBoss": { "stageId": "nor_sub_02", "name": "LOKI", "title": "Subchefe II • Tecelão de Enganos", "hp": 52, "accent": "#38F2C0" } },
-        { "blockIndex": 3, "blockId": "nor_b3", "name": "Ponte de Bifrost", "phaseRange": [41, 60], "subBoss": { "stageId": "nor_sub_03", "name": "HEIMDALL", "title": "Subchefe III • Sentinela da Aurora", "hp": 58, "accent": "#F5C542" } },
-        { "blockIndex": 4, "blockId": "nor_b4", "name": "Salão de Valhalla", "phaseRange": [61, 80], "subBoss": { "stageId": "nor_sub_04", "name": "FREYA", "title": "Subchefe IV • Rainha das Valquírias", "hp": 64, "accent": "#38F2C0" } },
-        { "blockIndex": 5, "blockId": "nor_b5", "name": "Tempestade de Mjölnir", "phaseRange": [81, 100], "subBoss": { "stageId": "nor_sub_05", "name": "THOR", "title": "Subchefe V • Martelo do Trovão", "hp": 70, "accent": "#00D4FF" } }
+        { "blockIndex": 1, "blockId": "nor_b1", "name": "Fiordes de Midgard", "phaseRange": [1, 32], "subBoss": { "stageId": "nor_sub_01", "name": "FENRIR", "title": "Subchefe I • Lobo das Correntes", "hp": 46, "accent": "#CBD5E1" } },
+        { "blockIndex": 2, "blockId": "nor_b2", "name": "Gelo de Jotunheim", "phaseRange": [33, 64], "subBoss": { "stageId": "nor_sub_02", "name": "LOKI", "title": "Subchefe II • Tecelão de Enganos", "hp": 52, "accent": "#38F2C0" } },
+        { "blockIndex": 3, "blockId": "nor_b3", "name": "Ponte de Bifrost", "phaseRange": [65, 96], "subBoss": { "stageId": "nor_sub_03", "name": "HEIMDALL", "title": "Subchefe III • Sentinela da Aurora", "hp": 58, "accent": "#F5C542" } },
+        { "blockIndex": 4, "blockId": "nor_b4", "name": "Salão de Valhalla", "phaseRange": [97, 128], "subBoss": { "stageId": "nor_sub_04", "name": "FREYA", "title": "Subchefe IV • Rainha das Valquírias", "hp": 64, "accent": "#38F2C0" } },
+        { "blockIndex": 5, "blockId": "nor_b5", "name": "Tempestade de Mjölnir", "phaseRange": [129, 161], "subBoss": null }
       ]
     },
     {
@@ -356,11 +356,11 @@
         "atmosphere": "crimson_thunder"
       },
       "blocks": [
-        { "blockIndex": 1, "blockId": "yor_b1", "name": "Encruzilhadas de Ferro", "phaseRange": [1, 20], "subBoss": { "stageId": "yor_sub_01", "name": "EXU", "title": "Subchefe I • Guardião dos Caminhos", "hp": 50, "accent": "#FF3B30" } },
-        { "blockIndex": 2, "blockId": "yor_b2", "name": "Forjas de Ogum", "phaseRange": [21, 40], "subBoss": { "stageId": "yor_sub_02", "name": "OGUM", "title": "Subchefe II • Senhor do Ferro", "hp": 56, "accent": "#D97706" } },
-        { "blockIndex": 3, "blockId": "yor_b3", "name": "Ventos de Iansã", "phaseRange": [41, 60], "subBoss": { "stageId": "yor_sub_03", "name": "IANSÃ", "title": "Subchefe III • Fúria das Tempestades", "hp": 62, "accent": "#FF3B30" } },
-        { "blockIndex": 4, "blockId": "yor_b4", "name": "Águas de Oxum", "phaseRange": [61, 80], "subBoss": { "stageId": "yor_sub_04", "name": "OXUM", "title": "Subchefe IV • Espelho de Bronze", "hp": 68, "accent": "#F5C542" } },
-        { "blockIndex": 5, "blockId": "yor_b5", "name": "Pedreira Sagrada", "phaseRange": [81, 100], "subBoss": { "stageId": "yor_sub_05", "name": "OXÓSSI", "title": "Subchefe V • Flecha Certeira", "hp": 74, "accent": "#D97706" } }
+        { "blockIndex": 1, "blockId": "yor_b1", "name": "Encruzilhadas de Ferro", "phaseRange": [1, 35], "subBoss": { "stageId": "yor_sub_01", "name": "EXU", "title": "Subchefe I • Guardião dos Caminhos", "hp": 50, "accent": "#FF3B30" } },
+        { "blockIndex": 2, "blockId": "yor_b2", "name": "Forjas de Ogum", "phaseRange": [36, 70], "subBoss": { "stageId": "yor_sub_02", "name": "OGUM", "title": "Subchefe II • Senhor do Ferro", "hp": 56, "accent": "#D97706" } },
+        { "blockIndex": 3, "blockId": "yor_b3", "name": "Ventos de Iansã", "phaseRange": [71, 105], "subBoss": { "stageId": "yor_sub_03", "name": "IANSÃ", "title": "Subchefe III • Fúria das Tempestades", "hp": 62, "accent": "#FF3B30" } },
+        { "blockIndex": 4, "blockId": "yor_b4", "name": "Águas de Oxum", "phaseRange": [106, 141], "subBoss": { "stageId": "yor_sub_04", "name": "OXUM", "title": "Subchefe IV • Espelho de Bronze", "hp": 68, "accent": "#F5C542" } },
+        { "blockIndex": 5, "blockId": "yor_b5", "name": "Pedreira Sagrada", "phaseRange": [142, 177], "subBoss": null }
       ]
     }
   ]

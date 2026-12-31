@@ -63,6 +63,7 @@ import {
   buyPowerUpgrade,
   getPantheonUnlockStatus,
   getStageProgress,
+  getWorldPhaseCount,
   getWorldStats,
   isStageReachableByPath,
   isWorldUnlocked,
@@ -870,11 +871,12 @@ class ArkagodApp {
 
     // Locked pantheons hide real name & colors while preserving their unique island silhouette
     // and showing clear 70% cumulative star unlock progress!
+    const totalPhasesInWorld = getWorldPhaseCount(world);
     const bannerTitle = unlockedWorld
       ? `PANTEÃO ${pantheonRoman}: ${world.shortName.toUpperCase()}`
       : `PANTEÃO ${pantheonRoman}: ???`;
     const progressPct = unlockedWorld
-      ? Math.max(0, Math.min(100, Math.round((worldStats.phasesCompleted / 100) * 100)))
+      ? Math.max(0, Math.min(100, Math.round((worldStats.phasesCompleted / totalPhasesInWorld) * 100)))
       : world.playable && unlockStatus.requiredStars > 0
         ? Math.max(
             0,
@@ -882,7 +884,7 @@ class ArkagodApp {
           )
         : 0;
     const progressLabel = unlockedWorld
-      ? `${worldStats.phasesCompleted} / 100 FASES`
+      ? `${worldStats.phasesCompleted} / ${totalPhasesInWorld} FASES`
       : !world.playable
         ? 'EM BREVE'
         : `${unlockStatus.currentStars} / ${unlockStatus.requiredStars} ★ OU CHEFE ANTERIOR`;
@@ -1300,11 +1302,12 @@ class ArkagodApp {
           ? world
           : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
         const refStats = getWorldStats(this.save, refWorld);
+        const totalPhasesInRef = getWorldPhaseCount(refWorld);
         const totalSubs = refWorld.blocks.filter((b) => Boolean(b.subBoss)).length;
         openHomeInfoModal(
           `📜 Missões • ${this.escapeHtml(refWorld.shortName)}`,
           `<div class="gb-mission-list">
-            <div class="gb-mission-row"><span>Concluir Fases do Panteão</span><strong>${refStats.phasesCompleted} / 100</strong></div>
+            <div class="gb-mission-row"><span>Concluir Fases do Panteão</span><strong>${refStats.phasesCompleted} / ${totalPhasesInRef}</strong></div>
             <div class="gb-mission-row"><span>Derrotar Subchefes</span><strong>${refStats.subBossesDefeated} / ${totalSubs}</strong></div>
             <div class="gb-mission-row"><span>Conquistar Estrelas</span><strong>${refStats.totalStars} ★</strong></div>
             <div class="gb-mission-row"><span>Derrotar Chefe Final</span><strong>${refStats.bossDefeated ? '✓ Concluído' : 'Pendente'}</strong></div>
@@ -2576,7 +2579,7 @@ class ArkagodApp {
       const levelText = hud.abyssTier
         ? `ABISMO T${hud.abyssTier} • ${hud.abyssBossActive ? '⚔' : hud.abyssPaused ? '⏸' : '⬇'} ${hud.abyssDepthMeters ?? 0}m`
         : hud.encounterKind === 'final_boss'
-          ? `FASE 100 • ${hud.levelName.toUpperCase()}`
+          ? `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`
           : `${hud.worldName.toUpperCase()} • ${hud.levelName.toUpperCase()}`;
       if (levelText !== this.lastHudLevelText) {
         this.lastHudLevelText = levelText;

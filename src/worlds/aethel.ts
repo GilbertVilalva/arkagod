@@ -220,17 +220,18 @@ function getAethelPalette(phaseNum: number, isBoss: boolean): LevelDef['palette'
   return variants[(phaseNum - 1) % variants.length];
 }
 
-function getAethelBallSpeed(phaseNum: number): number {
-  return getPantheonPhaseBallSpeed(phaseNum);
+function getAethelBallSpeed(phaseNum: number, totalPhases: number): number {
+  return getPantheonPhaseBallSpeed(phaseNum, totalPhases);
 }
 
 function adaptAethelLayout(
   base: string[],
   blockIdx: number,
   phaseInBlock: number,
-  globalPhase: number
+  globalPhase: number,
+  totalPhases: number
 ): string[] {
-  return escalatePhaseLayout(base, 'aethel', globalPhase, blockIdx, phaseInBlock);
+  return escalatePhaseLayout(base, 'aethel', globalPhase, blockIdx, phaseInBlock, totalPhases);
 }
 
 const PHASE_STEP_Y = 76;
@@ -243,13 +244,17 @@ const AETHEL_MAP_NODES: MapNodeDef[] = [];
 const AETHEL_BLOCKS: PantheonBlockDef[] = [];
 
 const totalBlocks = aethelJson.blocks.length;
+const TOTAL_AETHEL_PHASES = aethelJson.blocks.reduce(
+  (sum, blk) => sum + (blk.phaseRange[1] - blk.phaseRange[0] + 1),
+  0
+);
 const totalSubBosses = aethelJson.blocks.filter((b) => Boolean(b.subBoss)).length;
+const totalPhaseStepsY = aethelJson.blocks.reduce((sum, blk) => {
+  const count = blk.phaseRange[1] - blk.phaseRange[0] + 1;
+  return sum + (count - 1) * PHASE_STEP_Y + CLOUD_PASSAGE_GAP_Y;
+}, 0);
 const AETHEL_MAP_HEIGHT =
-  260 +
-  totalBlocks * (19 * PHASE_STEP_Y + CLOUD_PASSAGE_GAP_Y) +
-  totalSubBosses * SUB_BOSS_GAP_Y +
-  SUMMIT_GAP_Y +
-  180;
+  260 + totalPhaseStepsY + totalSubBosses * SUB_BOSS_GAP_Y + SUMMIT_GAP_Y + 180;
 
 let cursorY = AETHEL_MAP_HEIGHT - 125;
 let sequentialNumericId = 1;
@@ -258,11 +263,12 @@ for (let bIdx = 1; bIdx <= totalBlocks; bIdx++) {
   const rawBlock = aethelJson.blocks[bIdx - 1];
   const sub = rawBlock.subBoss;
   const isLastBlock = bIdx === totalBlocks;
+  const phasesInBlock = rawBlock.phaseRange[1] - rawBlock.phaseRange[0] + 1;
   const phaseStageIds: string[] = [];
   const stageIdsInBlock: string[] = [];
 
-  for (let p = 1; p <= 20; p++) {
-    const globalPhase = (bIdx - 1) * 20 + p;
+  for (let p = 1; p <= phasesInBlock; p++) {
+    const globalPhase = rawBlock.phaseRange[0] + p - 1;
     const stageId = `aet_b${bIdx}_${String(p).padStart(2, '0')}`;
     const tpl = AETHEL_BASE_TEMPLATES[(globalPhase - 1) % AETHEL_BASE_TEMPLATES.length];
     const baseStar = 2500 + globalPhase * 80;
@@ -277,24 +283,24 @@ for (let bIdx = 1; bIdx <= totalBlocks; bIdx++) {
       name: tpl.name,
       subtitle: `Fase ${globalPhase} • ${AETHEL_BLOCK_TITLES[bIdx - 1] ?? rawBlock.name}`,
       palette: getAethelPalette(globalPhase, false),
-      ballSpeed: getAethelBallSpeed(globalPhase),
+      ballSpeed: getAethelBallSpeed(globalPhase, TOTAL_AETHEL_PHASES),
       dropChance: globalPhase <= 10 ? 0.14 : 0.12,
       maxDrops: 6,
       starThresholds: [baseStar, Math.round(baseStar * 1.55), Math.round(baseStar * 2.2)],
       zeusHazard: null,
-      layout: adaptAethelLayout(tpl.layout, bIdx, p, globalPhase),
+      layout: adaptAethelLayout(tpl.layout, bIdx, p, globalPhase, TOTAL_AETHEL_PHASES),
     });
 
     phaseStageIds.push(stageId);
     stageIdsInBlock.push(stageId);
   }
 
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < phasesInBlock; i++) {
     const sId = phaseStageIds[i];
     const lvlObj = AETHEL_LEVELS.find((l) => l.stageId === sId)!;
-    const globalIdx = (bIdx - 1) * 20 + i;
+    const globalIdx = rawBlock.phaseRange[0] - 1 + i;
     const nextStageId =
-      i < 19
+      i < phasesInBlock - 1
         ? phaseStageIds[i + 1]
         : sub
           ? sub.stageId
@@ -315,7 +321,7 @@ for (let bIdx = 1; bIdx <= totalBlocks; bIdx++) {
       next: [nextStageId],
     });
 
-    if (i < 19) {
+    if (i < phasesInBlock - 1) {
       cursorY -= PHASE_STEP_Y;
     }
   }
@@ -413,7 +419,7 @@ const ARCHON_SOLIS_STAGE: LevelDef = {
   encounterKind: 'final_boss',
   worldId: 'aethel',
   name: 'BATALHA FINAL',
-  subtitle: 'Fase 100 • Coroa do Eclipse',
+  subtitle: `Fase ${TOTAL_AETHEL_PHASES} • Coroa do Eclipse`,
   palette: getAethelPalette(101, true),
   ballSpeed: getPantheonBossBallSpeed(),
   dropChance: 0.16,

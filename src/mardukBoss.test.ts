@@ -1,3 +1,4 @@
+import { computeAdaptiveDropParams, isPositivePowerUp, rollAdaptivePowerUpType } from './adaptiveDrops';
 import { SoundDirector, SoundDirectorCore } from './audio';
 import { computeDestinyProximityState } from './destinyProximity';
 import { buildLevelBricks } from './levels';
@@ -97,7 +98,7 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'mes_sub_ishtar',
       'mes_sub_gilgamesh',
       'mes_sub_tiamat',
-      'mes_b5_20',
+      'mes_b5_22',
     ]);
     assert(
       getFinalBossRevealState(readySave, MESOPOTAMIA_WORLD) === 'revealed',
@@ -108,7 +109,7 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'mes_sub_ishtar',
       'mes_sub_gilgamesh',
       'mes_sub_tiamat',
-      'mes_b5_20',
+      'mes_b5_22',
       'mes_boss_final',
       'gre_boss_final',
     ]);
@@ -481,22 +482,22 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
       'Aethel must remain locked at 221★'
     );
 
-    // Award 220 more stars in Mesopotamia (total 441★ = 70% of 630★) WITHOUT beating Zeus or Marduk!
+    // Award 241 more stars in Mesopotamia (total 462★ = 70% of 315 + 345 = 660★) WITHOUT beating Zeus or Marduk!
     const mesoPhases = MESOPOTAMIA_WORLD.levels.filter((l) => l.encounterKind === 'phase');
     const aethelStages = { ...mesoStages };
-    for (let i = 0; i < 74; i++) {
-      // 73 * 3 + 1 = 220 stars -> 221 + 220 = 441 stars total
+    for (let i = 0; i < 81; i++) {
+      // 80 * 3 + 1 = 241 stars -> 221 + 241 = 462 stars total
       aethelStages[mesoPhases[i].stageId] = {
         completed: true,
-        stars: i === 73 ? 1 : 3,
+        stars: i === 80 ? 1 : 3,
         bestScore: 5000,
       };
     }
-    const save441 = { ...baseSave, stages: aethelStages } as unknown as SaveData;
-    const aethelStatus = getPantheonUnlockStatus(save441, AETHEL_WORLD, worlds);
+    const save462 = { ...baseSave, stages: aethelStages } as unknown as SaveData;
+    const aethelStatus = getPantheonUnlockStatus(save462, AETHEL_WORLD, worlds);
     assert(
-      aethelStatus.unlocked && aethelStatus.requiredStars === 441,
-      `Aethel must unlock at 441★ (70% of 630★) WITHOUT defeating final bosses (got ${aethelStatus.currentStars}/${aethelStatus.requiredStars})`
+      aethelStatus.unlocked && aethelStatus.requiredStars === 462,
+      `Aethel must unlock at 462★ (70% of 660★) WITHOUT defeating final bosses (got ${aethelStatus.currentStars}/${aethelStatus.requiredStars})`
     );
 
     // Defeating previous Final Boss MUST ALSO unlock the next pantheon even with fewer than 70% stars!
@@ -514,10 +515,61 @@ export function runMardukFinalBossTests(): { passed: number; summary: string[] }
     } as unknown as SaveData;
     assert(
       isWorldUnlocked(mardukOnlySave, AETHEL_WORLD, worlds),
-      'Defeating Marduk must unlock Aethel even with fewer than 441★'
+      'Defeating Marduk must unlock Aethel even with fewer than 462★'
     );
 
-    summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 441★) OU chefão anterior: OK');
+    summary.push('6. Subchefe revelado ao alcançar + desbloqueio casual de panteões por 70% das estrelas (221★ / 462★) OU chefão anterior: OK');
+  }
+
+  // 7) Adaptive Time-Scaling Positive Power-Up Drop Director
+  {
+    const early = computeAdaptiveDropParams({
+      baseDropChance: 0.12,
+      baseMaxDrops: 6,
+      stageElapsedSec: 10,
+      secSinceLastPositiveDrop: 5,
+      bricksSinceLastDrop: 2,
+    });
+    const mid = computeAdaptiveDropParams({
+      baseDropChance: 0.12,
+      baseMaxDrops: 6,
+      stageElapsedSec: 65,
+      secSinceLastPositiveDrop: 18,
+      bricksSinceLastDrop: 4,
+    });
+    const late = computeAdaptiveDropParams({
+      baseDropChance: 0.12,
+      baseMaxDrops: 6,
+      stageElapsedSec: 135,
+      secSinceLastPositiveDrop: 24,
+      bricksSinceLastDrop: 8,
+    });
+
+    assert(
+      early.effectiveDropChance < mid.effectiveDropChance &&
+        mid.effectiveDropChance < late.effectiveDropChance &&
+        late.effectiveDropChance <= 0.62,
+      `Adaptive drop chance must escalate smoothly over time without spam (early=${early.effectiveDropChance}, mid=${mid.effectiveDropChance}, late=${late.effectiveDropChance})`
+    );
+    assert(
+      early.positiveShare < mid.positiveShare && late.positiveShare === 1.0,
+      `Positive share must rise with elapsed time and guarantee positive after 22s drought`
+    );
+    assert(
+      early.effectiveMaxPositiveDrops < mid.effectiveMaxPositiveDrops &&
+        mid.effectiveMaxPositiveDrops < late.effectiveMaxPositiveDrops,
+      `Dynamic positive drop cap must grow with elapsed time so longer stages never run dry`
+    );
+    const guaranteedPos = rollAdaptivePowerUpType(
+      [
+        { type: 'multiball', weight: 10 },
+        { type: 'shrink', weight: 90 },
+      ],
+      1.0,
+      () => 0.99
+    );
+    assert(isPositivePowerUp(guaranteedPos), 'positiveShare=1.0 must strictly select a positive drop');
+    summary.push('7. Taxa adaptativa de power-ups positivos crescente com o tempo (anti-abandono casual sem banalizar): OK');
   }
 
   return { passed: summary.length, summary };

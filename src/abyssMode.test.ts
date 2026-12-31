@@ -27,14 +27,14 @@ function assert(cond: boolean, message: string): void {
 export function runAbyssModeTests(): { passed: number; summary: string[] } {
   const summary: string[] = [];
 
-  // 1) Star milestone formula (180, 300, 540, 840, 1140...)
+  // 1) Star milestone formula synchronized with +10% growing pantheons (189, 315, 591, 962, 1369...)
   {
-    assert(getRequiredStarsForTier(1) === 180, 'Tier 1 must require 180 stars');
-    assert(getRequiredStarsForTier(2) === 300, 'Tier 2 must require 300 stars');
-    assert(getRequiredStarsForTier(3) === 540, 'Tier 3 must require 540 stars');
-    assert(getRequiredStarsForTier(4) === 840, 'Tier 4 must require 840 stars');
-    assert(getRequiredStarsForTier(5) === 1140, 'Tier 5 must require 1140 stars');
-    summary.push('1. Fórmula de estrelas por Tier (180 / 300 / 540 / 840 / 1140): OK');
+    assert(getRequiredStarsForTier(1) === 189, `Tier 1 must require 189 stars, got ${getRequiredStarsForTier(1)}`);
+    assert(getRequiredStarsForTier(2) === 315, `Tier 2 must require 315 stars, got ${getRequiredStarsForTier(2)}`);
+    assert(getRequiredStarsForTier(3) === 591, `Tier 3 must require 591 stars, got ${getRequiredStarsForTier(3)}`);
+    assert(getRequiredStarsForTier(4) === 962, `Tier 4 must require 962 stars, got ${getRequiredStarsForTier(4)}`);
+    assert(getRequiredStarsForTier(5) === 1369, `Tier 5 must require 1369 stars, got ${getRequiredStarsForTier(5)}`);
+    summary.push('1. Fórmula de estrelas por Tier (+10% fases/panteão: 189 / 315 / 591 / 962 / 1369): OK');
   }
 
   // 2) Double-lock anti-bypass evaluation (stars + pantheon required!)
@@ -45,8 +45,8 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
       abyssBestWaveByTier: {},
     };
     const earlyEval = evaluateAbyssTiers(early);
-    assert(!earlyEval[0].isUnlocked && earlyEval[0].missingStars === 60 && !earlyEval[0].missingPantheon, 'Tier 1 locked at 120 stars');
-    assert(getAbyssHubLabel(early).unlocked === false && getAbyssHubLabel(early).subtitle === 'Faltam 60 ★ para liberar', 'Hub label must show missing stars before Tier 1');
+    assert(!earlyEval[0].isUnlocked && earlyEval[0].missingStars === 69 && !earlyEval[0].missingPantheon, 'Tier 1 locked at 120 stars');
+    assert(getAbyssHubLabel(early).unlocked === false && getAbyssHubLabel(early).subtitle === 'Faltam 69 ★ para liberar', 'Hub label must show missing stars before Tier 1');
 
     // Anti-bypass: 350 stars WITHOUT Mesopotamia unlocked MUST keep Tier 2 LOCKED!
     const highStarsNoPantheon2: PlayerProgressSnapshot = {

@@ -11,9 +11,24 @@ function assert(cond: unknown, msg: string): void {
 
 const WORLDS_TO_CHECK: WorldDef[] = [ZEUS_WORLD, MESOPOTAMIA_WORLD, AETHEL_WORLD];
 
+const EXPECTED_PHASE_COUNTS: Record<string, { total: number; perBlock: number[] }> = {
+  greece: { total: 100, perBlock: [20, 20, 20, 20, 20] },
+  mesopotamia: { total: 110, perBlock: [22, 22, 22, 22, 22] },
+  aethel: { total: 121, perBlock: [24, 24, 24, 24, 25] },
+};
+
 for (const world of WORLDS_TO_CHECK) {
   const phases = world.levels.filter((l) => l.encounterKind === 'phase');
-  assert(phases.length === 100, `${world.id}: expected 100 regular phases, got ${phases.length}`);
+  const expected = EXPECTED_PHASE_COUNTS[world.id];
+  assert(
+    phases.length === expected.total,
+    `${world.id}: expected ${expected.total} regular phases (+10%/pantheon), got ${phases.length}`
+  );
+  const actualPerBlock = [1, 2, 3, 4, 5].map((b) => phases.filter((p) => p.blockIndex === b).length);
+  assert(
+    actualPerBlock.join(',') === expected.perBlock.join(','),
+    `${world.id}: expected equitable block split [${expected.perBlock.join(',')}], got [${actualPerBlock.join(',')}]`
+  );
 
   const blockStats = [1, 2, 3, 4, 5].map((b) => {
     const inBlock = phases.filter((p) => p.blockIndex === b);

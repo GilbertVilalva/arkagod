@@ -16,6 +16,11 @@ import {
   type AbyssTierConfig,
 } from './abyssMode';
 import {
+  computeAdaptiveDropParams,
+  isPositivePowerUp,
+  rollAdaptivePowerUpType,
+} from './adaptiveDrops';
+import {
   AETHEL_BOSSES_CONFIG,
   applyKaelorMagneticRail,
   applySorynBrickHardening,
@@ -355,6 +360,8 @@ export class ArkagodEngine {
   private unlockedPaddles: PaddleSkinId[] = ['classic'];
   private unlockedOrbs: BallSkinId[] = ['steel'];
   private phaseStarted = false;
+  private stageElapsedActiveSec = 0;
+  private secSinceLastPositiveDrop = 0;
   private ballPickerOpen = false;
   private stageClear = new StageClearSequence();
   private stageEndingLootWaitSec = 0;
@@ -859,6 +866,8 @@ export class ArkagodEngine {
     this.stormOrbCooldown = 0;
     this.startShieldApplied = false;
     this.phaseStarted = false;
+    this.stageElapsedActiveSec = 0;
+    this.secSinceLastPositiveDrop = 0;
     this.ballPickerOpen = false;
     this.stageClear.reset();
     this.stageEndingLootWaitSec = 0;
@@ -1884,6 +1893,14 @@ export class ArkagodEngine {
     this.hudSyncTimer += dt;
     if (this.dropCooldown > 0) {
       this.dropCooldown = Math.max(0, this.dropCooldown - dt);
+    }
+    if (
+      this.status === 'playing' &&
+      !this.stageClear.isEndingOrCompleted() &&
+      this.balls.some((b) => !b.stuckToPaddle)
+    ) {
+      this.stageElapsedActiveSec += dt;
+      this.secSinceLastPositiveDrop += dt;
     }
     if (this.stormOrbCooldown > 0) {
       this.stormOrbCooldown = Math.max(0, this.stormOrbCooldown - dt);
@@ -3705,22 +3722,38 @@ export class ArkagodEngine {
       return;
     }
 
-    // Occasional, well-paced power-up drops with anti-drought pity (never dry, never spam!)
+    // Adaptive elapsed-time positive drop momentum:
+    // Keeps early play tight & skill-driven, then smoothly escalates positive drop chance & budget
+    // over time so players finish stages naturally by their own merit without frustrating dry spells!
     this.bricksSinceLastDrop += 1;
+    const adaptive = computeAdaptiveDropParams({
+      baseDropChance: this.level.dropChance,
+      baseMaxDrops: this.level.maxDrops,
+      stageElapsedSec: this.stageElapsedActiveSec,
+      secSinceLastPositiveDrop: this.secSinceLastPositiveDrop,
+      bricksSinceLastDrop: this.bricksSinceLastDrop,
+      isAbyss: Boolean(this.abyssTier),
+    });
     if (brick.kind === 'relic' || brick.dropGuaranteed) {
-      this.dropsSpawnedInLevel++;
-      this.dropCooldown = 2.8;
-      this.bricksSinceLastDrop = 0;
-      this.spawnPowerUp(cx, cy, brick.dropGuaranteed);
-    } else if (this.dropsSpawnedInLevel < this.level.maxDrops && this.dropCooldown <= 0) {
-      const droughtBonus =
-        this.bricksSinceLastDrop > 7 ? (this.bricksSinceLastDrop - 7) * 0.025 : 0;
-      const effectiveChance = Math.min(0.45, this.level.dropChance + droughtBonus);
-      if (Math.random() < effectiveChance) {
+      const spawned = this.spawnPowerUp(cx, cy, brick.dropGuaranteed, 1.0);
+      if (isPositivePowerUp(spawned)) {
         this.dropsSpawnedInLevel++;
-        this.dropCooldown = 3.0;
+        this.secSinceLastPositiveDrop = 0;
+      }
+      this.dropCooldown = Math.min(2.4, adaptive.dropCooldownSec);
+      this.bricksSinceLastDrop = 0;
+    } else if (
+      this.dropsSpawnedInLevel < adaptive.effectiveMaxPositiveDrops &&
+      this.dropCooldown <= 0
+    ) {
+      if (Math.random() < adaptive.effectiveDropChance) {
+        const spawned = this.spawnPowerUp(cx, cy, undefined, adaptive.positiveShare);
+        if (isPositivePowerUp(spawned)) {
+          this.dropsSpawnedInLevel++;
+          this.secSinceLastPositiveDrop = 0;
+        }
+        this.dropCooldown = adaptive.dropCooldownSec;
         this.bricksSinceLastDrop = 0;
-        this.spawnPowerUp(cx, cy);
       }
     }
   }
@@ -6289,7 +6322,12 @@ export class ArkagodEngine {
     }
   }
 
-  private spawnPowerUp(x: number, y: number, forcedType?: PowerUpType): void {
+  private spawnPowerUp(
+    x: number,
+    y: number,
+    forcedType?: PowerUpType,
+    positiveShare = 0.76
+  ): PowerUpType {
     let chosen: PowerUpType = forcedType ?? 'multiball';
     if (!forcedType) {
       const multiBonus = getMultiballUpgradeParams(this.powerLevels.upg_multiball ?? 0).weightBonus;
@@ -6304,15 +6342,7 @@ export class ArkagodEngine {
               ? lifeBonus
               : 0),
       }));
-      const total = weighted.reduce((acc, w) => acc + w.weight, 0);
-      let roll = Math.random() * total;
-      for (const entry of weighted) {
-        roll -= entry.weight;
-        if (roll <= 0) {
-          chosen = entry.type;
-          break;
-        }
-      }
+      chosen = rollAdaptivePowerUpType(weighted, positiveShare);
     }
 
     this.powerUps.push({
@@ -6324,6 +6354,7 @@ export class ArkagodEngine {
       radius: 14,
       pulse: Math.random() * Math.PI * 2,
     });
+    return chosen;
   }
 
   private updatePowerUps(dt: number): void {

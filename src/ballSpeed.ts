@@ -16,8 +16,9 @@ export const BALL_SPEED_CONFIG = {
   bossBaseSpeedPxPerSec: 325,
 } as const;
 
-export function getPantheonPhaseBallSpeed(phaseNumber: number): number {
-  const p = Math.max(1, Math.min(100, Math.round(phaseNumber)));
+export function getPantheonPhaseBallSpeed(phaseNumber: number, totalPhases = 100): number {
+  const safeTotal = Math.max(20, Math.round(totalPhases));
+  const p = Math.max(1, Math.min(safeTotal, Math.round(phaseNumber)));
   if (p <= 10) {
     const t = (p - 1) / 9;
     return Math.round(
@@ -25,7 +26,7 @@ export function getPantheonPhaseBallSpeed(phaseNumber: number): number {
         (BALL_SPEED_CONFIG.phase10SpeedPxPerSec - BALL_SPEED_CONFIG.initialSpeedPxPerSec) * t
     );
   }
-  const t = (p - 10) / 90;
+  const t = (p - 10) / Math.max(1, safeTotal - 10);
   return Math.round(
     BALL_SPEED_CONFIG.phase10SpeedPxPerSec +
       (BALL_SPEED_CONFIG.phase100SpeedPxPerSec - BALL_SPEED_CONFIG.phase10SpeedPxPerSec) * t

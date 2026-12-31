@@ -60,8 +60,8 @@ function getMesopotamiaPalette(phaseNumber: number, isBoss: boolean): LevelDef['
   };
 }
 
-function getMesoBallSpeed(phaseNumber: number): number {
-  return getPantheonPhaseBallSpeed(phaseNumber);
+function getMesoBallSpeed(phaseNumber: number, totalPhases: number): number {
+  return getPantheonPhaseBallSpeed(phaseNumber, totalPhases);
 }
 
 const MESO_TEMPLATES: RawMesoStage[] = [
@@ -306,12 +306,17 @@ function adaptMesoLayout(
   baseLayout: string[],
   blockIndex: number,
   inBlockIndex: number,
-  globalPhase: number
+  globalPhase: number,
+  totalPhases: number
 ): string[] {
-  return escalatePhaseLayout(baseLayout, 'mesopotamia', globalPhase, blockIndex, inBlockIndex);
+  return escalatePhaseLayout(baseLayout, 'mesopotamia', globalPhase, blockIndex, inBlockIndex, totalPhases);
 }
 
 const mesoJson = pantheonsData.pantheons.find((p) => p.id === 'mesopotamia')!;
+const TOTAL_MESO_PHASES = mesoJson.blocks.reduce(
+  (sum, blk) => sum + (blk.phaseRange[1] - blk.phaseRange[0] + 1),
+  0
+);
 
 const MESO_LEVELS: LevelDef[] = [];
 const MESO_MAP_NODES: MapNodeDef[] = [];
@@ -323,11 +328,10 @@ const CLOUD_PASSAGE_GAP_Y = 218;
 const TOP_SUMMIT_Y = 148;
 const BOTTOM_PAD_Y = 108;
 
-const TOTAL_BLOCK_SPAN_Y = mesoJson.blocks.reduce(
-  (acc, blk) =>
-    acc + 19 * PHASE_STEP_Y + (blk.subBoss ? SUB_BOSS_GAP_Y : 0) + CLOUD_PASSAGE_GAP_Y,
-  0
-);
+const TOTAL_BLOCK_SPAN_Y = mesoJson.blocks.reduce((acc, blk) => {
+  const count = blk.phaseRange[1] - blk.phaseRange[0] + 1;
+  return acc + (count - 1) * PHASE_STEP_Y + (blk.subBoss ? SUB_BOSS_GAP_Y : 0) + CLOUD_PASSAGE_GAP_Y;
+}, 0);
 const TOTAL_MAP_HEIGHT = TOP_SUMMIT_Y + TOTAL_BLOCK_SPAN_Y + BOTTOM_PAD_Y;
 
 let sequentialNumericId = 1;
@@ -338,10 +342,11 @@ for (const rawBlock of mesoJson.blocks) {
   const stageIdsInBlock: string[] = [];
   const sub = rawBlock.subBoss ?? null;
   const isLastBlock = bIdx === mesoJson.blocks.length;
+  const phasesInBlock = rawBlock.phaseRange[1] - rawBlock.phaseRange[0] + 1;
 
   const phaseStageIds: string[] = [];
-  for (let p = 1; p <= 20; p++) {
-    const globalPhase = (bIdx - 1) * 20 + p;
+  for (let p = 1; p <= phasesInBlock; p++) {
+    const globalPhase = rawBlock.phaseRange[0] + p - 1;
     const pad = String(p).padStart(2, '0');
     const stageId = `${rawBlock.blockId}_${pad}`;
     const tpl = MESO_TEMPLATES[(globalPhase - 1) % MESO_TEMPLATES.length];
@@ -360,24 +365,24 @@ for (const rawBlock of mesoJson.blocks) {
       name: phaseName,
       subtitle: `Fase ${globalPhase} • ${MESO_BLOCK_TITLES[bIdx - 1] ?? rawBlock.name}`,
       palette: getMesopotamiaPalette(globalPhase, false),
-      ballSpeed: getMesoBallSpeed(globalPhase),
+      ballSpeed: getMesoBallSpeed(globalPhase, TOTAL_MESO_PHASES),
       dropChance: globalPhase <= 10 ? 0.14 : 0.12,
       maxDrops: 6,
       starThresholds: [baseStar, Math.round(baseStar * 1.55), Math.round(baseStar * 2.2)],
       zeusHazard: null,
-      layout: adaptMesoLayout(tpl.layout, bIdx, p, globalPhase),
+      layout: adaptMesoLayout(tpl.layout, bIdx, p, globalPhase, TOTAL_MESO_PHASES),
     });
 
     phaseStageIds.push(stageId);
     stageIdsInBlock.push(stageId);
   }
 
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < phasesInBlock; i++) {
     const sId = phaseStageIds[i];
     const lvlObj = MESO_LEVELS.find((l) => l.stageId === sId)!;
-    const globalIdx = (bIdx - 1) * 20 + i;
+    const globalIdx = rawBlock.phaseRange[0] - 1 + i;
     const nextStageId =
-      i < 19
+      i < phasesInBlock - 1
         ? phaseStageIds[i + 1]
         : sub
           ? sub.stageId
@@ -398,7 +403,7 @@ for (const rawBlock of mesoJson.blocks) {
       next: [nextStageId],
     });
 
-    if (i < 19) {
+    if (i < phasesInBlock - 1) {
       cursorY -= PHASE_STEP_Y;
     }
   }
@@ -492,7 +497,7 @@ const MARDUK_STAGE: LevelDef = {
   encounterKind: 'final_boss',
   worldId: 'mesopotamia',
   name: 'BATALHA FINAL',
-  subtitle: 'Fase 100 • Zigurate Supremo',
+  subtitle: `Fase ${TOTAL_MESO_PHASES} • Zigurate Supremo`,
   palette: getMesopotamiaPalette(101, true),
   ballSpeed: getPantheonBossBallSpeed(),
   dropChance: 0.16,

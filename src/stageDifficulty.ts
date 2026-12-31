@@ -83,10 +83,12 @@ function seeded01(seed: number): number {
  */
 export function getPhaseDifficultyProfile(
   worldId: GodThemeId,
-  phaseNumber: number
+  phaseNumber: number,
+  totalPhases = 100
 ): PhaseDifficultyProfile {
-  const p = Math.max(1, Math.min(100, Math.round(phaseNumber)));
-  const t = (p - 1) / 99; // 0.0 (Phase 1) -> 1.0 (Phase 100)
+  const safeTotal = Math.max(20, Math.round(totalPhases));
+  const p = Math.max(1, Math.min(safeTotal, Math.round(phaseNumber)));
+  const t = (p - 1) / Math.max(1, safeTotal - 1); // 0.0 (Phase 1) -> 1.0 (Last phase of pantheon)
   const tier = getPantheonTier(worldId);
 
   // Smooth progressive row growth:
@@ -250,9 +252,10 @@ export function escalatePhaseLayout(
   worldId: GodThemeId,
   phaseNumber: number,
   blockIndex: number,
-  phaseInBlock: number
+  phaseInBlock: number,
+  totalPhases = 100
 ): string[] {
-  const profile = getPhaseDifficultyProfile(worldId, phaseNumber);
+  const profile = getPhaseDifficultyProfile(worldId, phaseNumber, totalPhases);
   const [p1, p2, p3] = getPantheonPaletteChars(worldId);
 
   // 1. Normalize base template to 12 valid columns
