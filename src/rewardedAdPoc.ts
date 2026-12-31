@@ -145,9 +145,43 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
   let lastRenderedWholeSec = -1;
 
   // Lightweight procedural Web Audio commercial soundtrack (zero external assets!)
+  // Created & unlocked synchronously inside the user's button-click gesture so iOS Safari plays cleanly!
   let audioCtx: AudioContext | null = null;
   let musicStepTimer: number | null = null;
   let musicStep = 0;
+
+  const unlockAdAudioContext = () => {
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession
+    }
+    try {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if ((audioCtx.state as string) !== 'running' && audioCtx.state !== 'closed') {
+        audioCtx.resume().catch(() => undefined);
+      }
+      const kickBuf = audioCtx.createBuffer(1, 1, 22050);
+      const kickSrc = audioCtx.createBufferSource();
+      kickSrc.buffer = kickBuf;
+      kickSrc.connect(audioCtx.destination);
+      kickSrc.start(0);
+    } catch {
+      // Ignore WebAudio restrictions
+    }
+  };
+
+  // Unlock immediately inside the click gesture that mounted the POC ad!
+  if (!muted) {
+    unlockAdAudioContext();
+  }
 
   const stopAdAudio = () => {
     if (musicStepTimer !== null) {
@@ -161,14 +195,12 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
   };
 
   const playAdNote = (freq: number, dur = 0.14, gainPeak = 0.045, type: OscillatorType = 'triangle') => {
-    if (muted || tabHidden || confirmOpen || destroyed) return;
+    if (muted || tabHidden || confirmOpen || destroyed || !audioCtx) return;
     try {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtx) audioCtx = new Ctx();
-      if (audioCtx.state === 'suspended') {
+      if ((audioCtx.state as string) !== 'running' && audioCtx.state !== 'closed') {
         audioCtx.resume().catch(() => undefined);
       }
+      if (audioCtx.state !== 'running') return;
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const g = audioCtx.createGain();
@@ -182,7 +214,7 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
       osc.start(now);
       osc.stop(now + dur + 0.02);
     } catch {
-      // Ignore WebAudio autoplay restrictions
+      // Ignore WebAudio errors
     }
   };
 
@@ -306,6 +338,9 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
 
   muteBtn?.addEventListener('click', () => {
     muted = !muted;
+    if (!muted) {
+      unlockAdAudioContext();
+    }
     if (muteBtn) muteBtn.textContent = muted ? '🔇' : '🔊';
   });
 

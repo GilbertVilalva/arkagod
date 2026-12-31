@@ -285,6 +285,101 @@ export class SoundEngine {
   private musicHpRatio = 1;
   private musicStepMs = 340;
   private sharedNoiseBuffer: AudioBuffer | null = null;
+  private iosSessionPrimed = false;
+  private silentHtmlAudio: HTMLAudioElement | null = null;
+  private listenersAttached = false;
+
+  constructor() {
+    this.attachBrowserUnlockListeners();
+  }
+
+  /**
+   * iOS Safari Web Audio fix:
+   * 1) Sets `navigator.audioSession.type = 'playback'` (iOS 17+) so sound works even with the physical silent switch ON.
+   * 2) Plays a tiny silent WAV `<audio playsinline>` once inside a user gesture (iOS 15/16 AVAudioSession fallback).
+   * 3) Listens globally on `touchstart`/`touchend`/`pointerdown`/`click` and `visibilitychange` to recover
+   *    from Safari's `'suspended'` and iOS-only `'interrupted'` AudioContext states!
+   */
+  private activateIosPlaybackSession(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type: string } };
+      if (nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession environments
+    }
+
+    if (this.iosSessionPrimed || typeof Audio === 'undefined') return;
+    try {
+      if (!this.silentHtmlAudio) {
+        // Minimal valid 44-byte silent PCM WAV (1 sample, 8kHz, 8-bit)
+        const el = new Audio(
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+        );
+        el.setAttribute('playsinline', 'true');
+        el.volume = 0.01;
+        this.silentHtmlAudio = el;
+      }
+      const p = this.silentHtmlAudio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          this.iosSessionPrimed = true;
+        }).catch(() => undefined);
+      } else {
+        this.iosSessionPrimed = true;
+      }
+    } catch {
+      // Ignore autoplay blocks until next gesture
+    }
+  }
+
+  private playSilentWebAudioKick(ctx: AudioContext): void {
+    try {
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore if context is closed
+    }
+  }
+
+  private attachBrowserUnlockListeners(): void {
+    if (this.listenersAttached || typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+    this.listenersAttached = true;
+
+    const onUserGesture = () => {
+      const state = (this.ctx?.state as string | undefined) ?? 'uninitialized';
+      if (!this.ctx || state !== 'running' || !this.iosSessionPrimed) {
+        this.unlock();
+      }
+    };
+
+    const gestureEvents: Array<keyof WindowEventMap> = [
+      'touchstart',
+      'touchend',
+      'pointerdown',
+      'click',
+      'keydown',
+    ];
+    for (const evt of gestureEvents) {
+      window.addEventListener(evt, onUserGesture, { capture: true, passive: true });
+    }
+
+    const onResumePage = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (this.ctx && (this.ctx.state as string) !== 'running' && this.ctx.state !== 'closed') {
+        void this.ctx.resume().catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', onResumePage);
+    window.addEventListener('pageshow', onResumePage);
+  }
 
   /**
    * Reuses ONE pre-generated 1.0s white-noise AudioBuffer across all SFX & boss drums.
@@ -312,6 +407,14 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      this.ctx.onstatechange = () => {
+        if (this.ctx && this.ctx.state === 'running') {
+          this.syncBusGains();
+          if (this.core.isMusicEnabled() && this.musicTimer === null) {
+            this.startMusic();
+          }
+        }
+      };
 
       // Gentle mobile speaker limiter/compressor so stacked mythological layers stay punchy & clean!
       this.compressor = this.ctx.createDynamicsCompressor();
@@ -340,8 +443,9 @@ export class SoundEngine {
         this.categoryGains[cat] = g;
       }
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    // iOS Safari uses both `'suspended'` and WebKit-specific `'interrupted'` states!
+    if ((this.ctx.state as string) !== 'running' && this.ctx.state !== 'closed') {
+      void this.ctx.resume().catch(() => undefined);
     }
     return this.ctx;
   }
@@ -402,8 +506,22 @@ export class SoundEngine {
   }
 
   public unlock(): void {
+    this.activateIosPlaybackSession();
     const ctx = this.ensureAudioGraph();
-    if (ctx && this.core.isMusicEnabled() && this.musicTimer === null) {
+    if (!ctx) return;
+
+    if ((ctx.state as string) !== 'running' && ctx.state !== 'closed') {
+      void ctx.resume().then(() => {
+        this.syncBusGains();
+        if (this.core.isMusicEnabled() && this.musicTimer === null) {
+          this.startMusic();
+        }
+      }).catch(() => undefined);
+    }
+    this.playSilentWebAudioKick(ctx);
+    this.syncBusGains();
+
+    if (this.core.isMusicEnabled() && this.musicTimer === null) {
       this.startMusic();
     }
   }
@@ -426,8 +544,9 @@ export class SoundEngine {
       this.musicStep = 0;
     }
 
-    // Ensure the AudioContext exists so switching into sub_boss/final_boss ALWAYS starts the tension loop!
-    const ctx = this.ctx ?? this.ensureAudioGraph();
+    // Avoid creating AudioContext before the first user gesture (critical on iOS Safari!).
+    // If already unlocked, apply immediately; otherwise the first touch/click will start this exact mode!
+    const ctx = this.ctx;
     if (ctx && this.musicDuckGain) {
       this.musicDuckGain.gain.cancelScheduledValues(ctx.currentTime);
       this.musicDuckGain.gain.setValueAtTime(1.0, ctx.currentTime);
