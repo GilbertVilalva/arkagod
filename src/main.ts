@@ -61,7 +61,10 @@ import {
 } from './powers';
 import {
   addTreasuryLoot,
+  applyCampaignStageLifeGoal,
   buyPowerUpgrade,
+  evaluateCampaignLifeGoal,
+  getMaxLivesCapForWorld,
   getPantheonUnlockStatus,
   getStageProgress,
   getWorldPhaseCount,
@@ -70,16 +73,19 @@ import {
   isWorldUnlocked,
   loadSaveData,
   markDomainIntroSeen,
+  persistCampaignLives,
   recordAbyssBestWave,
   recordAbyssRunSummary,
   recordStageCompletion,
   resetProgress,
+  resolveCampaignEntryLives,
   spendDrachmas,
   updateLoadout,
   updatePantheonPoolHistory,
   updateSettings,
   upgradeOrbLevel,
   upgradePaddleLevel,
+  type CampaignLifeGoalEvaluation,
 } from './storage';
 import {
   POWERUP_META,
@@ -136,6 +142,7 @@ class ArkagodApp {
   private boughtLivesUsedInRun = 0;
   private gameOverStage: 'revive' | 'summary' = 'revive';
   private reviveNotice: string | null = null;
+  private lastStageLifeGoal: CampaignLifeGoalEvaluation | null = null;
   private ballPickerOpen = false;
   private adActive = false;
   private adTimerId: number | null = null;
@@ -400,7 +407,7 @@ class ArkagodApp {
     worldId: GodThemeId,
     stageId: string,
     carryScore = 0,
-    carryLives = 3
+    carryLives?: number
   ): void {
     soundEngine.unlock();
     soundEngine.playUiClick();
@@ -413,6 +420,12 @@ class ArkagodApp {
       this.selectedStageId = targetLevel.stageId;
     }
 
+    const maxCap = getMaxLivesCapForWorld(worldId);
+    const entryLives =
+      typeof carryLives === 'number'
+        ? Math.max(1, Math.min(maxCap, Math.floor(carryLives)))
+        : resolveCampaignEntryLives(this.save, worldId);
+
     this.lastRunLoot = 0;
     this.bankedRunLoot = 0;
     this.gameOverVisitsInRun = 0;
@@ -420,6 +433,7 @@ class ArkagodApp {
     this.boughtLivesUsedInRun = 0;
     this.gameOverStage = 'revive';
     this.reviveNotice = null;
+    this.lastStageLifeGoal = null;
     this.ballPickerOpen = false;
     this.screen = 'playing';
     this.renderPlayScreen();
@@ -436,9 +450,10 @@ class ArkagodApp {
         this.lastHud = snapshot;
         this.updateHudDom(snapshot);
       },
-      onLevelComplete: (wId, clearedStageId, clearedId, lootEarned, stars, isFinal) => {
+      onLevelComplete: (wId, clearedStageId, clearedId, lootEarned, stars, isFinal, lifeMetrics) => {
         this.lastRunLoot = lootEarned;
         this.bankUnclaimedRunLoot(lootEarned);
+        const wasFirstCompletion = !getStageProgress(this.save, clearedStageId)?.completed;
         this.save = recordStageCompletion(
           this.save,
           wId,
@@ -448,6 +463,19 @@ class ArkagodApp {
           stars,
           world.levels.length
         );
+        const goalEval = evaluateCampaignLifeGoal({
+          worldId: wId,
+          remainingLives: lifeMetrics?.remainingLives ?? Math.max(1, this.lastHud?.lives ?? 1),
+          livesLostInStage: lifeMetrics?.livesLostInStage ?? 0,
+          earnedStars: stars,
+          wasFirstCompletion,
+          relicDestroyed: lifeMetrics?.relicDestroyed ?? false,
+          maxComboReached: lifeMetrics?.maxComboReached ?? 0,
+          hadLastBallDrop: lifeMetrics?.hadLastBallDrop ?? false,
+        });
+        this.save = applyCampaignStageLifeGoal(this.save, goalEval);
+        this.lastStageLifeGoal = goalEval;
+
         const curNode = world.mapNodes.find((n) => n.stageId === clearedStageId);
         const clearedLevel = world.levels.find((l) => l.stageId === clearedStageId);
         if (curNode && curNode.next.length > 0) {
@@ -491,9 +519,10 @@ class ArkagodApp {
           this.renderModalOverlay(this.lastHud);
         }
       },
-      onGameOver: (_wId, _failedStageId, _failedId, lootEarned) => {
+      onGameOver: (failedWorldId, _failedStageId, _failedId, lootEarned) => {
         this.lastRunLoot = lootEarned;
         this.bankUnclaimedRunLoot(lootEarned);
+        this.save = persistCampaignLives(this.save, 0, failedWorldId);
         this.gameOverVisitsInRun += 1;
         this.gameOverStage = 'revive';
         this.reviveNotice = null;
@@ -539,7 +568,7 @@ class ArkagodApp {
       unlockedPaddles,
       unlockedOrbs
     );
-    this.engine.startCampaign(worldId, this.selectedStageId, carryScore, carryLives);
+    this.engine.startCampaign(worldId, this.selectedStageId, carryScore, entryLives);
     this.dialogueOpen = false;
 
     // Trigger animated image + dialogue introduction before Sub-Boss and Final Boss encounters!
@@ -1781,7 +1810,7 @@ class ArkagodApp {
         soundEngine.unlock();
         soundEngine.playUiClick();
         if (this.selectedStageId === stageId) {
-          this.startLevel(world.id, stageId, 0, 3);
+          this.startLevel(world.id, stageId, 0);
         } else {
           this.selectedStageId = stageId;
           const currentScroll = viewport?.scrollTop ?? 0;
@@ -1794,7 +1823,7 @@ class ArkagodApp {
 
     this.root.querySelector('[data-action="play-selected"]')?.addEventListener('click', () => {
       if (selectedPlayable) {
-        this.startLevel(world.id, selectedLevel.stageId, 0, 3);
+        this.startLevel(world.id, selectedLevel.stageId, 0);
       }
     });
 
@@ -3046,7 +3075,7 @@ class ArkagodApp {
         if (hud.abyssActive) {
           this.startAbyssRun();
         } else {
-          this.startLevel(hud.worldId, hud.stageId, 0, 3);
+          this.startLevel(hud.worldId, hud.stageId, 0);
         }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
@@ -3079,6 +3108,15 @@ class ArkagodApp {
         sub = `As nuvens acima se dissipam! O próximo bloco de 20 fases foi revelado.`;
       }
 
+      const lifeGoal = this.lastStageLifeGoal;
+      const lifeBadgeHtml = lifeGoal
+        ? lifeGoal.lifeGoalEarned
+          ? `<span class="modal-loot-chip life-bonus">♥ PRÓXIMA FASE: +1 VIDA (META CUMPRIDA${
+              lifeGoal.reason ? ` • ${this.escapeHtml(lifeGoal.reason)}` : ''
+            }) • ${lifeGoal.nextPersistentLives}/${lifeGoal.maxCap}</span>`
+          : `<span class="modal-loot-chip life-kept">♥ VIDAS MANTIDAS: ${lifeGoal.nextPersistentLives}/${lifeGoal.maxCap}</span>`
+        : '';
+
       modalSlot.innerHTML = `
         <div class="modal-backdrop" data-modal="complete">
           <div class="modal-card">
@@ -3087,6 +3125,7 @@ class ArkagodApp {
             <div class="modal-stars">${starsHtml}</div>
             <div class="modal-loot-row">
               <span class="modal-loot-chip gold">💰 +${this.lastRunLoot.toLocaleString('pt-BR')} Dracmas na Sacola</span>
+              ${lifeBadgeHtml}
             </div>
 
             <div class="modal-actions">
@@ -3101,7 +3140,7 @@ class ArkagodApp {
         this.leaveGameTo('levels');
       });
       modalSlot.querySelector('[data-m="replay"]')?.addEventListener('click', () => {
-        this.startLevel(hud.worldId, hud.stageId, 0, 3);
+        this.startLevel(hud.worldId, hud.stageId, 0);
       });
       return;
     }
@@ -3278,6 +3317,7 @@ class ArkagodApp {
             gameOverVisit: this.gameOverVisitsInRun,
           });
           if (this.engine?.reviveWithExtraLife('drachmas', cost)) {
+            this.save = persistCampaignLives(this.save, 1, hud.worldId);
             modalSlot.innerHTML = '';
           }
         });
@@ -3391,7 +3431,7 @@ class ArkagodApp {
         if (hud.abyssActive) {
           this.startAbyssRun();
         } else {
-          this.startLevel(hud.worldId, hud.stageId, 0, 3);
+          this.startLevel(hud.worldId, hud.stageId, 0);
         }
       });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
@@ -3472,6 +3512,7 @@ class ArkagodApp {
       });
       const modalSlot = this.root.querySelector('#modal-slot');
       if (this.engine.reviveWithExtraLife('video', 0) && modalSlot) {
+        this.save = persistCampaignLives(this.save, 1, hud.worldId);
         modalSlot.innerHTML = '';
       }
     } else {

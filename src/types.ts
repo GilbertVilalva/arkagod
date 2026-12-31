@@ -281,9 +281,11 @@ export interface PowerUpItem {
   type: PowerUpType;
   x: number;
   y: number;
+  vx?: number;
   vy: number;
   radius: number;
   pulse: number;
+  isGreedDrop?: boolean;
 }
 
 export interface LaserBolt {
@@ -1354,6 +1356,14 @@ export interface SaveData {
   highScores: HighScoreEntry[];
   abyssBestWaveByTier?: Record<number, number>;
   abyssStats?: AbyssStatsSummary;
+  /** Persistent campaign lives carried across stages (isolated from Abyss mode!) */
+  persistentLives?: number;
+  /** Queued +1 bonus life awarded by completing a stage life goal (0 or 1) */
+  pendingBonusLife?: number;
+  /** Whether the latest completed campaign stage earned a +1 life goal */
+  lifeGoalEarned?: boolean;
+  /** Human-readable label for the latest life goal earned */
+  lifeGoalReason?: string | null;
   settings: GameSettings;
 }
 

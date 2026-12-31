@@ -21,6 +21,81 @@ export const SCHEMA_VERSION = '2.0.0';
 export const ECONOMY_RESET_VERSION = 'real_economy_v1';
 export const STARTING_DRACHMAS = 0;
 
+/** Persistent campaign life economy guardrails (strictly isolated from Endless Abyss!) */
+export const MIN_ENTRY_LIVES = 1;
+export const STARTING_CAMPAIGN_LIVES = 3;
+export const MAX_LIVES_CAP_STANDARD = 5;
+export const MAX_LIVES_CAP_ADVANCED = 4;
+export const LIFE_GOAL_COMBO_TARGET = 8;
+
+export function getMaxLivesCapForWorld(worldId: GodThemeId): number {
+  return worldId === 'greece' ? MAX_LIVES_CAP_STANDARD : MAX_LIVES_CAP_ADVANCED;
+}
+
+export interface CampaignLifeGoalInput {
+  worldId: GodThemeId;
+  remainingLives: number;
+  livesLostInStage: number;
+  earnedStars: number;
+  wasFirstCompletion: boolean;
+  relicDestroyed: boolean;
+  maxComboReached: number;
+  hadLastBallDrop: boolean;
+}
+
+export interface CampaignLifeGoalEvaluation {
+  lifeGoalEarned: boolean;
+  pendingBonusLife: number;
+  reason: string | null;
+  keptLives: number;
+  nextPersistentLives: number;
+  maxCap: number;
+}
+
+/**
+ * Evaluates post-stage life-goal reward (max +1 life per completed campaign stage):
+ * - Primary Goal: 0 ball drops (`livesLostInStage === 0`) OR first-time `3 ★` completion.
+ * - Secondary Goal: destroyed a Relic (`R`) brick OR hit `8x` combo without losing the last ball.
+ * Respects `MIN_ENTRY_LIVES = 1` and per-pantheon `MAX_LIVES_CAP` (`5` Greece / `4` advanced).
+ */
+export function evaluateCampaignLifeGoal(
+  input: CampaignLifeGoalInput
+): CampaignLifeGoalEvaluation {
+  const maxCap = getMaxLivesCapForWorld(input.worldId);
+  const keptLives = Math.max(MIN_ENTRY_LIVES, Math.min(maxCap, Math.floor(input.remainingLives)));
+
+  let goalMet = false;
+  let reason: string | null = null;
+
+  if (input.livesLostInStage === 0) {
+    goalMet = true;
+    reason = 'Sem perder bola';
+  } else if (input.wasFirstCompletion && input.earnedStars >= 3) {
+    goalMet = true;
+    reason = '3 ★ inéditas';
+  } else if (input.relicDestroyed) {
+    goalMet = true;
+    reason = 'Relíquia destruída';
+  } else if (input.maxComboReached >= LIFE_GOAL_COMBO_TARGET && !input.hadLastBallDrop) {
+    goalMet = true;
+    reason = `Combo ${LIFE_GOAL_COMBO_TARGET}x`;
+  }
+
+  const canAddLife = keptLives < maxCap;
+  const pendingBonusLife = goalMet && canAddLife ? 1 : 0;
+  const lifeGoalEarned = pendingBonusLife > 0;
+  const nextPersistentLives = Math.min(maxCap, keptLives + pendingBonusLife);
+
+  return {
+    lifeGoalEarned,
+    pendingBonusLife,
+    reason: lifeGoalEarned ? reason : null,
+    keptLives,
+    nextPersistentLives,
+    maxCap,
+  };
+}
+
 const LEGACY_SAVE_KEYS = [
   'arkagod_save_v1',
   'arkagod_save_v2',
@@ -117,6 +192,10 @@ export function createDefaultSaveData(): SaveData {
     selectedBall: 'steel',
     highScores: [],
     abyssBestWaveByTier: {},
+    persistentLives: STARTING_CAMPAIGN_LIVES,
+    pendingBonusLife: 0,
+    lifeGoalEarned: false,
+    lifeGoalReason: null,
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -417,6 +496,14 @@ export function loadSaveData(): SaveData {
                 : [],
             }
           : undefined,
+      persistentLives:
+        typeof parsed.persistentLives === 'number' && Number.isFinite(parsed.persistentLives)
+          ? Math.max(0, Math.min(MAX_LIVES_CAP_STANDARD, Math.floor(parsed.persistentLives)))
+          : STARTING_CAMPAIGN_LIVES,
+      pendingBonusLife:
+        typeof parsed.pendingBonusLife === 'number' && parsed.pendingBonusLife > 0 ? 1 : 0,
+      lifeGoalEarned: Boolean(parsed.lifeGoalEarned),
+      lifeGoalReason: typeof parsed.lifeGoalReason === 'string' ? parsed.lifeGoalReason : null,
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings ?? {}),
@@ -628,6 +715,49 @@ export function recordStageCompletion(
     stages: nextStages,
     levels: nextLevels,
     pantheonPowerPools: nextPools,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function resolveCampaignEntryLives(data: SaveData, worldId: GodThemeId): number {
+  const cap = getMaxLivesCapForWorld(worldId);
+  const raw =
+    typeof data.persistentLives === 'number' && Number.isFinite(data.persistentLives)
+      ? Math.floor(data.persistentLives)
+      : STARTING_CAMPAIGN_LIVES;
+  // Guardrail: never enter a campaign stage with <= 0 lives (clamp to MIN_ENTRY_LIVES = 1!)
+  return Math.max(MIN_ENTRY_LIVES, Math.min(cap, raw));
+}
+
+export function persistCampaignLives(
+  data: SaveData,
+  remainingLives: number,
+  worldId: GodThemeId
+): SaveData {
+  const cap = getMaxLivesCapForWorld(worldId);
+  const clamped = Math.max(0, Math.min(cap, Math.floor(remainingLives)));
+  const next: SaveData = {
+    ...data,
+    persistentLives: clamped,
+    pendingBonusLife: 0,
+    lifeGoalEarned: false,
+    lifeGoalReason: null,
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function applyCampaignStageLifeGoal(
+  data: SaveData,
+  goalEval: CampaignLifeGoalEvaluation
+): SaveData {
+  const next: SaveData = {
+    ...data,
+    persistentLives: goalEval.nextPersistentLives,
+    pendingBonusLife: goalEval.pendingBonusLife,
+    lifeGoalEarned: goalEval.lifeGoalEarned,
+    lifeGoalReason: goalEval.reason,
   };
   saveSaveData(next);
   return next;

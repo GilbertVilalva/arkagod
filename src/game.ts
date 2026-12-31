@@ -27,11 +27,13 @@ import {
 } from './abyssMode';
 import {
   computeAdaptiveDropParams,
+  computeGreedDropVector,
   createAttemptDropProfile,
   isPositivePowerUp,
   rollAdaptivePowerUpType,
   type AttemptDropProfile,
 } from './adaptiveDrops';
+import { getMaxLivesCapForWorld } from './storage';
 import { AtroposThreadController } from './atroposThread';
 import { reportStageTelemetry, type StageTelemetryOutcome } from './telemetry';
 import {
@@ -250,13 +252,21 @@ const POWERUP_WEIGHTS: Array<{ type: PowerUpType; weight: number }> = [
   { type: 'laser', weight: 11 },
   { type: 'fireball', weight: 10 },
   { type: 'shield', weight: 12 },
-  { type: 'extralife', weight: 4 },
+  { type: 'extralife', weight: 1 },
   // 4 Negative universal drops (NO paddle inversion — exclusive to Marduk's Tablets of Destiny!)
   { type: 'shrink', weight: 9 },
   { type: 'speedup', weight: 8 },
   { type: 'slow_paddle', weight: 7 },
   { type: 'mini_ball', weight: 8 },
 ];
+
+export interface StageCompletionLifeMetrics {
+  remainingLives: number;
+  livesLostInStage: number;
+  relicDestroyed: boolean;
+  maxComboReached: number;
+  hadLastBallDrop: boolean;
+}
 
 export interface GameCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -266,7 +276,8 @@ export interface GameCallbacks {
     levelId: number,
     lootEarned: number,
     stars: number,
-    isFinal: boolean
+    isFinal: boolean,
+    lifeMetrics?: StageCompletionLifeMetrics
   ) => void;
   onGameOver: (
     worldId: GodThemeId,
@@ -381,6 +392,11 @@ export class ArkagodEngine {
   private videoRevivesUsedInStage = 0;
   private boughtLivesUsedInStage = 0;
   private drachmasSpentOnLivesInStage = 0;
+  private initialDestructibleBricks = 1;
+  private livesLostInStage = 0;
+  private relicDestroyedInStage = false;
+  private maxComboInStage = 0;
+  private hadLastBallDropInStage = false;
   private telemetrySentForRun = false;
   private ballPickerOpen = false;
   private stageClear = new StageClearSequence();
@@ -897,12 +913,17 @@ export class ArkagodEngine {
   ): void {
     this.world = world;
     this.level = level;
+    this.maxLives = this.abyssActive ? 5 : getMaxLivesCapForWorld(world.id);
     this.score = carryScore;
     if (!preserveRunLoot) {
       this.runLoot = 0;
     }
     this.lives = Math.max(1, Math.min(this.maxLives, carryLives));
     this.combo = 0;
+    this.livesLostInStage = 0;
+    this.relicDestroyedInStage = false;
+    this.maxComboInStage = 0;
+    this.hadLastBallDropInStage = false;
     this.earnedStars = 0;
     this.status = 'playing';
 
@@ -1382,6 +1403,10 @@ export class ArkagodEngine {
       this.persistentTide = null;
     }
 
+    this.initialDestructibleBricks = Math.max(
+      1,
+      this.bricks.filter((b) => b.kind !== 'obsidian').length
+    );
     this.balls = [this.createStuckBall()];
 
     this.pushHudSnapshot();
@@ -1556,6 +1581,14 @@ export class ArkagodEngine {
     this.paddle.laserActive = false;
     this.paddle.stunTimer = 0;
     this.paddle.invulnTimer = 2.0;
+    // Fair short breathing room after optional 30s ad / Drachma revive: 3s protective base barrier!
+    const existingShield = this.activeEffects.find((e) => e.type === 'shield');
+    if (existingShield) {
+      existingShield.remaining = Math.max(existingShield.remaining, 3.0);
+      existingShield.duration = Math.max(existingShield.duration, 3.0);
+    } else {
+      this.activeEffects.push({ type: 'shield', remaining: 3.0, duration: 3.0 });
+    }
     this.paddleInversion = createInitialPaddleInversionState();
     this.arenaReorg.reset();
 
@@ -1566,7 +1599,7 @@ export class ArkagodEngine {
     this.balls = [this.createStuckBall()];
     this.lastTimestamp = performance.now();
     this.spawnSparks(this.paddle.x, this.paddle.y, '#ff6b8b', 18);
-    this.spawnFloatingText(this.paddle.x, this.paddle.y - 24, '♥ +1 VIDA!', '#ff7d9b', 1.15);
+    this.spawnFloatingText(this.paddle.x, this.paddle.y - 24, '♥ +1 VIDA • ESCUDO 3s', '#4DE896', 1.15);
     soundEngine.playPowerUp(false);
     triggerHaptic('medium');
     this.pushHudSnapshot();
@@ -3833,6 +3866,12 @@ export class ArkagodEngine {
     }
 
     this.combo++;
+    if (this.combo > this.maxComboInStage) {
+      this.maxComboInStage = this.combo;
+    }
+    if (brick.kind === 'relic') {
+      this.relicDestroyedInStage = true;
+    }
 
     const cx = brick.x + brick.width / 2;
     const cy = brick.y + brick.height / 2;
@@ -3872,21 +3911,26 @@ export class ArkagodEngine {
       return;
     }
 
-    // Adaptive attempt-seeded drop director (varied luck bias [-0.08..+0.06], 38%..46% regular cap,
-    // genuine negative risk, and non-metronomic cooldowns!)
+    // Adaptive attempt-seeded drop director with 75%-90% endgame tension brake & greed dilemma!
     this.bricksSinceLastDrop += 1;
+    const remainingDestructibleNow = this.bricks.filter((b) => b.kind !== 'obsidian').length;
+    const destructionRatio = Math.max(
+      0,
+      Math.min(1, 1 - remainingDestructibleNow / Math.max(1, this.initialDestructibleBricks))
+    );
     const adaptive = computeAdaptiveDropParams({
       baseDropChance: this.level.dropChance,
       baseMaxDrops: this.level.maxDrops,
       stageElapsedSec: this.stageElapsedActiveSec,
       secSinceLastPositiveDrop: this.secSinceLastPositiveDrop,
       bricksSinceLastDrop: this.bricksSinceLastDrop,
+      destructionRatio,
       attemptProfile: this.attemptDropProfile,
       isBossStage: Boolean(this.boss),
       isAbyss: this.abyssActive,
     });
     if (brick.kind === 'relic' || brick.dropGuaranteed) {
-      const spawned = this.spawnPowerUp(cx, cy, brick.dropGuaranteed, 1.0);
+      const spawned = this.spawnPowerUp(cx, cy, brick.dropGuaranteed, 1.0, adaptive.greedTrajectoryBias);
       if (isPositivePowerUp(spawned)) {
         this.dropsSpawnedInLevel++;
         this.secSinceLastPositiveDrop = 0;
@@ -3898,7 +3942,13 @@ export class ArkagodEngine {
       this.dropCooldown <= 0
     ) {
       if (Math.random() < adaptive.effectiveDropChance) {
-        const spawned = this.spawnPowerUp(cx, cy, undefined, adaptive.positiveShare);
+        const spawned = this.spawnPowerUp(
+          cx,
+          cy,
+          undefined,
+          adaptive.positiveShare,
+          adaptive.greedTrajectoryBias
+        );
         if (isPositivePowerUp(spawned)) {
           this.dropsSpawnedInLevel++;
           this.secSinceLastPositiveDrop = 0;
@@ -6540,12 +6590,15 @@ export class ArkagodEngine {
     x: number,
     y: number,
     forcedType?: PowerUpType,
-    positiveShare = 0.76
+    positiveShare = 0.76,
+    greedBias = false
   ): PowerUpType {
     let chosen: PowerUpType = forcedType ?? 'multiball';
     if (!forcedType) {
       const multiBonus = getMultiballUpgradeParams(this.powerLevels.upg_multiball ?? 0).weightBonus;
-      const lifeBonus = getExtraLifeUpgradeParams(this.powerLevels.upg_extralife ?? 0).weightBonus;
+      // Keep random extralife drops rare so post-stage goals drive organic life gain
+      const lifeBonus =
+        getExtraLifeUpgradeParams(this.powerLevels.upg_extralife ?? 0).weightBonus * 0.35;
       const weighted = POWERUP_WEIGHTS.map((entry) => ({
         type: entry.type,
         weight:
@@ -6559,14 +6612,19 @@ export class ArkagodEngine {
       chosen = rollAdaptivePowerUpType(weighted, positiveShare);
     }
 
+    const highSpeedOrMulti = this.balls.length >= 2 || this.hasEffect('speedup');
+    const vec = computeGreedDropVector(x, this.paddle.x, WORLD_W, greedBias, highSpeedOrMulti);
+
     this.powerUps.push({
       id: this.nextEntityId++,
       type: chosen,
       x,
       y,
-      vy: 155,
+      vx: vec.vx,
+      vy: vec.vy,
       radius: 14,
       pulse: Math.random() * Math.PI * 2,
+      isGreedDrop: vec.isGreedDrop,
     });
     return chosen;
   }
@@ -6579,6 +6637,18 @@ export class ArkagodEngine {
 
     for (let i = this.powerUps.length - 1; i >= 0; i--) {
       const item = this.powerUps[i];
+      if (item.vx) {
+        item.x += item.vx * dt;
+        const minWall = this.arenaBounds.getLeftWallX(item.y) + item.radius + 4;
+        const maxWall = this.arenaBounds.getRightWallX(item.y) - item.radius - 4;
+        if (item.x < minWall) {
+          item.x = minWall;
+          item.vx = Math.abs(item.vx) * 0.72;
+        } else if (item.x > maxWall) {
+          item.x = maxWall;
+          item.vx = -Math.abs(item.vx) * 0.72;
+        }
+      }
       item.y += item.vy * dt;
 
       if (item.y - item.radius > WORLD_H + 20) {
@@ -6741,6 +6811,10 @@ export class ArkagodEngine {
   private handleLifeLost(): void {
     if (this.stageClear.blocksLifeLoss()) return;
     this.lives -= 1;
+    this.livesLostInStage += 1;
+    if (this.lives <= 0) {
+      this.hadLastBallDropInStage = true;
+    }
     this.combo = 0;
     this.activeEffects = [];
     this.lasers = [];
@@ -6873,6 +6947,10 @@ export class ArkagodEngine {
     }
 
     soundEngine.playLifeLost();
+    this.initialDestructibleBricks = Math.max(
+      1,
+      this.bricks.filter((b) => b.kind !== 'obsidian').length
+    );
     this.balls = [this.createStuckBall()];
     this.pushHudSnapshot();
   }
@@ -7559,7 +7637,14 @@ export class ArkagodEngine {
       this.level.id,
       this.runLoot,
       this.earnedStars,
-      isFinal
+      isFinal,
+      {
+        remainingLives: Math.max(1, this.lives),
+        livesLostInStage: this.livesLostInStage,
+        relicDestroyed: this.relicDestroyedInStage,
+        maxComboReached: this.maxComboInStage,
+        hadLastBallDrop: this.hadLastBallDropInStage,
+      }
     );
   }
 

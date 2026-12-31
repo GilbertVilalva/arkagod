@@ -2625,6 +2625,18 @@ body {
   color: #9beeff;
 }
 
+.modal-loot-chip.life-bonus {
+  background: rgba(56, 211, 159, 0.18);
+  border: 1px solid rgba(86, 236, 185, 0.56);
+  color: #b7ffdf;
+}
+
+.modal-loot-chip.life-kept {
+  background: rgba(244, 114, 146, 0.14);
+  border: 1px solid rgba(244, 114, 146, 0.44);
+  color: #ffc2d1;
+}
+
 .modal-actions {
   display: flex;
   flex-direction: column;
