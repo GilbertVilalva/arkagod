@@ -21,6 +21,7 @@ import {
   rollAdaptivePowerUpType,
 } from './adaptiveDrops';
 import { AtroposThreadController } from './atroposThread';
+import { reportStageTelemetry, type StageTelemetryOutcome } from './telemetry';
 import {
   AETHEL_BOSSES_CONFIG,
   applyKaelorMagneticRail,
@@ -363,6 +364,8 @@ export class ArkagodEngine {
   private phaseStarted = false;
   private stageElapsedActiveSec = 0;
   private secSinceLastPositiveDrop = 0;
+  private atroposHitsInStage = 0;
+  private telemetrySentForRun = false;
   private ballPickerOpen = false;
   private stageClear = new StageClearSequence();
   private stageEndingLootWaitSec = 0;
@@ -370,6 +373,7 @@ export class ArkagodEngine {
   private arenaReorg = new ArenaReorganizationDirector(WORLD_W, WORLD_H);
   private atroposThread = new AtroposThreadController();
   private readonly handleAtroposStrike = (brick: Brick): void => {
+    this.atroposHitsInStage++;
     SoundDirector.onAtroposCut();
     this.shakeMagnitude = Math.max(this.shakeMagnitude, 3.2);
     this.damageBrick(brick, 1, false);
@@ -875,6 +879,8 @@ export class ArkagodEngine {
     this.phaseStarted = false;
     this.stageElapsedActiveSec = 0;
     this.secSinceLastPositiveDrop = 0;
+    this.atroposHitsInStage = 0;
+    this.telemetrySentForRun = false;
     this.ballPickerOpen = false;
     this.stageClear.reset();
     this.stageEndingLootWaitSec = 0;
@@ -1516,11 +1522,33 @@ export class ArkagodEngine {
   }
 
   public destroy(): void {
+    if (this.phaseStarted && !this.telemetrySentForRun && this.stageElapsedActiveSec >= 3) {
+      this.emitStageTelemetry('quit', 0);
+    }
     this.stop();
     SoundDirector.setMusicMode('ambient', 1.0);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('resize', this.handleResize);
+  }
+
+  private emitStageTelemetry(outcome: StageTelemetryOutcome, stars: number): void {
+    if (this.telemetrySentForRun && outcome !== 'win') return;
+    this.telemetrySentForRun = true;
+    reportStageTelemetry({
+      stageId: this.abyssTier ? `abyss_tier_${this.abyssTier.tier}` : this.level.stageId,
+      worldId: this.world.id,
+      levelName: this.abyssTier ? this.abyssTier.name : this.level.name,
+      encounterKind: this.level.encounterKind,
+      outcome,
+      durationSec: this.stageElapsedActiveSec,
+      stars,
+      livesLeft: Math.max(0, this.lives),
+      positiveDropsSpawned: this.dropsSpawnedInLevel,
+      atroposHits: this.atroposHitsInStage,
+      abyssTier: this.abyssTier?.tier,
+      abyssDepthMeters: this.abyssTier ? this.abyssDepthMeters : undefined,
+    });
   }
 
   private createBoss(cfg: BossConfig): Boss {
@@ -6679,6 +6707,7 @@ export class ArkagodEngine {
 
     if (this.lives <= 0) {
       this.status = 'game_over';
+      this.emitStageTelemetry('loss', 0);
       soundEngine.playGameOver();
       this.pushHudSnapshot();
       this.callbacks.onGameOver(this.world.id, this.level.stageId, this.level.id, this.runLoot);
@@ -6997,6 +7026,7 @@ export class ArkagodEngine {
     SoundDirector.setMusicMode('ambient', 1.0);
     this.spawnFloatingText(WORLD_W / 2, this.paddle.y - 26, 'BLOCOS ATINGIRAM O PADDLE!', '#FF3B30', 1.08);
     this.callbacks.onAbyssProgress?.(this.abyssTier.tier, this.abyssDepthMeters, this.runLoot);
+    this.emitStageTelemetry('loss', 0);
     this.pushHudSnapshot();
     this.callbacks.onGameOver(
       this.world.id,
@@ -7165,6 +7195,7 @@ export class ArkagodEngine {
 
     const isFinal = this.level.encounterKind === 'final_boss';
     this.status = isFinal ? 'campaign_victory' : 'level_complete';
+    this.emitStageTelemetry('win', this.earnedStars);
     triggerHaptic('medium');
     this.pushHudSnapshot();
     this.callbacks.onLevelComplete(

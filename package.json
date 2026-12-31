@@ -11,6 +11,7 @@
     "cap:add:android": "npx cap add android",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:open:android": "npx cap open android",
+    "report": "node scripts/telemetry-report.mjs",
     "push": "powershell -ExecutionPolicy Bypass -File scripts/push-github.ps1"
   },
   "dependencies": {
