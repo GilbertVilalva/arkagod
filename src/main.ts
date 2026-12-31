@@ -13,6 +13,10 @@ import {
   showRewardedDoubleLootAd,
   showRewardedExtraLifeAd,
 } from './ads';
+import {
+  renderReviveModalMarkup,
+  renderVictoryModalMarkup,
+} from './endCycleModals';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
 import { reportReviveTelemetry } from './telemetry';
 import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
@@ -3093,130 +3097,24 @@ class ArkagodApp {
 
     if (hud.status === 'level_complete' || hud.status === 'campaign_victory') {
       const isBossCleared = hud.status === 'campaign_victory' || stats.fullyCompleted;
-      const isSubBossCleared = hud.encounterKind === 'sub_boss';
-
-      const starSvg = (earned: boolean, idx: number) => `
-        <div class="vic-star ${earned ? 'earned' : 'dim'} vic-star-${idx}" aria-hidden="true">
-          <svg viewBox="0 0 48 48" fill="none">
-            <path
-              d="M24 4.5L29.7 16.4L42.8 18.2L33.2 27.4L35.6 40.4L24 34.1L12.4 40.4L14.8 27.4L5.2 18.2L18.3 16.4L24 4.5Z"
-              fill="${earned ? 'url(#vicStarGrad)' : 'rgba(255,255,255,0.1)'}"
-              stroke="${earned ? '#fff3b8' : 'rgba(255,255,255,0.16)'}"
-              stroke-width="2.2"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </div>
-      `;
-
-      const coinsSvg = `
-        <svg class="vic-coin-svg" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <ellipse cx="14" cy="21" rx="8.4" ry="3.1" fill="#c9851e" stroke="#5f3607" stroke-width="1.2" />
-          <path d="M5.6 17.4V21C5.6 22.8 9.4 24.1 14 24.1C18.6 24.1 22.4 22.8 22.4 21V17.4" fill="#d99726" stroke="#5f3607" stroke-width="1.2" />
-          <ellipse cx="14" cy="17.1" rx="8.4" ry="3.1" fill="#f0ba46" stroke="#75460c" stroke-width="1.2" />
-          <path d="M5.6 13.5V17.1C5.6 18.9 9.4 20.2 14 20.2C18.6 20.2 22.4 18.9 22.4 17.1V13.5" fill="#e6a732" stroke="#75460c" stroke-width="1.2" />
-          <ellipse cx="14" cy="13.2" rx="8.4" ry="3.1" fill="#f7ca59" stroke="#7a4c10" stroke-width="1.2" />
-          <path d="M5.6 9.6V13.2C5.6 15 9.4 16.3 14 16.3C18.6 16.3 22.4 15 22.4 13.2V9.6" fill="#edb23b" stroke="#7a4c10" stroke-width="1.2" />
-          <ellipse cx="14" cy="9.3" rx="8.4" ry="3.1" fill="#ffe48c" stroke="#855514" stroke-width="1.2" />
-        </svg>
-      `;
-
-      const videoSvg = `
-        <svg class="vic-video-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="2.5" y="8.5" width="19" height="12.5" rx="2.4" stroke="currentColor" stroke-width="1.9" fill="rgba(12,18,32,0.55)" />
-          <path d="M2.5 8.5L21.5 8.5L20.4 4.4C20.2 3.6 19.4 3.1 18.6 3.2L3.6 5.2C2.8 5.3 2.2 6.1 2.4 6.9L2.5 8.5Z" stroke="currentColor" stroke-width="1.7" fill="rgba(255,255,255,0.16)" />
-          <path d="M7.2 4.8L9.2 8.3M12.6 4.1L14.6 8.3M17.4 3.5L19.1 8.3" stroke="currentColor" stroke-width="1.5" />
-          <path d="M10.2 12L15.6 14.8L10.2 17.6V12Z" fill="currentColor" />
-        </svg>
-      `;
-
-      const replaySvg = `
-        <svg class="vic-act-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <path d="M7.5 18a10.5 10.5 0 1 1 3.1 7.4" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
-          <path d="M7.5 11.2V18.6H14.9" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      `;
-
-      const nextSvg = `
-        <svg class="vic-act-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <path d="M12.5 8.5L26.8 18L12.5 27.5V8.5Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-        </svg>
-      `;
-
-      const crestGlyph = isBossCleared ? '👑' : isSubBossCleared ? '⚔' : '✦';
       const lifeGoal = this.lastStageLifeGoal;
-      const lifePillHtml =
-        lifeGoal && lifeGoal.lifeGoalEarned
-          ? `<div class="vic-life-pill" aria-label="+1 Vida"><span class="vic-heart">♥</span><span>+1</span></div>`
-          : '';
+      const baseLoot = this.stageLootDoubledInRun
+        ? Math.round(this.lastRunLoot / 2)
+        : this.lastRunLoot;
+      const persistentLives =
+        lifeGoal?.nextPersistentLives ??
+        resolveCampaignEntryLives(this.save, hud.worldId);
 
-      const canDoubleLoot = this.lastRunLoot > 0 && !this.stageLootDoubledInRun;
-      const doubleRowHtml = canDoubleLoot
-        ? `
-          <button class="vic-double-btn" data-m="double-loot" type="button" aria-label="Assistir vídeo para dobrar Dracmas (+${this.lastRunLoot})">
-            <span class="cta-shimmer" aria-hidden="true"></span>
-            <span class="vic-double-play-orb" aria-hidden="true">
-              ${videoSvg}
-            </span>
-            <span class="vic-double-center">
-              <span class="vic-double-headline">
-                <span class="vic-double-x2">2×</span>
-                ${coinsSvg}
-                <span class="vic-double-plus">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
-              </span>
-            </span>
-            <span class="vic-double-go" aria-hidden="true">▶</span>
-          </button>
-        `
-        : this.stageLootDoubledInRun
-          ? `<div class="vic-doubled-badge" aria-label="Recompensa dobrada">✓ 2×</div>`
-          : '';
-
-      modalSlot.innerHTML = `
-        <div class="modal-backdrop vic-backdrop" data-modal="complete">
-          <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-            <defs>
-              <linearGradient id="vicStarGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#fff4ad" />
-                <stop offset="55%" stop-color="#f5c542" />
-                <stop offset="100%" stop-color="#d48814" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <div class="modal-card vic-card ${isBossCleared ? 'vic-boss' : ''}">
-            <div class="vic-sunburst" aria-hidden="true"></div>
-            <div class="vic-crest ${isBossCleared ? 'boss' : isSubBossCleared ? 'sub' : 'phase'}" aria-hidden="true">
-              <span>${crestGlyph}</span>
-            </div>
-
-            <div class="vic-stars-arc" aria-label="${hud.earnedStars} de 3 estrelas">
-              ${starSvg(hud.earnedStars >= 1, 1)}
-              ${starSvg(hud.earnedStars >= 2, 2)}
-              ${starSvg(hud.earnedStars >= 3, 3)}
-            </div>
-
-            <div class="vic-reward-showcase">
-              <div class="vic-loot-pill ${this.stageLootDoubledInRun ? 'doubled' : ''}">
-                ${coinsSvg}
-                <span class="vic-loot-num">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
-                ${this.stageLootDoubledInRun ? '<span class="vic-x2-tag">2×</span>' : ''}
-              </div>
-              ${lifePillHtml}
-            </div>
-
-            ${doubleRowHtml}
-
-            <div class="vic-icon-actions">
-              <button class="vic-ico-btn vic-replay-btn" data-m="replay" type="button" aria-label="Jogar novamente" title="Repetir">
-                ${replaySvg}
-              </button>
-              <button class="vic-ico-btn vic-next-btn" data-m="levels" type="button" aria-label="Continuar" title="Continuar">
-                ${nextSvg}
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
+      modalSlot.innerHTML = renderVictoryModalMarkup({
+        isBossVictory: isBossCleared,
+        earnedStars: hud.earnedStars,
+        baseLoot,
+        displayLoot: this.lastRunLoot,
+        lootDoubled: this.stageLootDoubledInRun,
+        drachmasBalance: this.save.drachmas,
+        persistentLives,
+        lifeGoalEarned: Boolean(lifeGoal?.lifeGoalEarned),
+      });
 
       modalSlot.querySelector('[data-m="double-loot"]')?.addEventListener('click', () => {
         if (this.adActive || this.stageLootDoubledInRun || this.lastRunLoot <= 0) return;
@@ -3233,15 +3131,6 @@ class ArkagodApp {
     }
 
     if (hud.status === 'game_over') {
-      const clapperSvg = `
-        <svg class="ab-inline-clapper" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="2.5" y="9" width="19" height="12" rx="2" stroke="currentColor" stroke-width="1.8" fill="rgba(16,12,9,0.7)" />
-          <path d="M2.5 9L21.5 9L20.5 4.8C20.3 4 19.5 3.5 18.7 3.6L3.6 5.6C2.8 5.7 2.2 6.5 2.4 7.3L2.5 9Z" stroke="currentColor" stroke-width="1.7" fill="rgba(227,182,141,0.22)" />
-          <path d="M7 5.2L9 8.8M12.5 4.5L14.5 8.8M17.5 3.9L19.2 8.8" stroke="currentColor" stroke-width="1.5" />
-          <path d="M10.2 12.4L15.2 15L10.2 17.6V12.4Z" fill="currentColor" />
-        </svg>
-      `;
-
       const coinsSvg = `
         <svg class="ab-inline-coins" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <ellipse cx="12" cy="18.2" rx="7.2" ry="2.7" fill="#c9851e" stroke="#633a08" stroke-width="1.1" />
@@ -3254,94 +3143,22 @@ class ArkagodApp {
         </svg>
       `;
 
-      const crossSvg = `
-        <svg class="ab-sq-main-ico" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <path
-            d="M9.5 9.5L26.5 26.5M26.5 9.5L9.5 26.5"
-            stroke="currentColor"
-            stroke-width="4.8"
-            stroke-linecap="round"
-          />
-        </svg>
-      `;
-
       if (this.gameOverStage === 'revive' && !hud.abyssActive) {
         const reviveCost = this.getExtraLifeCost();
         const canBuyLife = this.save.drachmas >= reviveCost;
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
         const videoLeft = Math.max(0, maxVideoRevives - this.videoRevivesUsedInRun);
         const canWatchVideo = videoLeft > 0;
-        const dotsHtml = Array.from({ length: maxVideoRevives }, (_, i) =>
-          `<span class="rev-dot ${i < videoLeft ? 'on' : 'off'}"></span>`
-        ).join('');
 
-        modalSlot.innerHTML = `
-          <div class="modal-backdrop rev-backdrop" data-modal="end">
-            <div class="modal-card rev-card">
-              <div class="rev-glow" aria-hidden="true"></div>
-
-              <div class="rev-hero-heart" aria-hidden="true">
-                <span class="rev-hero-heart-core">♥</span>
-                <span class="rev-hero-plus">+1</span>
-              </div>
-
-              <div class="rev-perk-pills" aria-hidden="true">
-                <span class="rev-perk-pill">♥ +1</span>
-                <span class="rev-perk-pill shield">🛡 3s</span>
-              </div>
-
-              <button
-                class="rev-video-cta ${canWatchVideo ? '' : 'is-disabled'}"
-                data-m="watch-ad-life"
-                type="button"
-                ${canWatchVideo ? '' : 'disabled'}
-                aria-label="Assistir vídeo para ganhar +1 vida (${videoLeft} de ${maxVideoRevives})"
-              >
-                ${canWatchVideo ? '<span class="cta-shimmer" aria-hidden="true"></span>' : ''}
-                <span class="rev-video-orb" aria-hidden="true">${clapperSvg}</span>
-                <span class="rev-video-main">
-                  <span class="rev-video-reward">♥ +1</span>
-                  <span class="rev-video-dots" aria-hidden="true">${dotsHtml}</span>
-                </span>
-                <span class="rev-video-go" aria-hidden="true">▶</span>
-              </button>
-
-              ${
-                this.reviveNotice
-                  ? `<div class="revive-notice">${this.escapeHtml(this.reviveNotice)}</div>`
-                  : ''
-              }
-
-              <div class="rev-secondary-row">
-                <button
-                  class="rev-decline-btn"
-                  data-m="decline-life"
-                  type="button"
-                  aria-label="Recusar vida extra"
-                  title="Sair"
-                >
-                  ${crossSvg}
-                </button>
-
-                <button
-                  class="rev-coins-btn ${canBuyLife ? '' : 'is-disabled'}"
-                  data-m="buy-life"
-                  type="button"
-                  ${canBuyLife ? '' : 'disabled'}
-                  aria-label="Comprar +1 vida por ${reviveCost} Dracmas"
-                >
-                  ${coinsSvg}
-                  <span>${reviveCost.toLocaleString('pt-BR')}</span>
-                </button>
-              </div>
-
-              <div class="rev-balance-foot" title="Saldo atual">
-                ${coinsSvg}
-                <span>${this.save.drachmas.toLocaleString('pt-BR')}</span>
-              </div>
-            </div>
-          </div>
-        `;
+        modalSlot.innerHTML = renderReviveModalMarkup({
+          reviveCost,
+          drachmasBalance: this.save.drachmas,
+          canBuyLife,
+          canWatchVideo,
+          videoLeft,
+          maxVideoRevives,
+          notice: this.reviveNotice,
+        });
 
         modalSlot.querySelector('[data-m="decline-life"]')?.addEventListener('click', () => {
           soundEngine.playUiClick();

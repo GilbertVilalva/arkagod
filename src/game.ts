@@ -1580,13 +1580,16 @@ export class ArkagodEngine {
     this.paddle.laserActive = false;
     this.paddle.stunTimer = 0;
     this.paddle.invulnTimer = 2.0;
-    // Fair short breathing room after optional 30s ad / Drachma revive: 3s protective base barrier!
-    const existingShield = this.activeEffects.find((e) => e.type === 'shield');
-    if (existingShield) {
-      existingShield.remaining = Math.max(existingShield.remaining, 3.0);
-      existingShield.duration = Math.max(existingShield.duration, 3.0);
-    } else {
-      this.activeEffects.push({ type: 'shield', remaining: 3.0, duration: 3.0 });
+    // Video revive grants +1 LIFE + 3s protective base shield; Drachma revive grants +1 LIFE only!
+    const grantVideoShield = source === 'video';
+    if (grantVideoShield) {
+      const existingShield = this.activeEffects.find((e) => e.type === 'shield');
+      if (existingShield) {
+        existingShield.remaining = Math.max(existingShield.remaining, 3.0);
+        existingShield.duration = Math.max(existingShield.duration, 3.0);
+      } else {
+        this.activeEffects.push({ type: 'shield', remaining: 3.0, duration: 3.0 });
+      }
     }
     this.paddleInversion = createInitialPaddleInversionState();
     this.arenaReorg.reset();
@@ -1597,8 +1600,14 @@ export class ArkagodEngine {
 
     this.balls = [this.createStuckBall()];
     this.lastTimestamp = performance.now();
-    this.spawnSparks(this.paddle.x, this.paddle.y, '#ff6b8b', 18);
-    this.spawnFloatingText(this.paddle.x, this.paddle.y - 24, '♥ +1 VIDA • ESCUDO 3s', '#4DE896', 1.15);
+    this.spawnSparks(this.paddle.x, this.paddle.y, grantVideoShield ? '#4DE896' : '#ff6b8b', 18);
+    this.spawnFloatingText(
+      this.paddle.x,
+      this.paddle.y - 24,
+      grantVideoShield ? '♥ +1 VIDA • ESCUDO 3s' : '♥ +1 VIDA',
+      grantVideoShield ? '#4DE896' : '#ff8aa3',
+      1.15
+    );
     soundEngine.playPowerUp(false);
     triggerHaptic('medium');
     this.pushHudSnapshot();
