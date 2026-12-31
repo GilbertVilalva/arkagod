@@ -842,7 +842,7 @@ function adaptLayoutForBlock(
   inBlockIndex: number,
   globalPhase: number
 ): string[] {
-  return escalatePhaseLayout(baseLayout, 'greece', globalPhase, blockIndex, inBlockIndex);
+  return escalatePhaseLayout(baseLayout, 'greece', globalPhase, blockIndex, inBlockIndex, 100);
 }
 
 const greeceJson = pantheonsData.pantheons.find((p) => p.id === 'greece')!;

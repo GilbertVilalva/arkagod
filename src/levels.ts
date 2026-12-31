@@ -2,12 +2,23 @@ import type { Brick, BrickKind, LevelDef, PowerUpType } from './types';
 
 export const GRID_COLS = 12;
 
-export type GeometricArchetypeId =
-  | 'l_corridor_core'
-  | 'diagonal_ramp'
-  | 'three_pillars'
-  | 'organic_silhouette'
-  | 'offset_zigzag';
+export const ALL_GEOMETRIC_ARCHETYPES = [
+  'l_corridor_core',
+  'diagonal_ramp',
+  'three_pillars',
+  'organic_silhouette',
+  'offset_zigzag',
+  'vault_core',
+  'hourglass_funnel',
+  'chamber_maze',
+  'honeycomb_lattice',
+  'arch_bridge',
+  'deflector_lanes',
+  'orbital_islands',
+  'broken_curtain',
+] as const;
+
+export type GeometricArchetypeId = (typeof ALL_GEOMETRIC_ARCHETYPES)[number];
 
 export interface GeometricTemplateDef {
   id: string;
@@ -15,6 +26,8 @@ export interface GeometricTemplateDef {
   archetype: GeometricArchetypeId;
   /** True when the template primarily challenges via corridors, asymmetry, or O-brick shielding */
   geometryDriven: boolean;
+  /** Preferred pacing tags (wide multi-archetype compatibility avoids pool funneling!) */
+  compatiblePacing: ReadonlyArray<'swarm' | 'funnel' | 'fortress' | 'breather'>;
   /** 12-column non-rectangular layout */
   layout: string[];
 }
@@ -49,32 +62,29 @@ export function isValidBrickChar(ch: string): boolean {
 }
 
 /**
- * Curated 12-column non-rectangular geometric layout library covering all 5 structural archetypes:
- * 1. Corredor em L + Núcleo Flutuante (`l_corridor_core`)
- * 2. Escada / Rampa Diagonal (`diagonal_ramp`)
- * 3. Três Pilares com Fendas (`three_pillars`)
- * 4. Silhuetas Orgânicas / Simbólicas (`organic_silhouette`: coração, ampulheta, olho, tridente, asas, lua, arco, cálice)
- * 5. Fendas Deslocadas / Zigue-Zague (`offset_zigzag`)
- *
- * Every template guarantees >= 2-column open entry channels and zero obsidian soft-locks.
+ * Curated 56-template 12-column brick-breaker catalog spanning ALL 13 classic archetypes:
+ * 1-5: L-Corridor Core, Diagonal Ramp, Three Pillars, Organic Silhouette (8 symbols), Offset Zigzag
+ * 6-13: Vault Core, Hourglass Funnel, Chamber Maze, Honeycomb Lattice, Arch Bridge,
+ *       Deflector Lanes, Orbital Islands, Broken Curtain (Arkanoid / DX-Ball / BreakQuest / Ricochet / Shatter).
  */
 export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
   // =========================================================
-  // 1) CORREDOR EM L + NÚCLEO FLUTUANTE
+  // 1) l_corridor_core — Corredor em L + Núcleo Flutuante
   // =========================================================
   {
     id: 'geo_l_diamond',
     name: 'Cofre do Diamante',
     archetype: 'l_corridor_core',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
-      'O.....G.....',
+      'B.....G.....',
       'O....GWG....',
       'O...GWXWG...',
       'O..GWARAWG..',
       'O...GWWWG...',
       'O....GGG....',
-      '.O.O.O.O....',
+      '.O.O.O.B....',
     ],
   },
   {
@@ -82,14 +92,15 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Santuário em L',
     archetype: 'l_corridor_core',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
-      '....G......O',
+      '....G......B',
       '...GWG.....O',
       '..GAAXG....O',
       '...GWG.....O',
       '..G.R.G....O',
       '....G......O',
-      '....O.O.O.O.',
+      '....B.O.O.O.',
     ],
   },
   {
@@ -97,13 +108,14 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Câmara Isolada',
     archetype: 'l_corridor_core',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
       'O...AA.AA...',
       'O..AWWGWWA..',
       'O..AWX.XWA..',
       'O...AARAA...',
       'O....GGG....',
-      'D.O.O.O.D...',
+      'B.O.O.O.B...',
     ],
   },
   {
@@ -111,24 +123,26 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Núcleo Flutuante',
     archetype: 'l_corridor_core',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
       '.....AA....O',
       '....AMMA...O',
       '...AMXXMA..O',
       '....ARRA...O',
       '.....AA....O',
-      '...D.O.O.O.D',
+      '...B.O.O.O.B',
     ],
   },
 
   // =========================================================
-  // 2) ESCADA / RAMPA DIAGONAL
+  // 2) diagonal_ramp — Escada / Rampa Diagonal
   // =========================================================
   {
     id: 'geo_ramp_ltr',
     name: 'Escada do Olimpo',
     archetype: 'diagonal_ramp',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm', 'fortress'],
     layout: [
       'GGGG........',
       'GGWWAA......',
@@ -143,6 +157,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Rampa Celeste',
     archetype: 'diagonal_ramp',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm', 'fortress'],
     layout: [
       '........GGGG',
       '......AAWWGG',
@@ -157,6 +172,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Degraus Suspensos',
     archetype: 'diagonal_ramp',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm'],
     layout: [
       'AAA.........',
       '.AAWW.......',
@@ -168,10 +184,11 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     ],
   },
   {
-    id: 'geo_ramp_shelf',
-    name: 'Terraço Inclinado',
+    id: 'geo_ramp_wedge',
+    name: 'Cunha Inclinada',
     archetype: 'diagonal_ramp',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
       '.........AAA',
       '.......WWAA.',
@@ -184,13 +201,14 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
   },
 
   // =========================================================
-  // 3) TRÊS PILARES COM FENDAS
+  // 3) three_pillars — Três Pilares com Fendas
   // =========================================================
   {
     id: 'geo_pillars_notched',
     name: 'Três Pilares',
     archetype: 'three_pillars',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress', 'swarm'],
     layout: [
       'GG..AAAA..GG',
       'GW..AWWA..WG',
@@ -205,6 +223,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Torres da Fenda',
     archetype: 'three_pillars',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
       'AA...GG...AA',
       'AW..GWWG..WA',
@@ -219,6 +238,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Colunas Assimétricas',
     archetype: 'three_pillars',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress', 'swarm'],
     layout: [
       'GG..WWW...AA',
       'G...W.W..AAA',
@@ -233,6 +253,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Monólitos Gêmeos',
     archetype: 'three_pillars',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress', 'swarm'],
     layout: [
       '.GG..AA..GG.',
       'GWG..AA..GWG',
@@ -244,13 +265,14 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
   },
 
   // =========================================================
-  // 4) SILHUETAS ORGÂNICAS / SIMBÓLICAS (Respiro & Estética)
+  // 4) organic_silhouette — Silhuetas Orgânicas / Simbólicas (8 símbolos)
   // =========================================================
   {
     id: 'geo_org_heart',
     name: 'Coração Divino',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       '..CC....CC..',
       '.CCCC..CCCC.',
@@ -266,6 +288,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Ampulheta do Tempo',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       '..GGGGGGGG..',
       '...GWWWWG...',
@@ -281,6 +304,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Olho do Oráculo',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       '....AAAA....',
       '..AAWWWWAA..',
@@ -295,6 +319,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Tridente Sagrado',
     archetype: 'organic_silhouette',
     geometryDriven: true,
+    compatiblePacing: ['breather'],
     layout: [
       '..A..GG..A..',
       '..A..GG..A..',
@@ -310,6 +335,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Asas Abertas',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       'GG........GG',
       'GWW......WWG',
@@ -324,6 +350,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Lua Crescente',
     archetype: 'organic_silhouette',
     geometryDriven: true,
+    compatiblePacing: ['breather'],
     layout: [
       '....VVVV....',
       '..VVVWW.....',
@@ -339,6 +366,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Arco Celeste',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       '....GGGG....',
       '..GG....GG..',
@@ -353,6 +381,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Cálice dos Deuses',
     archetype: 'organic_silhouette',
     geometryDriven: false,
+    compatiblePacing: ['breather'],
     layout: [
       '..GGGGGGGG..',
       '..GWWWWWWG..',
@@ -365,13 +394,14 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
   },
 
   // =========================================================
-  // 5) FENDAS DESLOCADAS (ZIGUE-ZAGUE EM DOIS ESTÁGIOS)
+  // 5) offset_zigzag — Fendas Deslocadas / Zigue-Zague
   // =========================================================
   {
     id: 'geo_zigzag_sluice',
     name: 'Fendas Deslocadas',
     archetype: 'offset_zigzag',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress', 'swarm'],
     layout: [
       'GGGGGGGG..GG',
       'WW..WWWWWWWW',
@@ -385,6 +415,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Labirinto em Zigue',
     archetype: 'offset_zigzag',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress', 'swarm'],
     layout: [
       '..GGGGGGGGGG',
       'AAAAXXAAAA..',
@@ -398,6 +429,7 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Chaminé de Ângulo',
     archetype: 'offset_zigzag',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
     layout: [
       'GGGGG..GGGGG',
       'O.O..AA..O.O',
@@ -412,12 +444,514 @@ export const GEOMETRIC_LAYOUT_LIBRARY: readonly GeometricTemplateDef[] = [
     name: 'Comportas Alternadas',
     archetype: 'offset_zigzag',
     geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm'],
     layout: [
       'AA..AAAA..AA',
       'WWWWWWWW..WW',
       '..GGGGGGGGGG',
       'O..BBBBBB..O',
       'AAA..XX..AAA',
+    ],
+  },
+
+  // =========================================================
+  // 6) vault_core — Cofre / Fortaleza Interna (Arkanoid / DX-Ball)
+  // =========================================================
+  {
+    id: 'geo_vault_citadel',
+    name: 'Cofre da Cidadela',
+    archetype: 'vault_core',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      '..BBBBBBBB..',
+      '.BO......OB.',
+      '.B..GXXG..B.',
+      '.B..GRRG..B.',
+      '.BO......OB.',
+      '..BB....BB..',
+    ],
+  },
+  {
+    id: 'geo_vault_sidegate',
+    name: 'Bastião Lateral',
+    archetype: 'vault_core',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      '.O.BBBBBB...',
+      '.B.GWWWWG.B.',
+      '.B.GWXXWG.B.',
+      '.B.GGRRGG.B.',
+      '...BBBBBB.O.',
+      '..OO....OO..',
+    ],
+  },
+  {
+    id: 'geo_vault_reliquary',
+    name: 'Relicário Selado',
+    archetype: 'vault_core',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      '...BBBBBB...',
+      '..BA....AB..',
+      '.BO.RXXR.OB.',
+      '..BA.GG.AB..',
+      '...BO..OB...',
+      '....BBBB....',
+    ],
+  },
+  {
+    id: 'geo_vault_twin_core',
+    name: 'Cofres Gêmeos',
+    archetype: 'vault_core',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      'BBBB....BBBB',
+      'B.RB....BR.B',
+      'BX.B.GG.B.XB',
+      'BO.B.WW.B.OB',
+      '....O..O....',
+    ],
+  },
+
+  // =========================================================
+  // 7) hourglass_funnel — Funil / Gargalo (BreakQuest / Ricochet)
+  // =========================================================
+  {
+    id: 'geo_funnel_neck',
+    name: 'Gargalo de Obsidiana',
+    archetype: 'hourglass_funnel',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'GGGGGGGGGGGG',
+      '.O.AAAAAA.O.',
+      '..O.WWWW.O..',
+      '...O.XX.O...',
+      '..GG.RR.GG..',
+      '.GGG....GGG.',
+    ],
+  },
+  {
+    id: 'geo_funnel_choke',
+    name: 'Estreito das Sombras',
+    archetype: 'hourglass_funnel',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      '.AAAAAAAAAA.',
+      '..GGWWWWGG..',
+      'O..G.XX.G..O',
+      '.O..GRRG..O.',
+      '..O..AA..O..',
+      '.GGG....GGG.',
+    ],
+  },
+  {
+    id: 'geo_funnel_twin_throat',
+    name: 'Funil Duplo',
+    archetype: 'hourglass_funnel',
+    geometryDriven: true,
+    compatiblePacing: ['funnel'],
+    layout: [
+      'GGGG....GGGG',
+      '.O.AA..AA.O.',
+      '..O.WXXW.O..',
+      '...O.RR.O...',
+      '..AA....AA..',
+    ],
+  },
+  {
+    id: 'geo_funnel_vortex',
+    name: 'Vórtice Convergente',
+    archetype: 'hourglass_funnel',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'GG.AAAAAA.GG',
+      '.O..WWWW..O.',
+      '..O.GRRG.O..',
+      '...B.XX.B...',
+      '..O.AAAA.O..',
+      '.GG......GG.',
+    ],
+  },
+
+  // =========================================================
+  // 8) chamber_maze — Câmara / Labirinto (Salas de Ricochete)
+  // =========================================================
+  {
+    id: 'geo_maze_tricameral',
+    name: 'Câmaras Conectadas',
+    archetype: 'chamber_maze',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'AAA..GG..AAA',
+      'A.O.GXXG.O.A',
+      'AAA.GWWG.AAA',
+      '..O..RR..O..',
+      'GG..O..O..GG',
+      'GW........WG',
+    ],
+  },
+  {
+    id: 'geo_maze_pinball',
+    name: 'Labirinto de Ricochete',
+    archetype: 'chamber_maze',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'GG.O.AA.O.GG',
+      'GW...XX...WG',
+      'GG.O.RR.O.GG',
+      '...WW..WW...',
+      'O..AA..AA..O',
+      '..GG....GG..',
+    ],
+  },
+  {
+    id: 'geo_maze_cloister',
+    name: 'Claustro Partido',
+    archetype: 'chamber_maze',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      '.GGGG..GGGG.',
+      '.G.O....O.G.',
+      '.G..AXXA..G.',
+      '.O..ARRA..O.',
+      '..WW....WW..',
+      '...O....O...',
+    ],
+  },
+  {
+    id: 'geo_maze_sunken_halls',
+    name: 'Salões Submersos',
+    archetype: 'chamber_maze',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'AA.O....O.AA',
+      'AW.O.GG.O.WA',
+      'AA...XX...AA',
+      '..O.GRRG.O..',
+      'WW........WW',
+      'W..AA..AA..W',
+    ],
+  },
+
+  // =========================================================
+  // 9) honeycomb_lattice — Mosaico Vazado / Colmeia (DX-Ball / Shatter)
+  // =========================================================
+  {
+    id: 'geo_honeycomb_classic',
+    name: 'Colmeia Dourada',
+    archetype: 'honeycomb_lattice',
+    geometryDriven: false,
+    compatiblePacing: ['swarm', 'breather'],
+    layout: [
+      '.G.G.G.G.G..',
+      'A.A.A.A.A.A.',
+      '.W.W.XX.W.W.',
+      'G.G.G.G.G.G.',
+      '.A.A.RR.A.A.',
+      'W.W.W.W.W.W.',
+    ],
+  },
+  {
+    id: 'geo_honeycomb_diamonds',
+    name: 'Mosaico de Losangos',
+    archetype: 'honeycomb_lattice',
+    geometryDriven: false,
+    compatiblePacing: ['swarm', 'breather'],
+    layout: [
+      '..G..AA..G..',
+      '.GWG.AA.GWG.',
+      'G.X.GWWG.X.G',
+      '.GWG.RR.GWG.',
+      '..G..AA..G..',
+      '.A.A....A.A.',
+    ],
+  },
+  {
+    id: 'geo_honeycomb_checker',
+    name: 'Xadrez Celeste',
+    archetype: 'honeycomb_lattice',
+    geometryDriven: false,
+    compatiblePacing: ['swarm', 'fortress'],
+    layout: [
+      'G.A.G.A.G.A.',
+      '.W.W.XX.W.W.',
+      'A.G.A.G.A.G.',
+      '.W.R.W.R.W..',
+      'G.A.G.A.G.A.',
+      '.A.W.A.W.A..',
+    ],
+  },
+  {
+    id: 'geo_honeycomb_hexgrid',
+    name: 'Rede Estelar',
+    archetype: 'honeycomb_lattice',
+    geometryDriven: false,
+    compatiblePacing: ['swarm', 'breather'],
+    layout: [
+      '.AA..AA..AA.',
+      'G..GG..GG..G',
+      '.WW..XX..WW.',
+      'A..AA..AA..A',
+      '.GG..RR..GG.',
+      'W..WW..WW..W',
+    ],
+  },
+
+  // =========================================================
+  // 10) arch_bridge — Arco / Ponte Suspensa (Templos & Portões)
+  // =========================================================
+  {
+    id: 'geo_arch_aqueduct',
+    name: 'Aqueduto Antigo',
+    archetype: 'arch_bridge',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'swarm', 'funnel'],
+    layout: [
+      'GGGGGGGGGGGG',
+      'GWWAAXXAAWWG',
+      'GG.AA..AA.GG',
+      'GG........GG',
+      'GO........OG',
+      'BB........BB',
+    ],
+  },
+  {
+    id: 'geo_arch_viaduct',
+    name: 'Ponte de Três Vãos',
+    archetype: 'arch_bridge',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      '.AAAAAAAAAA.',
+      'AGGWWXXWWGGA',
+      'AG..G..G..GA',
+      'AG..O..O..GA',
+      'AO........OA',
+    ],
+  },
+  {
+    id: 'geo_arch_triumph',
+    name: 'Arco do Triunfo',
+    archetype: 'arch_bridge',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'breather'],
+    layout: [
+      '..GGGGGGGG..',
+      '.GWWWRRWWWG.',
+      'GGA......AGG',
+      'GGA..XX..AGG',
+      'GGO......OGG',
+      'GG........GG',
+    ],
+  },
+  {
+    id: 'geo_arch_observatory',
+    name: 'Cúpula Suspensa',
+    archetype: 'arch_bridge',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      '...AAAAAA...',
+      '.AAWWXXWWAA.',
+      'AGW......WGA',
+      'AG........GA',
+      'OO..B..B..OO',
+    ],
+  },
+
+  // =========================================================
+  // 11) deflector_lanes — Faixas Defletoras / Pista (Ricochet / Shatter)
+  // =========================================================
+  {
+    id: 'geo_lanes_wing_funnel',
+    name: 'Pistas Convergentes',
+    archetype: 'deflector_lanes',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm'],
+    layout: [
+      'O..GGGGGG..O',
+      '.O.GWWWWG.O.',
+      '..O.AXXA.O..',
+      '.AA..RR..AA.',
+      'AAA......AAA',
+    ],
+  },
+  {
+    id: 'geo_lanes_outward',
+    name: 'Defletores Laterais',
+    archetype: 'deflector_lanes',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'GGG..OO..GGG',
+      'GWG.O..O.GWG',
+      'GXG......GXG',
+      'GWG..RR..GWG',
+      'AAA.O..O.AAA',
+    ],
+  },
+  {
+    id: 'geo_lanes_slalom',
+    name: 'Corredor Slalom',
+    archetype: 'deflector_lanes',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'swarm'],
+    layout: [
+      'O.O..GGGGGG.',
+      '....GWWWWWWG',
+      '.AAAAAA..O.O',
+      'GWWXXWWG....',
+      'O.O..AARRAA.',
+    ],
+  },
+  {
+    id: 'geo_lanes_chevrons',
+    name: 'Setas de Desvio',
+    archetype: 'deflector_lanes',
+    geometryDriven: true,
+    compatiblePacing: ['funnel', 'fortress'],
+    layout: [
+      'GG........GG',
+      '.GG..OO..GG.',
+      '..GG.XX.GG..',
+      '...AARRA....',
+      '..O..AA..O..',
+      '.GG......GG.',
+    ],
+  },
+
+  // =========================================================
+  // 12) orbital_islands — Ilhas Satélites (3–5 agrupamentos isolados)
+  // =========================================================
+  {
+    id: 'geo_islands_triad',
+    name: 'Tríade Flutuante',
+    archetype: 'orbital_islands',
+    geometryDriven: false,
+    compatiblePacing: ['breather', 'swarm'],
+    layout: [
+      '.GGG....GGG.',
+      '.GWG....GWG.',
+      '....AAAA....',
+      '....AXXA....',
+      '.GG......GG.',
+      '.GR......RG.',
+    ],
+  },
+  {
+    id: 'geo_islands_quincunx',
+    name: 'Arquipélago Astral',
+    archetype: 'orbital_islands',
+    geometryDriven: false,
+    compatiblePacing: ['breather', 'swarm', 'fortress'],
+    layout: [
+      'AAA......AAA',
+      'AWA..GG..AWA',
+      '....GXXG....',
+      '....GRRG....',
+      'WW........WW',
+      'WGG......GGW',
+    ],
+  },
+  {
+    id: 'geo_islands_satellites',
+    name: 'Luas em Órbita',
+    archetype: 'orbital_islands',
+    geometryDriven: true,
+    compatiblePacing: ['breather', 'funnel'],
+    layout: [
+      '..GG........',
+      '.GWG.....AA.',
+      '..O.....AWA.',
+      '....GXXG.O..',
+      '.AA.GRRG....',
+      '.AW......GG.',
+    ],
+  },
+  {
+    id: 'geo_islands_constellation',
+    name: 'Constelação Partida',
+    archetype: 'orbital_islands',
+    geometryDriven: false,
+    compatiblePacing: ['breather', 'swarm'],
+    layout: [
+      '....GGGG....',
+      '....GWWG....',
+      'AA........AA',
+      'AXA..RR..AXA',
+      'AA........AA',
+      '...WW..WW...',
+    ],
+  },
+
+  // =========================================================
+  // 13) broken_curtain — Cortina Fraturada (Janelas de Tiro Assimétricas)
+  // =========================================================
+  {
+    id: 'geo_curtain_snipers',
+    name: 'Cortina Fraturada',
+    archetype: 'broken_curtain',
+    geometryDriven: true,
+    compatiblePacing: ['swarm', 'fortress'],
+    layout: [
+      'GGGG.GGGGGGG',
+      'WWWWWWWWW.WW',
+      'AA.AAAAXXAAA',
+      'GGGGGGG.GGGG',
+      'WW.WWWRRWWWW',
+    ],
+  },
+  {
+    id: 'geo_curtain_fissures',
+    name: 'Fissuras da Muralha',
+    archetype: 'broken_curtain',
+    geometryDriven: true,
+    compatiblePacing: ['swarm', 'fortress', 'funnel'],
+    layout: [
+      'AAAA..AAAAAA',
+      'GGGGGGG..GGG',
+      'WW..WWXXWWWW',
+      'O.AAAAAAAA.O',
+      'GGGG..RRGGGG',
+    ],
+  },
+  {
+    id: 'geo_curtain_shattered',
+    name: 'Manto Estilhaçado',
+    archetype: 'broken_curtain',
+    geometryDriven: true,
+    compatiblePacing: ['swarm', 'fortress'],
+    layout: [
+      'GGG.GGG.GGGG',
+      'WW.WWWW.WWWW',
+      'AAAA.XX.AAAA',
+      'GGGG.GG.GGGG',
+      'AA.AARRAA.AA',
+    ],
+  },
+  {
+    id: 'geo_curtain_embrasures',
+    name: 'Seteiras da Fortaleza',
+    archetype: 'broken_curtain',
+    geometryDriven: true,
+    compatiblePacing: ['fortress', 'funnel'],
+    layout: [
+      'GGGGGGGGGGGG',
+      'W.WWW..WWW.W',
+      'AAAA.XX.AAAA',
+      'O.GG.RR.GG.O',
+      'WW..WWWW..WW',
     ],
   },
 ];
