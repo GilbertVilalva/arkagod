@@ -3990,6 +3990,13 @@ body {
   transition: width 0.12s linear;
 }
 
+.hidden,
+.ad-poc-confirm-backdrop.hidden,
+.ad-poc-reward-banner.hidden,
+.ad-poc-toast.hidden {
+  display: none !important;
+}
+
 .ad-poc-confirm-backdrop {
   position: absolute;
   inset: 0;
