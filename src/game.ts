@@ -1,7 +1,6 @@
 import {
   ABYSS_BOSS_CLEAR_TOP_Y,
   ABYSS_CHALICE_COOLDOWN_REDUCTION,
-  ABYSS_DANGER_PROXIMITY_PX,
   ABYSS_DEPTH_PX_PER_METER,
   ABYSS_FIRST_BOSS_DEPTH_M,
   ABYSS_GLOBAL_RECORD_KEY,
@@ -7560,25 +7559,25 @@ export class ArkagodEngine {
       }
     }
 
-    // Move all bricks downward; track proximity danger alert (<= 65px) and Game Over on paddle contact!
-    const paddleRailY = this.paddle.y;
-    let lowestBottom = 0;
+    // Move all bricks downward; Game Over ONLY on literal contact with the paddle top or the bronze rail line!
+    const paddleLeft = this.paddle.x - this.paddle.width / 2;
+    const paddleRight = this.paddle.x + this.paddle.width / 2;
+    const paddleTopY = this.paddle.y;
+    const paddleRailY = this.paddle.y + this.paddle.height * 0.56;
     for (const b of this.bricks) {
       b.y += dy;
       const bottom = b.y + b.height;
-      if (bottom > lowestBottom) lowestBottom = bottom;
-      if (bottom >= paddleRailY) {
+      const overlapsPaddle = b.x + b.width > paddleLeft && b.x < paddleRight;
+      const contactY = overlapsPaddle ? paddleTopY : paddleRailY;
+      if (bottom >= contactY) {
+        b.y = contactY - b.height;
         this.spawnBrickShards(b.x + b.width / 2, b.y + b.height / 2, b.color, b.accent);
         this.triggerAbyssCrushGameOver();
         return;
       }
     }
 
-    const gapToPaddle = paddleRailY - lowestBottom;
-    this.abyssDangerProximity =
-      gapToPaddle <= ABYSS_DANGER_PROXIMITY_PX
-        ? Math.max(0, Math.min(1, 1 - gapToPaddle / ABYSS_DANGER_PROXIMITY_PX))
-        : 0;
+    this.abyssDangerProximity = 0;
 
     // Trigger weighted boss encounter at depth milestone (ONLY if campaign pool has >= 1 unlocked master!)
     if (

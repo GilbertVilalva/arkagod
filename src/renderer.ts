@@ -174,24 +174,6 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: RenderState): v
       ctx.lineWidth = 6;
       ctx.strokeRect(3, 3, WORLD_W - 6, WORLD_H - 6);
     }
-
-    // Pulsing crimson proximity alert when lowest brick is <= 65px from paddle!
-    if (atmo.dangerProximity > 0) {
-      const freq = 5 + atmo.dangerProximity * 9;
-      const pulse =
-        (0.18 + 0.38 * (0.5 + 0.5 * Math.sin(time * freq))) * (0.55 + atmo.dangerProximity * 0.45);
-      const alertTop = Math.max(0, state.paddle.y - 68);
-      const alertGrad = ctx.createLinearGradient(0, alertTop, 0, state.paddle.y + 8);
-      alertGrad.addColorStop(0, 'rgba(255, 59, 48, 0)');
-      alertGrad.addColorStop(1, `rgba(255, 59, 48, ${pulse.toFixed(3)})`);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = alertGrad;
-      ctx.fillRect(0, alertTop, WORLD_W, state.paddle.y + 8 - alertTop);
-
-      ctx.strokeStyle = `rgba(255, 110, 90, ${(pulse * 1.15).toFixed(3)})`;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(2, alertTop, WORLD_W - 4, WORLD_H - alertTop - 2);
-    }
     ctx.restore();
   }
 
