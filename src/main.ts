@@ -355,15 +355,15 @@ class ArkagodApp {
   }
 
   private getExtraLifeCost(): number {
-    // Escalates every time the player returns to the Game Over menu in this attempt:
-    // Calibrated to real campaign (~190–450/stage) + Abyss (~400–650/short run) economy:
-    // 1st visit: 150, 2nd: 350, 3rd: 750, 4th: 1500, 5th: 3000, 6th+: +1500 each
+    // Deliberately steep Drachma revive pricing to make the 30s rewarded video the clearly
+    // smarter choice, reserving Drachma revives for rare last-resort emergencies:
+    // 1st visit: 1.200, 2nd: 2.500, 3rd: 5.000, 4th: 9.000, 5th: 15.000, 6th+: +6.000 each
     const visit = Math.max(1, this.gameOverVisitsInRun);
-    const ladder = [150, 350, 750, 1500, 3000];
+    const ladder = [1200, 2500, 5000, 9000, 15000];
     if (visit <= ladder.length) {
       return ladder[visit - 1];
     }
-    return 3000 + (visit - ladder.length) * 1500;
+    return 15000 + (visit - ladder.length) * 6000;
   }
 
   private bankUnclaimedRunLoot(totalRunLoot: number): void {
