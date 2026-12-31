@@ -41,31 +41,51 @@ for (const rv of revives) allPlayers.add(rv.deviceId || 'anon');
 const playerCount = Math.max(1, allPlayers.size);
 const runCount = Math.max(1, events.length);
 
-const videosStarted = revives.filter((r) => r.action === 'video_started').length;
-const videosCompleted = revives.filter((r) => r.action === 'video_completed').length;
-const videosCancelled = revives.filter((r) => r.action === 'video_cancelled').length;
+const isDoubleGold = (r) =>
+  r.rewardPlacement === 'double_gold' ||
+  String(r.action || '').startsWith('double_gold_') ||
+  (Number(r.gameOverVisit ?? 1) === 0 && String(r.action || '').startsWith('video_'));
+
+const videosLifeStarted = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_started').length;
+const videosLifeCompleted = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_completed').length;
+const videosLifeCancelled = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_cancelled').length;
+
+const videosGoldStarted = revives.filter(
+  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_started' || r.action === 'video_started')
+).length;
+const videosGoldCompletedRows = revives.filter(
+  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_completed' || r.action === 'video_completed')
+);
+const videosGoldCompleted = videosGoldCompletedRows.length;
+const videosGoldCancelled = revives.filter(
+  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_cancelled' || r.action === 'video_cancelled')
+).length;
+const totalGoldBonus = videosGoldCompletedRows.reduce(
+  (s, r) => s + Number(r.drachmasBonus ?? Math.max(0, Number(r.drachmasAfter || 0) - Number(r.drachmasBefore || 0))),
+  0
+);
+
 const livesBought = revives.filter((r) => r.action === 'life_bought').length;
 const drachmasSpent = revives
   .filter((r) => r.action === 'life_bought')
   .reduce((s, r) => s + Number(r.drachmasCost || 0), 0);
 const revivesDeclined = revives.filter((r) => r.action === 'revive_declined').length;
-const decisions = videosCompleted + livesBought + revivesDeclined;
+const decisions = videosLifeCompleted + livesBought + revivesDeclined;
 
 console.log(
-  `\n=== GodBreaker — POC Vídeo 30s & Compra de Vidas (${allPlayers.size} jogador(es) • ${events.length} partida(s)) ===\n`
+  `\n=== GodBreaker — Vídeos 30s (+1 Vida vs. 2× Ouro) & Vidas Compradas (${allPlayers.size} jogador(es) • ${events.length} partida(s)) ===\n`
 );
 console.table([
   {
-    'Vídeos 30s Completos': videosCompleted,
-    'Vídeos Iniciados / Cancelados': `${videosStarted} / ${videosCancelled}`,
-    'Média Vídeos / Jogador': (videosCompleted / playerCount).toFixed(2),
-    'Média Vídeos / Partida': events.length > 0 ? (videosCompleted / runCount).toFixed(2) : '0.00',
+    'Vídeo +1 Vida (Comp/Inic/Canc)': `${videosLifeCompleted} / ${videosLifeStarted} / ${videosLifeCancelled}`,
+    'Média +1 Vida / Jogador': (videosLifeCompleted / playerCount).toFixed(2),
+    'Vídeo 2× Ouro (Comp/Inic/Canc)': `${videosGoldCompleted} / ${videosGoldStarted} / ${videosGoldCancelled}`,
+    'Média 2× Ouro / Jogador': (videosGoldCompleted / playerCount).toFixed(2),
+    'Ouro Extra 2×': `+${totalGoldBonus}`,
     'Vidas Compradas ($)': livesBought,
-    'Média Vidas $ / Jogador': (livesBought / playerCount).toFixed(2),
-    'Média Vidas $ / Partida': events.length > 0 ? (livesBought / runCount).toFixed(2) : '0.00',
     'Dracmas Gastas': drachmasSpent,
-    'Recusas': revivesDeclined,
-    'Conversão Revive': decisions > 0 ? `${Math.round(((videosCompleted + livesBought) / decisions) * 100)}%` : '0%',
+    'Recusas Revive': revivesDeclined,
+    'Conversão Revive': decisions > 0 ? `${Math.round(((videosLifeCompleted + livesBought) / decisions) * 100)}%` : '0%',
   },
 ]);
 

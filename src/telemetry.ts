@@ -6,8 +6,13 @@ export type ReviveTelemetryAction =
   | 'video_started'
   | 'video_completed'
   | 'video_cancelled'
+  | 'double_gold_video_started'
+  | 'double_gold_video_completed'
+  | 'double_gold_video_cancelled'
   | 'life_bought'
   | 'revive_declined';
+
+export type RewardedVideoPlacement = 'extra_life' | 'double_gold';
 
 export interface StageTelemetryEvent {
   stageId: string;
@@ -32,11 +37,14 @@ export interface StageTelemetryEvent {
 
 export interface ReviveTelemetryEvent {
   action: ReviveTelemetryAction;
+  rewardPlacement?: RewardedVideoPlacement;
   stageId: string;
   worldId: GodThemeId;
   levelName: string;
   encounterKind: StageEncounterKind;
   drachmasCost: number;
+  /** Extra Drachmas awarded when completing a 2x gold rewarded video */
+  drachmasBonus?: number;
   drachmasBefore: number;
   drachmasAfter: number;
   watchedSec?: number;

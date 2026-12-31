@@ -27,16 +27,23 @@ type ReviveAction =
   | 'video_started'
   | 'video_completed'
   | 'video_cancelled'
+  | 'double_gold_video_started'
+  | 'double_gold_video_completed'
+  | 'double_gold_video_cancelled'
   | 'life_bought'
   | 'revive_declined';
 
+type RewardPlacement = 'extra_life' | 'double_gold';
+
 interface ReviveTelemetryRow {
   action: ReviveAction;
+  rewardPlacement: RewardPlacement;
   stageId: string;
   worldId: string;
   levelName: string;
   encounterKind: string;
   drachmasCost: number;
+  drachmasBonus: number;
   drachmasBefore: number;
   drachmasAfter: number;
   watchedSec?: number;
@@ -76,6 +83,10 @@ interface PlayerMonetizationRow {
   videosStarted: number;
   videosCompleted: number;
   videosCancelled: number;
+  doubleGoldVideosStarted: number;
+  doubleGoldVideosCompleted: number;
+  doubleGoldVideosCancelled: number;
+  doubleGoldDrachmasEarned: number;
   livesBought: number;
   drachmasSpent: number;
   declined: number;
@@ -86,9 +97,60 @@ const VALID_REVIVE_ACTIONS = new Set<ReviveAction>([
   'video_started',
   'video_completed',
   'video_cancelled',
+  'double_gold_video_started',
+  'double_gold_video_completed',
+  'double_gold_video_cancelled',
   'life_bought',
   'revive_declined',
 ]);
+
+function normalizeReviveRow(parsed: Partial<ReviveTelemetryRow>): ReviveTelemetryRow | null {
+  if (!parsed.action || !VALID_REVIVE_ACTIONS.has(parsed.action) || typeof parsed.stageId !== 'string') {
+    return null;
+  }
+  // Backward compatibility: early double-gold logs had gameOverVisit === 0 with generic video_* action
+  let action = parsed.action;
+  const isLegacyDoubleGold =
+    parsed.rewardPlacement === 'double_gold' ||
+    (Number(parsed.gameOverVisit ?? 1) === 0 &&
+      (action === 'video_started' || action === 'video_completed' || action === 'video_cancelled'));
+  if (isLegacyDoubleGold) {
+    if (action === 'video_started') action = 'double_gold_video_started';
+    else if (action === 'video_completed') action = 'double_gold_video_completed';
+    else if (action === 'video_cancelled') action = 'double_gold_video_cancelled';
+  }
+  const rewardPlacement: RewardPlacement =
+    action.startsWith('double_gold_') ? 'double_gold' : 'extra_life';
+  const before = Number(parsed.drachmasBefore ?? 0);
+  const after = Number(parsed.drachmasAfter ?? 0);
+  const inferredBonus =
+    rewardPlacement === 'double_gold'
+      ? Number(parsed.drachmasBonus ?? Math.max(0, after - before))
+      : 0;
+
+  return {
+    action,
+    rewardPlacement,
+    stageId: parsed.stageId,
+    worldId: String(parsed.worldId ?? 'greece'),
+    levelName: String(parsed.levelName ?? parsed.stageId),
+    encounterKind: String(parsed.encounterKind ?? 'phase'),
+    drachmasCost: Number(parsed.drachmasCost ?? 0),
+    drachmasBonus: Math.max(0, inferredBonus),
+    drachmasBefore: before,
+    drachmasAfter: after,
+    watchedSec:
+      typeof parsed.watchedSec === 'number' && Number.isFinite(parsed.watchedSec)
+        ? parsed.watchedSec
+        : undefined,
+    adSpotId: typeof parsed.adSpotId === 'string' ? parsed.adSpotId : undefined,
+    videoRevivesUsedInRun: Number(parsed.videoRevivesUsedInRun ?? 0),
+    boughtLivesUsedInRun: Number(parsed.boughtLivesUsedInRun ?? 0),
+    gameOverVisit: Number(parsed.gameOverVisit ?? 1),
+    deviceId: String(parsed.deviceId ?? 'anon'),
+    timestamp: String(parsed.timestamp ?? ''),
+  };
+}
 
 function getTelemetryFilePath(rootDir: string): string {
   return path.join(rootDir, 'telemetry', 'stage-runs.jsonl');
@@ -152,28 +214,8 @@ function readAllReviveEvents(filePath: string): ReviveTelemetryRow[] {
     if (!trimmed) continue;
     try {
       const parsed = JSON.parse(trimmed) as Partial<ReviveTelemetryRow>;
-      if (parsed.action && VALID_REVIVE_ACTIONS.has(parsed.action) && typeof parsed.stageId === 'string') {
-        events.push({
-          action: parsed.action,
-          stageId: parsed.stageId,
-          worldId: String(parsed.worldId ?? 'greece'),
-          levelName: String(parsed.levelName ?? parsed.stageId),
-          encounterKind: String(parsed.encounterKind ?? 'phase'),
-          drachmasCost: Number(parsed.drachmasCost ?? 0),
-          drachmasBefore: Number(parsed.drachmasBefore ?? 0),
-          drachmasAfter: Number(parsed.drachmasAfter ?? 0),
-          watchedSec:
-            typeof parsed.watchedSec === 'number' && Number.isFinite(parsed.watchedSec)
-              ? parsed.watchedSec
-              : undefined,
-          adSpotId: typeof parsed.adSpotId === 'string' ? parsed.adSpotId : undefined,
-          videoRevivesUsedInRun: Number(parsed.videoRevivesUsedInRun ?? 0),
-          boughtLivesUsedInRun: Number(parsed.boughtLivesUsedInRun ?? 0),
-          gameOverVisit: Number(parsed.gameOverVisit ?? 1),
-          deviceId: String(parsed.deviceId ?? 'anon'),
-          timestamp: String(parsed.timestamp ?? ''),
-        });
-      }
+      const row = normalizeReviveRow(parsed);
+      if (row) events.push(row);
     } catch {
       // Skip malformed line
     }
@@ -203,6 +245,10 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
         videosStarted: 0,
         videosCompleted: 0,
         videosCancelled: 0,
+        doubleGoldVideosStarted: 0,
+        doubleGoldVideosCompleted: 0,
+        doubleGoldVideosCancelled: 0,
+        doubleGoldDrachmasEarned: 0,
         livesBought: 0,
         drachmasSpent: 0,
         declined: 0,
@@ -227,6 +273,11 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
   let videosCompleted = 0;
   let videosCancelled = 0;
   let cancelledWatchSum = 0;
+  let doubleGoldVideosStarted = 0;
+  let doubleGoldVideosCompleted = 0;
+  let doubleGoldVideosCancelled = 0;
+  let doubleGoldCancelledWatchSum = 0;
+  let totalDoubleGoldDrachmas = 0;
   let livesBought = 0;
   let totalDrachmasSpentOnLives = 0;
   let revivesDeclined = 0;
@@ -244,6 +295,18 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
       videosCancelled += 1;
       cancelledWatchSum += rev.watchedSec ?? 0;
       pl.videosCancelled += 1;
+    } else if (rev.action === 'double_gold_video_started') {
+      doubleGoldVideosStarted += 1;
+      pl.doubleGoldVideosStarted += 1;
+    } else if (rev.action === 'double_gold_video_completed') {
+      doubleGoldVideosCompleted += 1;
+      totalDoubleGoldDrachmas += rev.drachmasBonus;
+      pl.doubleGoldVideosCompleted += 1;
+      pl.doubleGoldDrachmasEarned += rev.drachmasBonus;
+    } else if (rev.action === 'double_gold_video_cancelled') {
+      doubleGoldVideosCancelled += 1;
+      doubleGoldCancelledWatchSum += rev.watchedSec ?? 0;
+      pl.doubleGoldVideosCancelled += 1;
     } else if (rev.action === 'life_bought') {
       livesBought += 1;
       totalDrachmasSpentOnLives += rev.drachmasCost;
@@ -313,9 +376,13 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
 
   const byPlayer = Array.from(playerMap.values()).sort(
     (a, b) =>
-      b.videosCompleted + b.livesBought - (a.videosCompleted + a.livesBought) ||
-      b.runs - a.runs
+      b.videosCompleted +
+        b.doubleGoldVideosCompleted +
+        b.livesBought -
+        (a.videosCompleted + a.doubleGoldVideosCompleted + a.livesBought) || b.runs - a.runs
   );
+
+  const totalWins = events.filter((e) => e.outcome === 'win').length;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -337,6 +404,22 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
       avgVideosPerRun: events.length > 0 ? Number((videosCompleted / denomRuns).toFixed(2)) : 0,
       avgWatchedSecOnCancel:
         videosCancelled > 0 ? Number((cancelledWatchSum / videosCancelled).toFixed(1)) : 0,
+      doubleGoldVideosStarted,
+      doubleGoldVideosCompleted,
+      doubleGoldVideosCancelled,
+      doubleGoldCompletionRatePct:
+        doubleGoldVideosStarted > 0
+          ? Math.round((doubleGoldVideosCompleted / doubleGoldVideosStarted) * 100)
+          : 0,
+      doubleGoldWinAdoptionPct:
+        totalWins > 0 ? Math.round((doubleGoldVideosCompleted / totalWins) * 100) : 0,
+      avgDoubleGoldVideosPerPlayer:
+        uniquePlayers > 0 ? Number((doubleGoldVideosCompleted / denomPlayers).toFixed(2)) : 0,
+      totalDoubleGoldDrachmas,
+      avgDoubleGoldWatchedSecOnCancel:
+        doubleGoldVideosCancelled > 0
+          ? Number((doubleGoldCancelledWatchSum / doubleGoldVideosCancelled).toFixed(1))
+          : 0,
       livesBought,
       avgLivesBoughtPerPlayer: uniquePlayers > 0 ? Number((livesBought / denomPlayers).toFixed(2)) : 0,
       avgLivesBoughtPerRun: events.length > 0 ? Number((livesBought / denomRuns).toFixed(2)) : 0,
@@ -494,7 +577,7 @@ function buildDashboardHtml(): string {
       </div>
     </header>
 
-    <h2><span class="live-dot"></span> POC Vídeo 30s & Compra de Vidas (Médias ao Vivo)</h2>
+    <h2><span class="live-dot"></span> Vídeos 30s (+1 Vida vs. 2× Ouro) & Compra de Vidas</h2>
     <div class="cards" id="monetization-cards"></div>
 
     <div class="table-wrap">
@@ -503,9 +586,9 @@ function buildDashboardHtml(): string {
           <tr>
             <th>Jogador (Dispositivo)</th>
             <th class="num">Partidas</th>
-            <th class="num">Vídeos Iniciados</th>
-            <th class="num">Vídeos 30s Completos</th>
-            <th class="num">Vídeos Cancelados</th>
+            <th class="num">Vídeos +1 ♥ (Comp/Inic/Canc)</th>
+            <th class="num">Vídeos 2× 🪙 (Comp/Inic/Canc)</th>
+            <th class="num">Ouro Extra 2×</th>
             <th class="num">Vidas Compradas</th>
             <th class="num">Dracmas Gastas</th>
             <th class="num">Recusou Revive</th>
@@ -515,16 +598,16 @@ function buildDashboardHtml(): string {
       </table>
     </div>
 
-    <h2>🎬 Últimas 30 Decisões no Modal "Mais Vidas"</h2>
+    <h2>🎬 Últimas 30 Decisões (Revive +1 Vida & 2× Ouro na Vitória)</h2>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Hora</th>
-            <th>Ação</th>
+            <th>Tipo / Ação</th>
             <th>Fase</th>
             <th class="num">Tempo Vídeo</th>
-            <th class="num">Custo / Saldo</th>
+            <th class="num">Dracmas</th>
             <th>Jogador</th>
           </tr>
         </thead>
@@ -608,9 +691,12 @@ function buildDashboardHtml(): string {
     }
 
     function actionLabel(act) {
-      if (act === 'video_started') return '▶ Iniciou Vídeo 30s';
-      if (act === 'video_completed') return '🎬 Vídeo 30s Completo (+1 ♥)';
-      if (act === 'video_cancelled') return '⏹ Cancelou Vídeo Cedo';
+      if (act === 'video_started') return '▶ Vídeo +1 ♥ (Iniciou)';
+      if (act === 'video_completed') return '🎬 Vídeo +1 ♥ (Completo)';
+      if (act === 'video_cancelled') return '⏹ Vídeo +1 ♥ (Cancelou)';
+      if (act === 'double_gold_video_started') return '▶ Vídeo 2× 🪙 (Iniciou)';
+      if (act === 'double_gold_video_completed') return '💰 Vídeo 2× 🪙 (Completo)';
+      if (act === 'double_gold_video_cancelled') return '⏹ Vídeo 2× 🪙 (Cancelou)';
       if (act === 'life_bought') return '🪙 Comprou +1 Vida';
       if (act === 'revive_declined') return '✕ Recusou Revive';
       return act;
@@ -625,10 +711,10 @@ function buildDashboardHtml(): string {
         ' • telemetry/stage-runs.jsonl + telemetry/revive-events.jsonl';
 
       document.getElementById('monetization-cards').innerHTML = [
-        ['Média Vídeos / Jogador', m.avgVideosPerPlayer.toFixed(2), m.videosCompleted + ' completos (' + m.videoCompletionRatePct + '% conclusão)', true],
-        ['Média Vidas Compradas / Jogador', m.avgLivesBoughtPerPlayer.toFixed(2), m.livesBought + ' compras (' + m.totalDrachmasSpentOnLives + ' Dracmas)', true],
-        ['Média Vídeos / Partida', m.avgVideosPerRun.toFixed(2), m.videosStarted + ' iniciados • ' + m.videosCancelled + ' cancelados', false],
-        ['Média Vidas Compradas / Partida', m.avgLivesBoughtPerRun.toFixed(2), 'Média ' + m.avgDrachmasSpentPerPlayer + ' Dracmas/jogador', false],
+        ['Vídeos +1 Vida / Jogador', m.avgVideosPerPlayer.toFixed(2), m.videosCompleted + ' comp • ' + m.videosStarted + ' inic • ' + m.videosCancelled + ' canc (' + m.videoCompletionRatePct + '%)', true],
+        ['Vídeos 2× Ouro / Jogador', (m.avgDoubleGoldVideosPerPlayer || 0).toFixed(2), (m.doubleGoldVideosCompleted || 0) + ' comp • ' + (m.doubleGoldVideosStarted || 0) + ' inic • ' + (m.doubleGoldVideosCancelled || 0) + ' canc (' + (m.doubleGoldCompletionRatePct || 0) + '%)', true],
+        ['Ouro Extra via Vídeo 2×', '+' + (m.totalDoubleGoldDrachmas || 0) + ' 🪙', (m.doubleGoldWinAdoptionPct || 0) + '% das vitórias dobradas', true],
+        ['Vidas Compradas / Jogador', m.avgLivesBoughtPerPlayer.toFixed(2), m.livesBought + ' compras (' + m.totalDrachmasSpentOnLives + ' Dracmas)', false],
         ['Conversão no Revive', m.reviveConversionPct + '%', m.revivesDeclined + ' recusas • ' + m.uniquePlayers + ' jogador(es)', false],
       ].map(([k, v, sub, hi]) =>
         '<div class="card ' + (hi ? 'highlight' : '') + '"><div class="card-label">' + k + '</div><div class="card-val">' + v + '</div><div class="card-sub">' + sub + '</div></div>'
@@ -642,9 +728,9 @@ function buildDashboardHtml(): string {
           '<tr>' +
             '<td style="font-family:monospace">' + p.deviceId + '</td>' +
             '<td class="num">' + p.runs + '</td>' +
-            '<td class="num">' + p.videosStarted + '</td>' +
-            '<td class="num wr-hi">' + p.videosCompleted + '</td>' +
-            '<td class="num wr-lo">' + p.videosCancelled + '</td>' +
+            '<td class="num"><span class="wr-hi">' + p.videosCompleted + '</span> / ' + p.videosStarted + ' / <span class="wr-lo">' + p.videosCancelled + '</span></td>' +
+            '<td class="num"><span class="wr-hi">' + (p.doubleGoldVideosCompleted || 0) + '</span> / ' + (p.doubleGoldVideosStarted || 0) + ' / <span class="wr-lo">' + (p.doubleGoldVideosCancelled || 0) + '</span></td>' +
+            '<td class="num wr-mid">+' + (p.doubleGoldDrachmasEarned || 0) + ' 🪙</td>' +
             '<td class="num wr-mid">' + p.livesBought + '</td>' +
             '<td class="num">' + p.drachmasSpent + ' 🪙</td>' +
             '<td class="num">' + p.declined + '</td>' +
@@ -660,9 +746,14 @@ function buildDashboardHtml(): string {
         revBody.innerHTML = revents.map(ev => {
           const hhmm = ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString('pt-BR') : '—';
           const watchText = ev.watchedSec != null ? ev.watchedSec.toFixed(1) + 's' : '—';
-          const moneyText = ev.action === 'life_bought'
-            ? '-' + ev.drachmasCost + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')'
-            : 'Saldo: ' + ev.drachmasBefore + ' 🪙 (custo ' + ev.drachmasCost + ')';
+          let moneyText = 'Saldo: ' + ev.drachmasBefore + ' 🪙 (custo ' + ev.drachmasCost + ')';
+          if (ev.action === 'life_bought') {
+            moneyText = '-' + ev.drachmasCost + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
+          } else if (ev.action === 'double_gold_video_completed') {
+            moneyText = '+' + (ev.drachmasBonus || 0) + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
+          } else if (ev.action === 'double_gold_video_started' || ev.action === 'double_gold_video_cancelled') {
+            moneyText = 'Bônus alvo: +' + (ev.drachmasBonus || 0) + ' 🪙';
+          }
           return '<tr>' +
             '<td>' + hhmm + '</td>' +
             '<td><strong>' + actionLabel(ev.action) + '</strong></td>' +
@@ -810,17 +901,21 @@ export function localTelemetryPlugin(): Plugin {
           req.on('end', () => {
             try {
               const parsed = JSON.parse(raw) as Partial<ReviveTelemetryRow>;
-              if (parsed.action && VALID_REVIVE_ACTIONS.has(parsed.action) && typeof parsed.stageId === 'string') {
+              const normalized = normalizeReviveRow(parsed);
+              if (normalized) {
                 fs.mkdirSync(path.dirname(reviveFilePath), { recursive: true });
-                fs.appendFileSync(reviveFilePath, `${JSON.stringify(parsed)}\n`, 'utf8');
+                fs.appendFileSync(reviveFilePath, `${JSON.stringify(normalized)}\n`, 'utf8');
+                const tag = normalized.rewardPlacement === 'double_gold' ? '2X_GOLD' : 'REVIVE';
                 const detail =
-                  parsed.action === 'life_bought'
-                    ? `-${parsed.drachmasCost ?? 0} drachmas (saldo ${parsed.drachmasAfter ?? 0})`
-                    : parsed.watchedSec != null
-                      ? `${parsed.watchedSec}s`
-                      : `saldo ${parsed.drachmasBefore ?? 0}`;
+                  normalized.action === 'life_bought'
+                    ? `-${normalized.drachmasCost} drachmas (saldo ${normalized.drachmasAfter})`
+                    : normalized.action === 'double_gold_video_completed'
+                      ? `+${normalized.drachmasBonus} drachmas (${normalized.watchedSec ?? 30}s)`
+                      : normalized.watchedSec != null
+                        ? `${normalized.watchedSec}s`
+                        : `saldo ${normalized.drachmasBefore}`;
                 console.log(
-                  `[TELEMETRY][REVIVE] ${parsed.deviceId ?? 'anon'} -> ${parsed.action} (${detail}) | stage=${parsed.stageId}`
+                  `[TELEMETRY][${tag}] ${normalized.deviceId} -> ${normalized.action} (${detail}) | stage=${normalized.stageId}`
                 );
               }
               res.statusCode = 204;

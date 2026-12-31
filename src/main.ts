@@ -3656,12 +3656,14 @@ class ArkagodApp {
           (adSpotId) => {
             startedAdSpotId = adSpotId;
             reportReviveTelemetry({
-              action: 'video_started',
+              action: 'double_gold_video_started',
+              rewardPlacement: 'double_gold',
               stageId: hud.stageId,
               worldId: hud.worldId,
               levelName: hud.levelName,
               encounterKind: hud.encounterKind,
               drachmasCost: 0,
+              drachmasBonus: baseLoot,
               drachmasBefore: balanceBefore,
               drachmasAfter: balanceBefore,
               adSpotId,
@@ -3689,12 +3691,14 @@ class ArkagodApp {
       this.bankedRunLoot = this.lastRunLoot;
       soundEngine.playEtherCollect();
       reportReviveTelemetry({
-        action: 'video_completed',
+        action: 'double_gold_video_completed',
+        rewardPlacement: 'double_gold',
         stageId: hud.stageId,
         worldId: hud.worldId,
         levelName: hud.levelName,
         encounterKind: hud.encounterKind,
         drachmasCost: 0,
+        drachmasBonus: baseLoot,
         drachmasBefore: balanceBefore,
         drachmasAfter: this.save.drachmas,
         watchedSec: result.watchedSec ?? REWARDED_AD_DURATION_SECONDS,
@@ -3705,12 +3709,14 @@ class ArkagodApp {
       });
     } else if (result.reason === 'dismissed') {
       reportReviveTelemetry({
-        action: 'video_cancelled',
+        action: 'double_gold_video_cancelled',
+        rewardPlacement: 'double_gold',
         stageId: hud.stageId,
         worldId: hud.worldId,
         levelName: hud.levelName,
         encounterKind: hud.encounterKind,
         drachmasCost: 0,
+        drachmasBonus: baseLoot,
         drachmasBefore: balanceBefore,
         drachmasAfter: this.save.drachmas,
         watchedSec: result.watchedSec ?? 0,
