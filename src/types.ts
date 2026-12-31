@@ -1310,6 +1310,28 @@ export interface ActivePoolPowerRuntime {
   ballCooldowns: Record<number, number>;
 }
 
+export interface AbyssRunRecord {
+  depthMeters: number;
+  durationSec: number;
+  bossesDefeated: number;
+  drachmasEarned: number;
+  goldMultiplier: number;
+  timestamp: string;
+}
+
+export interface AbyssStatsSummary {
+  totalRuns: number;
+  bestDepthMeters: number;
+  totalDepthMeters: number;
+  bestDurationSec: number;
+  totalDurationSec: number;
+  bestBossesInRun: number;
+  totalBossesDefeated: number;
+  bestDrachmasInRun: number;
+  totalDrachmasEarned: number;
+  recentRuns: AbyssRunRecord[];
+}
+
 export interface SaveData {
   schemaVersion: string;
   /** One-time economy migration stamp used to zero legacy test balances across all profiles */
@@ -1331,6 +1353,7 @@ export interface SaveData {
   selectedBall: BallSkinId;
   highScores: HighScoreEntry[];
   abyssBestWaveByTier?: Record<number, number>;
+  abyssStats?: AbyssStatsSummary;
   settings: GameSettings;
 }
 

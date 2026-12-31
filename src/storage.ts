@@ -1,4 +1,6 @@
 import {
+  AbyssRunRecord,
+  AbyssStatsSummary,
   BallSkinId,
   GameSettings,
   GodThemeId,
@@ -398,6 +400,23 @@ export function loadSaveData(): SaveData {
         parsed.abyssBestWaveByTier && typeof parsed.abyssBestWaveByTier === 'object'
           ? { ...parsed.abyssBestWaveByTier }
           : {},
+      abyssStats:
+        parsed.abyssStats && typeof parsed.abyssStats === 'object'
+          ? {
+              totalRuns: Math.max(0, Number(parsed.abyssStats.totalRuns) || 0),
+              bestDepthMeters: Math.max(0, Number(parsed.abyssStats.bestDepthMeters) || 0),
+              totalDepthMeters: Math.max(0, Number(parsed.abyssStats.totalDepthMeters) || 0),
+              bestDurationSec: Math.max(0, Number(parsed.abyssStats.bestDurationSec) || 0),
+              totalDurationSec: Math.max(0, Number(parsed.abyssStats.totalDurationSec) || 0),
+              bestBossesInRun: Math.max(0, Number(parsed.abyssStats.bestBossesInRun) || 0),
+              totalBossesDefeated: Math.max(0, Number(parsed.abyssStats.totalBossesDefeated) || 0),
+              bestDrachmasInRun: Math.max(0, Number(parsed.abyssStats.bestDrachmasInRun) || 0),
+              totalDrachmasEarned: Math.max(0, Number(parsed.abyssStats.totalDrachmasEarned) || 0),
+              recentRuns: Array.isArray(parsed.abyssStats.recentRuns)
+                ? parsed.abyssStats.recentRuns.slice(0, 5)
+                : [],
+            }
+          : undefined,
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings ?? {}),
@@ -624,6 +643,56 @@ export function recordAbyssBestWave(data: SaveData, tier: number, wave: number):
       ...(data.abyssBestWaveByTier ?? {}),
       [tier]: nextWave,
     },
+  };
+  saveSaveData(next);
+  return next;
+}
+
+export function recordAbyssRunSummary(
+  data: SaveData,
+  run: Omit<AbyssRunRecord, 'timestamp'>
+): SaveData {
+  const depth = Math.max(0, Math.floor(run.depthMeters));
+  const dur = Math.max(0, Math.floor(run.durationSec));
+  const bosses = Math.max(0, Math.floor(run.bossesDefeated));
+  const drachmas = Math.max(0, Math.floor(run.drachmasEarned));
+  const mult = Number.isFinite(run.goldMultiplier) ? Number(run.goldMultiplier.toFixed(2)) : 1;
+
+  const prev = data.abyssStats;
+  const prevBestDepth = Math.max(
+    prev?.bestDepthMeters ?? 0,
+    data.abyssBestWaveByTier?.[1] ?? 0
+  );
+
+  const entry: AbyssRunRecord = {
+    depthMeters: depth,
+    durationSec: dur,
+    bossesDefeated: bosses,
+    drachmasEarned: drachmas,
+    goldMultiplier: mult,
+    timestamp: new Date().toISOString(),
+  };
+
+  const nextStats: AbyssStatsSummary = {
+    totalRuns: (prev?.totalRuns ?? 0) + 1,
+    bestDepthMeters: Math.max(prevBestDepth, depth),
+    totalDepthMeters: (prev?.totalDepthMeters ?? 0) + depth,
+    bestDurationSec: Math.max(prev?.bestDurationSec ?? 0, dur),
+    totalDurationSec: (prev?.totalDurationSec ?? 0) + dur,
+    bestBossesInRun: Math.max(prev?.bestBossesInRun ?? 0, bosses),
+    totalBossesDefeated: (prev?.totalBossesDefeated ?? 0) + bosses,
+    bestDrachmasInRun: Math.max(prev?.bestDrachmasInRun ?? 0, drachmas),
+    totalDrachmasEarned: (prev?.totalDrachmasEarned ?? 0) + drachmas,
+    recentRuns: [entry, ...(prev?.recentRuns ?? [])].slice(0, 5),
+  };
+
+  const next: SaveData = {
+    ...data,
+    abyssBestWaveByTier: {
+      ...(data.abyssBestWaveByTier ?? {}),
+      1: nextStats.bestDepthMeters,
+    },
+    abyssStats: nextStats,
   };
   saveSaveData(next);
   return next;

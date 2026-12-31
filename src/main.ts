@@ -2,7 +2,6 @@ import './styles.css';
 import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import {
-  ABYSS_EXCLUSIVE_DROPS,
   ABYSS_GLOBAL_RECORD_KEY,
   buildCampaignBossPool,
   getAbyssHubLabel,
@@ -72,6 +71,7 @@ import {
   loadSaveData,
   markDomainIntroSeen,
   recordAbyssBestWave,
+  recordAbyssRunSummary,
   recordStageCompletion,
   resetProgress,
   spendDrachmas,
@@ -627,8 +627,13 @@ class ArkagodApp {
         this.lastRunLoot = lootEarned;
         this.bankUnclaimedRunLoot(lootEarned);
         if (this.lastHud?.abyssActive) {
-          const depthM = this.lastHud.abyssDepthMeters ?? 0;
-          this.save = recordAbyssBestWave(this.save, ABYSS_GLOBAL_RECORD_KEY, depthM);
+          this.save = recordAbyssRunSummary(this.save, {
+            depthMeters: this.lastHud.abyssDepthMeters ?? 0,
+            durationSec: this.lastHud.abyssElapsedSec ?? 0,
+            bossesDefeated: this.lastHud.abyssBossesDefeated ?? 0,
+            drachmasEarned: lootEarned,
+            goldMultiplier: this.lastHud.abyssGoldMultiplier ?? 1,
+          });
         }
         this.gameOverVisitsInRun += 1;
         // Abyss mode NEVER allows buying extra lives (with Drachmas or rewarded video): go straight to summary!
@@ -680,29 +685,60 @@ class ArkagodApp {
   }
 
   private renderAbyss(): void {
-    const bestDepth = getBestAbyssDepthMeters(this.save);
+    const bestDepth = Math.max(
+      getBestAbyssDepthMeters(this.save),
+      this.save.abyssStats?.bestDepthMeters ?? 0
+    );
+    const stats = this.save.abyssStats;
+    const totalRuns = stats?.totalRuns ?? 0;
+    const bestTime = this.formatDurationClock(stats?.bestDurationSec ?? 0);
+    const totalTime = this.formatDurationClock(stats?.totalDurationSec ?? 0);
+    const totalDepth = stats?.totalDepthMeters ?? bestDepth;
+    const bestBosses = stats?.bestBossesInRun ?? 0;
+    const totalBosses = stats?.totalBossesDefeated ?? 0;
+    const bestLoot = stats?.bestDrachmasInRun ?? 0;
+    const totalLoot = stats?.totalDrachmasEarned ?? 0;
+    const recentRuns = stats?.recentRuns ?? [];
+
     const pool = buildCampaignBossPool(this.save, WORLDS);
     const unlockedNames = pool.allUnlocked.map((b) => b.boss.name);
 
     const poolPillsHtml =
       unlockedNames.length > 0
         ? unlockedNames
+            .map((name) => `<span class="abyss-pool-chip">${this.escapeHtml(name)}</span>`)
+            .join('')
+        : '<span class="abyss-pool-empty">Alcance subchefes ou chefes na campanha para desbloqueá-los na piscina do Abismo.</span>';
+
+    const recentRunsHtml =
+      recentRuns.length > 0
+        ? recentRuns
             .map(
-              (name) =>
-                `<span class="abyss-pool-chip">${this.escapeHtml(name)}</span>`
+              (r, idx) => `
+              <div class="abyss-recent-row">
+                <span class="abyss-recent-rank">#${idx + 1}</span>
+                <span class="abyss-recent-main"><strong>⬇ ${r.depthMeters}m</strong> • ⏱ ${this.formatDurationClock(r.durationSec)}</span>
+                <span class="abyss-recent-meta">⚔ ${r.bossesDefeated} • ${r.goldMultiplier.toFixed(2)}x</span>
+                <span class="abyss-recent-gold">+${r.drachmasEarned.toLocaleString('pt-BR')} 🪙</span>
+              </div>
+            `
             )
             .join('')
-        : '<span class="abyss-pool-empty">Alcance subchefes ou chefes na Campanha para adicioná-los à piscina do Abismo (sem spoilers!).</span>';
+        : '<div class="abyss-recent-empty">Nenhuma descida registrada ainda. Entre no Abismo para gravar seus recordes!</div>';
 
-    const relicsHtml = ABYSS_EXCLUSIVE_DROPS.map((d) => {
-      const bonus =
-        d.specialEffect === 'cooldown_minus_25'
-          ? ' • -25% CD'
-          : d.specialEffect === 'golden_fever_8s'
-            ? ' • Febre 8s'
-            : '';
-      return `<span><strong style="color:${d.accent}">${this.escapeHtml(d.name)}</strong> (+${d.baseGold}${bonus})</span>`;
-    }).join(' · ');
+    const footerEmblemSvg = `
+      <svg viewBox="0 0 40 40" class="abyss-footer-emblem" aria-hidden="true">
+        <defs>
+          <linearGradient id="gbAbyssCtaInf" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#7DE8FF"/>
+            <stop offset="50%" stop-color="#FFF7D0"/>
+            <stop offset="100%" stop-color="#C084FC"/>
+          </linearGradient>
+        </defs>
+        <circle cx="20" cy="20" r="17" fill="#0B132B" stroke="#F3D58D" stroke-width="2"/>
+        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="url(#gbAbyssCtaInf)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
 
     this.root.innerHTML = `
       <div class="phone-shell abyss-shell">
@@ -710,58 +746,76 @@ class ArkagodApp {
           <button class="icon-btn" data-action="back">← Hub</button>
           <div class="map-topbar-center">
             <div class="map-topbar-title">ABISMO INFINITO</div>
-            <div class="map-topbar-sub">
-              Recorde <strong>${bestDepth}m</strong>
-            </div>
+            <div class="map-topbar-sub">Estatísticas & Recordes</div>
           </div>
           <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
         </div>
 
         <div class="abyss-scroll">
-          <div class="abyss-tier-card unlocked">
-            <div class="abyss-tier-head">
-              <div>
-                <div class="abyss-tier-eyebrow">ABISMO INFINITO</div>
-                <div class="abyss-tier-name">Descida Assimétrica</div>
-              </div>
-              <div class="abyss-tier-record">
-                <span>RECORDE</span>
-                <strong>${bestDepth}m</strong>
-              </div>
+          <!-- 1. Hero 2x2 Best Records Grid -->
+          <div class="abyss-stats-grid">
+            <div class="abyss-stat-tile is-primary">
+              <span class="abyss-stat-label">MELHOR DESCIDA</span>
+              <strong class="abyss-stat-value">⬇ ${bestDepth}m</strong>
+              <span class="abyss-stat-sub">Total: ${totalDepth.toLocaleString('pt-BR')}m</span>
             </div>
 
-            <div class="abyss-tier-stats">
-              <span>🧱 Brick-Bond 1x1 / 2x1 / 2x2</span>
-              <span>⚡ Pulsos Sísmicos (3:30+)</span>
-              <span>💰 +15% Ouro / Mestre</span>
+            <div class="abyss-stat-tile">
+              <span class="abyss-stat-label">MELHOR TEMPO</span>
+              <strong class="abyss-stat-value">⏱ ${bestTime}</strong>
+              <span class="abyss-stat-sub">Acumulado: ${totalTime}</span>
             </div>
 
-            <button
-              class="btn btn-primary abyss-play-btn"
-              data-start-abyss="true"
-            >
-              ⬇ DESCER NO ABISMO
-            </button>
+            <div class="abyss-stat-tile">
+              <span class="abyss-stat-label">MESTRES (RECORDE)</span>
+              <strong class="abyss-stat-value">⚔ ${bestBosses}</strong>
+              <span class="abyss-stat-sub">Abatidos: ${totalBosses}</span>
+            </div>
+
+            <div class="abyss-stat-tile">
+              <span class="abyss-stat-label">MELHOR SAQUE</span>
+              <strong class="abyss-stat-value">🪙 ${bestLoot.toLocaleString('pt-BR')}</strong>
+              <span class="abyss-stat-sub">Total: ${totalLoot.toLocaleString('pt-BR')}</span>
+            </div>
           </div>
 
+          <!-- 2. Career Totals Strip -->
+          <div class="abyss-career-strip">
+            <div><span>DESCIDAS</span><strong>${totalRuns}</strong></div>
+            <div><span>MÉDIA / DESCIDA</span><strong>${totalRuns > 0 ? Math.round(totalDepth / totalRuns) : 0}m</strong></div>
+            <div><span>MESTRES NA PISCINA</span><strong>${pool.allUnlocked.length}/${pool.totalPossible}</strong></div>
+          </div>
+
+          <!-- 3. Recent Runs History -->
           <div class="abyss-milestone-card unlocked-all">
             <div class="abyss-milestone-top">
-              <span class="abyss-milestone-tag">PISCINA DINÂMICA DE MESTRES (CAMPANHA)</span>
+              <span class="abyss-milestone-tag">ÚLTIMAS DESCIDAS</span>
+              <span class="abyss-milestone-stars">${recentRuns.length} / 5</span>
+            </div>
+            <div class="abyss-recent-list">
+              ${recentRunsHtml}
+            </div>
+          </div>
+
+          <!-- 4. Unlocked Campaign Masters Pool -->
+          <div class="abyss-milestone-card">
+            <div class="abyss-milestone-top">
+              <span class="abyss-milestone-tag">MESTRES DESBLOQUEADOS NO ABISMO</span>
               <span class="abyss-milestone-stars">${pool.allUnlocked.length} / ${pool.totalPossible}</span>
             </div>
-            <div class="abyss-milestone-sub" style="margin-bottom:8px;">
-              1º encontro aos <strong>25m</strong>, depois a cada <strong>30m–44m</strong> (65% Subchefe / 35% Chefe Final; Duplas acima de <strong>150m</strong>).
-            </div>
-            <div class="abyss-pool-chips" style="display:flex;flex-wrap:wrap;gap:6px;font-size:0.74rem;">
+            <div class="abyss-pool-chips" style="display:flex;flex-wrap:wrap;gap:6px;font-size:0.74rem;margin-top:6px;">
               ${poolPillsHtml}
             </div>
           </div>
+        </div>
 
-          <div class="abyss-rules-note">
-            <strong>Escala Contínua:</strong> 0:00–1:30 (5.5 px/s · 1.0x Ouro) → 1:30–3:30 (8.5 px/s · 1.35x) → 3:30–6:00 (12 px/s · Pulsos 18px · 1.8x) → 6:00–9:00 (15.5 px/s · Escudos · 2.4x) → 9:00+ infinito.<br/>
-            <strong>Relíquias:</strong> ${relicsHtml}.<br/>
-            <strong>Sem Revive:</strong> ao perder 3 vidas ou um bloco tocar o paddle, encerra imediatamente.
-          </div>
+        <!-- Pinned Footer CTA to Enter Abyss Directly -->
+        <div class="abyss-footer-dock">
+          <button class="abyss-footer-play-btn" data-start-abyss="true" type="button">
+            ${footerEmblemSvg}
+            <span>ENTRAR NO ABISMO</span>
+            ${footerEmblemSvg}
+          </button>
         </div>
       </div>
     `;
@@ -884,7 +938,8 @@ class ArkagodApp {
         <circle cx="20" cy="20" r="4.2" fill="#7DE8FF" opacity="0.28"/>
       </svg>
     `;
-    const abyssCardEmblemSvg = buildAbyssEmblemSvg('gbAbyssCard', 'gb-abyss-emblem-svg');
+    const abyssCardEmblemLeftSvg = buildAbyssEmblemSvg('gbAbyssCardL', 'gb-abyss-emblem-svg');
+    const abyssCardEmblemRightSvg = buildAbyssEmblemSvg('gbAbyssCardR', 'gb-abyss-emblem-svg');
     const navAbyssSvg = buildAbyssEmblemSvg('gbAbyssNav', 'gb-nav-svg');
     const navMissionsSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbScrollG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0C8"/><stop offset="100%" stop-color="#C79955"/></linearGradient></defs><rect x="7" y="5" width="14" height="18" rx="2.4" fill="url(#gbScrollG)" stroke="#7B5416" stroke-width="1.4"/><path d="M5.5 7.2h17M5.5 20.8h17" stroke="#F3D58D" stroke-width="2.4" stroke-linecap="round"/><path d="M10 11h8M10 14.2h8M10 17.4h5.5" stroke="#5A360B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
@@ -1018,9 +1073,9 @@ class ArkagodApp {
             </span>
           </button>
 
-          <!-- Abismo Infinito Prestige Card (Unified Infinity-Abyss Crest + Cosmic Vortex Panel) -->
-          <button class="gb-abyss-card ${abyssHub.unlocked ? 'is-unlocked' : ''}" data-action="open-abyss" type="button">
-            <span class="gb-abyss-emblem" aria-hidden="true">${abyssCardEmblemSvg}</span>
+          <!-- Abismo Infinito Direct-Launch Prestige Card (Symmetrical Infinity-Abyss Emblems on Both Sides, No Chest!) -->
+          <button class="gb-abyss-card ${abyssHub.unlocked ? 'is-unlocked' : ''}" data-action="play-abyss-direct" type="button">
+            <span class="gb-abyss-emblem" aria-hidden="true">${abyssCardEmblemLeftSvg}</span>
             <span class="gb-abyss-copy">
               <span class="gb-abyss-title">${this.escapeHtml(abyssHub.title)}</span>
               ${
@@ -1029,7 +1084,7 @@ class ArkagodApp {
                   : ''
               }
             </span>
-            <span class="gb-abyss-chest" aria-hidden="true">${chestSvg}</span>
+            <span class="gb-abyss-emblem" aria-hidden="true">${abyssCardEmblemRightSvg}</span>
           </button>
         </div>
 
@@ -1204,6 +1259,12 @@ class ArkagodApp {
         });
       });
     };
+
+    this.root.querySelectorAll('[data-action="play-abyss-direct"]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.startAbyssRun();
+      });
+    });
 
     this.root.querySelectorAll('[data-action="open-abyss"]').forEach((el) => {
       el.addEventListener('click', () => {
