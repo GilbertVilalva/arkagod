@@ -10,6 +10,7 @@ import {
 import {
   getMaxVideoRevivesForStage,
   REWARDED_AD_DURATION_SECONDS,
+  showRewardedDoubleLootAd,
   showRewardedExtraLifeAd,
 } from './ads';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
@@ -143,6 +144,7 @@ class ArkagodApp {
   private gameOverStage: 'revive' | 'summary' = 'revive';
   private reviveNotice: string | null = null;
   private lastStageLifeGoal: CampaignLifeGoalEvaluation | null = null;
+  private stageLootDoubledInRun = false;
   private ballPickerOpen = false;
   private adActive = false;
   private adTimerId: number | null = null;
@@ -435,6 +437,7 @@ class ArkagodApp {
     this.gameOverStage = 'revive';
     this.reviveNotice = null;
     this.lastStageLifeGoal = null;
+    this.stageLootDoubledInRun = false;
     this.ballPickerOpen = false;
     this.screen = 'playing';
     this.renderPlayScreen();
@@ -3089,51 +3092,134 @@ class ArkagodApp {
     }
 
     if (hud.status === 'level_complete' || hud.status === 'campaign_victory') {
-      const starsHtml = [1, 2, 3]
-        .map((n) => `<span style="opacity:${n <= hud.earnedStars ? 1 : 0.22}">★</span>`)
-        .join('');
+      const isBossCleared = hud.status === 'campaign_victory' || stats.fullyCompleted;
+      const isSubBossCleared = hud.encounterKind === 'sub_boss';
 
-      const isBossCleared = hud.status === 'campaign_victory';
-      const remainingTo100 = Math.max(0, stats.totalLevels - stats.completedCount);
+      const starSvg = (earned: boolean, idx: number) => `
+        <div class="vic-star ${earned ? 'earned' : 'dim'} vic-star-${idx}" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <path
+              d="M24 4.5L29.7 16.4L42.8 18.2L33.2 27.4L35.6 40.4L24 34.1L12.4 40.4L14.8 27.4L5.2 18.2L18.3 16.4L24 4.5Z"
+              fill="${earned ? 'url(#vicStarGrad)' : 'rgba(255,255,255,0.1)'}"
+              stroke="${earned ? '#fff3b8' : 'rgba(255,255,255,0.16)'}"
+              stroke-width="2.2"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+      `;
 
-      let title = 'Fase Concluída!';
-      let sub = `${this.escapeHtml(hud.levelName)} • ${stats.phasesCompleted}/100 fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} subchefes`;
-      if (stats.fullyCompleted) {
-        title = '👑 Panteão 100% Concluído!';
-        sub = 'Você venceu todas as 100 fases, os 5 subchefes e o Encontro Final!';
-      } else if (isBossCleared) {
-        title = '👑 Cume Conquistado!';
-        sub = `Panteão vencido! Restam ${remainingTo100} encontros no mapa para 100%.`;
-      } else if (hud.encounterKind === 'sub_boss') {
-        title = `⚔ ${this.escapeHtml(hud.levelName)} Vencido!`;
-        sub = `As nuvens acima se dissipam! O próximo bloco de 20 fases foi revelado.`;
-      }
+      const coinsSvg = `
+        <svg class="vic-coin-svg" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <ellipse cx="14" cy="21" rx="8.4" ry="3.1" fill="#c9851e" stroke="#5f3607" stroke-width="1.2" />
+          <path d="M5.6 17.4V21C5.6 22.8 9.4 24.1 14 24.1C18.6 24.1 22.4 22.8 22.4 21V17.4" fill="#d99726" stroke="#5f3607" stroke-width="1.2" />
+          <ellipse cx="14" cy="17.1" rx="8.4" ry="3.1" fill="#f0ba46" stroke="#75460c" stroke-width="1.2" />
+          <path d="M5.6 13.5V17.1C5.6 18.9 9.4 20.2 14 20.2C18.6 20.2 22.4 18.9 22.4 17.1V13.5" fill="#e6a732" stroke="#75460c" stroke-width="1.2" />
+          <ellipse cx="14" cy="13.2" rx="8.4" ry="3.1" fill="#f7ca59" stroke="#7a4c10" stroke-width="1.2" />
+          <path d="M5.6 9.6V13.2C5.6 15 9.4 16.3 14 16.3C18.6 16.3 22.4 15 22.4 13.2V9.6" fill="#edb23b" stroke="#7a4c10" stroke-width="1.2" />
+          <ellipse cx="14" cy="9.3" rx="8.4" ry="3.1" fill="#ffe48c" stroke="#855514" stroke-width="1.2" />
+        </svg>
+      `;
 
+      const videoSvg = `
+        <svg class="vic-video-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="8.5" width="19" height="12.5" rx="2.4" stroke="currentColor" stroke-width="1.9" fill="rgba(12,18,32,0.55)" />
+          <path d="M2.5 8.5L21.5 8.5L20.4 4.4C20.2 3.6 19.4 3.1 18.6 3.2L3.6 5.2C2.8 5.3 2.2 6.1 2.4 6.9L2.5 8.5Z" stroke="currentColor" stroke-width="1.7" fill="rgba(255,255,255,0.16)" />
+          <path d="M7.2 4.8L9.2 8.3M12.6 4.1L14.6 8.3M17.4 3.5L19.1 8.3" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10.2 12L15.6 14.8L10.2 17.6V12Z" fill="currentColor" />
+        </svg>
+      `;
+
+      const replaySvg = `
+        <svg class="vic-act-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M7.5 18a10.5 10.5 0 1 1 3.1 7.4" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" />
+          <path d="M7.5 11.2V18.6H14.9" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      `;
+
+      const nextSvg = `
+        <svg class="vic-act-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M12.5 8.5L26.8 18L12.5 27.5V8.5Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+        </svg>
+      `;
+
+      const crestGlyph = isBossCleared ? '👑' : isSubBossCleared ? '⚔' : '✦';
       const lifeGoal = this.lastStageLifeGoal;
-      const lifeBadgeHtml =
+      const lifePillHtml =
         lifeGoal && lifeGoal.lifeGoalEarned
-          ? `<span class="modal-loot-chip life-bonus">♥ +1 Vida</span>`
+          ? `<div class="vic-life-pill" aria-label="+1 Vida"><span class="vic-heart">♥</span><span>+1</span></div>`
+          : '';
+
+      const canDoubleLoot = this.lastRunLoot > 0 && !this.stageLootDoubledInRun;
+      const doubleRowHtml = canDoubleLoot
+        ? `
+          <button class="vic-double-btn" data-m="double-loot" type="button" aria-label="Assistir vídeo de ${REWARDED_AD_DURATION_SECONDS}s para dobrar Dracmas">
+            <span class="vic-double-left">
+              ${videoSvg}
+              <span class="vic-double-x2">2×</span>
+            </span>
+            <span class="vic-double-amount">
+              ${coinsSvg}
+              <span>+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+            </span>
+            <span class="vic-double-sec">${REWARDED_AD_DURATION_SECONDS}s</span>
+          </button>
+        `
+        : this.stageLootDoubledInRun
+          ? `<div class="vic-doubled-badge" aria-label="Recompensa dobrada">✓ 2×</div>`
           : '';
 
       modalSlot.innerHTML = `
-        <div class="modal-backdrop" data-modal="complete">
-          <div class="modal-card">
-            <h3 class="modal-title">${title}</h3>
-            <p class="modal-sub">${sub}</p>
-            <div class="modal-stars">${starsHtml}</div>
-            <div class="modal-loot-row">
-              <span class="modal-loot-chip gold">💰 +${this.lastRunLoot.toLocaleString('pt-BR')} Dracmas na Sacola</span>
-              ${lifeBadgeHtml}
+        <div class="modal-backdrop vic-backdrop" data-modal="complete">
+          <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+            <defs>
+              <linearGradient id="vicStarGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fff4ad" />
+                <stop offset="55%" stop-color="#f5c542" />
+                <stop offset="100%" stop-color="#d48814" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <div class="modal-card vic-card ${isBossCleared ? 'vic-boss' : ''}">
+            <div class="vic-sunburst" aria-hidden="true"></div>
+            <div class="vic-crest ${isBossCleared ? 'boss' : isSubBossCleared ? 'sub' : 'phase'}" aria-hidden="true">
+              <span>${crestGlyph}</span>
             </div>
 
-            <div class="modal-actions">
-              <button class="btn btn-primary" data-m="levels">Voltar ao Mapa de Fases</button>
-              <button class="btn btn-secondary" data-m="replay">Jogar Fase Novamente</button>
+            <div class="vic-stars-arc" aria-label="${hud.earnedStars} de 3 estrelas">
+              ${starSvg(hud.earnedStars >= 1, 1)}
+              ${starSvg(hud.earnedStars >= 2, 2)}
+              ${starSvg(hud.earnedStars >= 3, 3)}
+            </div>
+
+            <div class="vic-reward-showcase">
+              <div class="vic-loot-pill ${this.stageLootDoubledInRun ? 'doubled' : ''}">
+                ${coinsSvg}
+                <span class="vic-loot-num">+${this.lastRunLoot.toLocaleString('pt-BR')}</span>
+                ${this.stageLootDoubledInRun ? '<span class="vic-x2-tag">2×</span>' : ''}
+              </div>
+              ${lifePillHtml}
+            </div>
+
+            ${doubleRowHtml}
+
+            <div class="vic-icon-actions">
+              <button class="vic-ico-btn vic-replay-btn" data-m="replay" type="button" aria-label="Jogar novamente" title="Repetir">
+                ${replaySvg}
+              </button>
+              <button class="vic-ico-btn vic-next-btn" data-m="levels" type="button" aria-label="Continuar" title="Continuar">
+                ${nextSvg}
+              </button>
             </div>
           </div>
         </div>
       `;
 
+      modalSlot.querySelector('[data-m="double-loot"]')?.addEventListener('click', () => {
+        if (this.adActive || this.stageLootDoubledInRun || this.lastRunLoot <= 0) return;
+        soundEngine.playUiClick();
+        this.handleWatchVideoForDoubleLoot(hud);
+      });
       modalSlot.querySelector('[data-m="levels"]')?.addEventListener('click', () => {
         this.leaveGameTo('levels');
       });
@@ -3545,13 +3631,107 @@ class ArkagodApp {
     }
   }
 
+  private async handleWatchVideoForDoubleLoot(hud: HudSnapshot): Promise<void> {
+    if (hud.abyssActive || this.stageLootDoubledInRun || this.lastRunLoot <= 0) return;
+    this.adActive = true;
+    const prevSound = this.save.settings.soundEnabled;
+    const prevMusic = this.save.settings.musicEnabled;
+    const baseLoot = this.lastRunLoot;
+    const balanceBefore = this.save.drachmas;
+    let startedAdSpotId: string | undefined;
+
+    const result = await showRewardedDoubleLootAd({
+      onBeforeAd: () => {
+        soundEngine.configure(false, false);
+      },
+      onAfterAd: () => {
+        this.clearActiveAdTimer();
+        soundEngine.configure(prevSound, prevMusic);
+      },
+      mountSimulatedOverlay: ({ durationSeconds, onComplete, onCancel }) => {
+        this.renderSimulatedVideoAd(
+          durationSeconds,
+          1,
+          !prevSound,
+          (adSpotId) => {
+            startedAdSpotId = adSpotId;
+            reportReviveTelemetry({
+              action: 'video_started',
+              stageId: hud.stageId,
+              worldId: hud.worldId,
+              levelName: hud.levelName,
+              encounterKind: hud.encounterKind,
+              drachmasCost: 0,
+              drachmasBefore: balanceBefore,
+              drachmasAfter: balanceBefore,
+              adSpotId,
+              videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+              boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+              gameOverVisit: 0,
+            });
+          },
+          onComplete,
+          onCancel,
+          {
+            rewardLabel: `2× (+${baseLoot.toLocaleString('pt-BR')} 💰)`,
+            claimButtonLabel: `2× (+${baseLoot.toLocaleString('pt-BR')})`,
+          }
+        );
+      },
+    });
+
+    if (this.screen !== 'playing') return;
+
+    if (result.rewarded) {
+      this.stageLootDoubledInRun = true;
+      this.save = addTreasuryLoot(this.save, baseLoot);
+      this.lastRunLoot = baseLoot * 2;
+      this.bankedRunLoot = this.lastRunLoot;
+      soundEngine.playEtherCollect();
+      reportReviveTelemetry({
+        action: 'video_completed',
+        stageId: hud.stageId,
+        worldId: hud.worldId,
+        levelName: hud.levelName,
+        encounterKind: hud.encounterKind,
+        drachmasCost: 0,
+        drachmasBefore: balanceBefore,
+        drachmasAfter: this.save.drachmas,
+        watchedSec: result.watchedSec ?? REWARDED_AD_DURATION_SECONDS,
+        adSpotId: result.adSpotId ?? startedAdSpotId,
+        videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+        boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+        gameOverVisit: 0,
+      });
+    } else if (result.reason === 'dismissed') {
+      reportReviveTelemetry({
+        action: 'video_cancelled',
+        stageId: hud.stageId,
+        worldId: hud.worldId,
+        levelName: hud.levelName,
+        encounterKind: hud.encounterKind,
+        drachmasCost: 0,
+        drachmasBefore: balanceBefore,
+        drachmasAfter: this.save.drachmas,
+        watchedSec: result.watchedSec ?? 0,
+        adSpotId: result.adSpotId ?? startedAdSpotId,
+        videoRevivesUsedInRun: this.videoRevivesUsedInRun,
+        boughtLivesUsedInRun: this.boughtLivesUsedInRun,
+        gameOverVisit: 0,
+      });
+    }
+
+    this.renderModalOverlay(this.lastHud ?? hud);
+  }
+
   private renderSimulatedVideoAd(
     durationSeconds: number,
     maxVideoRevives: number,
     initialMuted: boolean,
     onStart: (adSpotId: string) => void,
     onComplete: (meta?: { watchedSec?: number; adSpotId?: string }) => void,
-    onCancel: (meta?: { watchedSec?: number; adSpotId?: string }) => void
+    onCancel: (meta?: { watchedSec?: number; adSpotId?: string }) => void,
+    customLabels?: { rewardLabel?: string; claimButtonLabel?: string }
   ): void {
     const modalSlot = this.root.querySelector<HTMLElement>('#modal-slot');
     if (!modalSlot) {
@@ -3569,6 +3749,8 @@ class ArkagodApp {
       durationSeconds,
       maxVideoRevives,
       initialMuted,
+      rewardLabel: customLabels?.rewardLabel,
+      claimButtonLabel: customLabels?.claimButtonLabel,
       onStart,
       onComplete: (meta) => {
         this.adPocCleanup = null;

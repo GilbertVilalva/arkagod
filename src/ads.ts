@@ -169,3 +169,77 @@ export function showRewardedExtraLifeAd(
     });
   });
 }
+
+/**
+ * Rewarded 30-second video ad placement to double stage Drachmas collected on victory.
+ */
+export function showRewardedDoubleLootAd(hooks: RewardedAdHooks): Promise<RewardedAdResult> {
+  if (isAdSenseConfigured() && window.adBreak) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (result: RewardedAdResult) => {
+        if (settled) return;
+        settled = true;
+        hooks.onAfterAd?.();
+        resolve(result);
+      };
+
+      try {
+        window.adBreak!({
+          type: 'reward',
+          name: 'double_stage_loot_30s',
+          beforeAd: () => hooks.onBeforeAd?.(),
+          afterAd: () => hooks.onAfterAd?.(),
+          beforeReward: (showAdFn) => {
+            showAdFn();
+          },
+          adViewed: () => {
+            finish({ rewarded: true, provider: 'adsense' });
+          },
+          adDismissed: () => {
+            finish({ rewarded: false, reason: 'dismissed', provider: 'adsense' });
+          },
+          adBreakDone: (info) => {
+            if (!settled && info.breakStatus !== 'viewed') {
+              finish({ rewarded: false, reason: 'unavailable', provider: 'adsense' });
+            }
+          },
+        });
+      } catch {
+        finish({ rewarded: false, reason: 'unavailable', provider: 'adsense' });
+      }
+    });
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    hooks.onBeforeAd?.();
+
+    hooks.mountSimulatedOverlay({
+      durationSeconds: REWARDED_AD_DURATION_SECONDS,
+      onComplete: (meta) => {
+        if (settled) return;
+        settled = true;
+        hooks.onAfterAd?.();
+        resolve({
+          rewarded: true,
+          provider: 'simulated',
+          watchedSec: meta?.watchedSec ?? REWARDED_AD_DURATION_SECONDS,
+          adSpotId: meta?.adSpotId,
+        });
+      },
+      onCancel: (meta) => {
+        if (settled) return;
+        settled = true;
+        hooks.onAfterAd?.();
+        resolve({
+          rewarded: false,
+          reason: 'dismissed',
+          provider: 'simulated',
+          watchedSec: meta?.watchedSec,
+          adSpotId: meta?.adSpotId,
+        });
+      },
+    });
+  });
+}

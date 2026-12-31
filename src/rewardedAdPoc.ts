@@ -20,6 +20,10 @@ export interface RewardedAdPocOptions {
   durationSeconds: number;
   maxVideoRevives: number;
   initialMuted: boolean;
+  /** Optional reward label shown in confirm/claim UI (defaults to '♥ +1 Vida') */
+  rewardLabel?: string;
+  /** Optional claim button text (defaults to 'RESGATAR +1 VIDA E CONTINUAR') */
+  claimButtonLabel?: string;
   onStart?: (adSpotId: string) => void;
   onComplete: (meta: RewardedAdPocMeta) => void;
   onCancel: (meta: RewardedAdPocMeta) => void;
@@ -231,6 +235,9 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
     }, intervalMs);
   };
 
+  const rewardLabelText = options.rewardLabel ?? '♥ +1 Vida';
+  const claimButtonText = options.claimButtonLabel ?? 'RESGATAR +1 VIDA E CONTINUAR';
+
   container.innerHTML = `
     <div class="ad-overlay ad-poc-shell" data-modal="rewarded-ad" data-spot="${spot.id}">
       <div class="ad-poc-topbar">
@@ -249,8 +256,8 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
       <div class="ad-poc-video-stage">
         <canvas id="ad-poc-canvas" class="ad-poc-canvas" width="360" height="520"></canvas>
         <div class="ad-poc-reward-banner hidden" id="ad-reward-banner">
-          <div class="ad-poc-reward-title">♥ RECOMPENSA LIBERADA!</div>
-          <button class="ad-poc-claim-btn" id="ad-claim-btn" type="button">RESGATAR +1 VIDA E CONTINUAR</button>
+          <div class="ad-poc-reward-title">★ ${rewardLabelText}</div>
+          <button class="ad-poc-claim-btn" id="ad-claim-btn" type="button">${claimButtonText}</button>
         </div>
         <div class="ad-poc-toast hidden" id="ad-poc-toast">Prévia de anúncio POC — nenhuma loja externa aberta.</div>
       </div>
@@ -276,11 +283,11 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
         <div class="ad-poc-confirm-card">
           <div class="ad-poc-confirm-title">Fechar anúncio agora?</div>
           <p class="ad-poc-confirm-text">
-            Faltam <strong id="ad-confirm-rem">${durationSeconds}s</strong>. Se sair antes do final, você perderá a recompensa de <strong>♥ +1 Vida</strong>.
+            Faltam <strong id="ad-confirm-rem">${durationSeconds}s</strong>. Se sair antes do final, você perderá a recompensa de <strong>${rewardLabelText}</strong>.
           </p>
           <div class="ad-poc-confirm-actions">
             <button class="ad-poc-confirm-stay" id="ad-confirm-stay" type="button">Continuar Assistindo</button>
-            <button class="ad-poc-confirm-leave" id="ad-confirm-leave" type="button">Sair sem Vida</button>
+            <button class="ad-poc-confirm-leave" id="ad-confirm-leave" type="button">Sair sem Recompensa</button>
           </div>
         </div>
       </div>
