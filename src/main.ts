@@ -17,6 +17,16 @@ import {
   renderReviveModalMarkup,
   renderVictoryModalMarkup,
 } from './endCycleModals';
+import {
+  buildAbyssEmblemSvg,
+  computeUnlockedPantheonsStarsSummary,
+  getActiveBottomNavTab,
+  renderPersistentBottomNavMarkup,
+  renderPersistentHeaderMarkup,
+  renderPlayerProfileCardMarkup,
+  renderPlayerProfileModalMarkup,
+  type BottomNavTabId,
+} from './hubShell';
 import { renderHubLivesWidgetMarkup } from './livesRegen';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
 import { reportReviveTelemetry } from './telemetry';
@@ -119,7 +129,10 @@ class ArkagodApp {
   private selectedShopDetailId: string | null = null;
   private engine: ArkagodEngine | null = null;
   private homeFx: HomeAtmosphere | null = null;
-  private hubChestTimerId: number | null = null;
+  private livesRegenTimerId: number | null = null;
+  private lastLivesWidgetHtml = '';
+  private missionsModalOpen = false;
+  private profileModalOpen = false;
   private mapClouds: MapCloudGateController | null = null;
   private stopCloudTransition: (() => void) | null = null;
   private pendingCloudTransitionStageId: string | null = null;
@@ -173,6 +186,7 @@ class ArkagodApp {
     this.selectedStageId = getMostAdvancedPlayableStageId(this.save, initialWorld);
     this.applySettings();
     this.setupNativeIntegrations();
+    this.startPersistentLivesLoop();
 
     let launchedDevStage = false;
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
@@ -308,11 +322,13 @@ class ArkagodApp {
         return;
       } else if (this.dialogueOpen) {
         this.finishDialogueOverlay();
+      } else if (this.missionsModalOpen || this.profileModalOpen) {
+        this.closeShellModal();
       } else if (this.screen === 'playing' && this.engine) {
         if (this.lastHud?.status === 'playing') {
           this.engine.setPaused(true);
         } else {
-          this.leaveGameTo('levels');
+          this.leaveGameTo(this.lastHud?.abyssActive ? 'abyss' : 'levels');
         }
       } else if (this.screen !== 'menu') {
         this.navigate('menu');
@@ -336,24 +352,292 @@ class ArkagodApp {
     });
   }
 
+  /**
+   * Single persistent 1s regen & chest ticker that NEVER unmounts while navigating
+   * between Hub screens (Loja, Heróis, Batalha, Mapa, Abismo, Missões, Opções).
+   */
+  private startPersistentLivesLoop(): void {
+    if (this.livesRegenTimerId !== null) return;
+    this.livesRegenTimerId = window.setInterval(() => {
+      if (this.screen === 'playing') return;
+      this.refreshCampaignLivesRegen();
+      if (this.screen === 'menu') {
+        this.refreshPeriodicChestUi();
+      }
+    }, 1000);
+  }
+
   private refreshCampaignLivesRegen(): void {
     const { save, snapshot } = syncCampaignLivesRegen(this.save);
     this.save = save;
-    if (this.screen !== 'menu') return;
+    if (this.screen === 'playing') return;
     const existing = this.root.querySelector<HTMLElement>('#gb-hub-lives-widget');
-    if (existing) {
-      existing.outerHTML = renderHubLivesWidgetMarkup(snapshot);
+    if (!existing) return;
+    const nextHtml = renderHubLivesWidgetMarkup(snapshot);
+    if (nextHtml !== this.lastLivesWidgetHtml) {
+      this.lastLivesWidgetHtml = nextHtml;
+      existing.outerHTML = nextHtml;
     }
+  }
+
+  private refreshPeriodicChestUi(): void {
+    const pillEl = this.root.querySelector('#gb-periodic-timer');
+    const btnEl = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
+    if (!pillEl || !btnEl) return;
+    const st = getPeriodicChestState();
+    pillEl.textContent = st.label;
+    if (st.ready && !btnEl.classList.contains('is-ready')) {
+      btnEl.classList.remove('is-cooldown');
+      btnEl.classList.add('is-ready');
+      const ring = btnEl.querySelector('.gb-periodic-ring');
+      if (ring && !ring.querySelector('.gb-periodic-glow')) {
+        const glow = document.createElement('span');
+        glow.className = 'gb-periodic-glow';
+        glow.setAttribute('aria-hidden', 'true');
+        ring.prepend(glow);
+      }
+    }
+  }
+
+  private getCurrentHubBadges(): ReturnType<typeof computeHubNotificationBadges> {
+    const viewedWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+    const unlockedViewed = viewedWorld.playable && isWorldUnlocked(this.save, viewedWorld, WORLDS);
+    const refWorld = unlockedViewed
+      ? viewedWorld
+      : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+    const refStats = getWorldStats(this.save, refWorld);
+    const totalSubsInRef = refWorld.blocks.filter((b) => Boolean(b.subBoss)).length;
+    const chestState = getPeriodicChestState();
+    return computeHubNotificationBadges(this.save, refStats, totalSubsInRef, chestState.ready);
+  }
+
+  /**
+   * Ensures the persistent Hub App Shell (Top Header + Screen Viewport + Persistent Bottom Nav + Global Modal Slot)
+   * is mounted once and reused across ALL non-playing screens without tearing down the lives timer or bottom nav!
+   */
+  private ensureHubShell(): HTMLElement {
+    let viewport = this.root.querySelector<HTMLElement>('#gb-shell-viewport');
+    if (viewport && this.root.querySelector('#gb-app-shell')) {
+      this.syncPersistentShellBars();
+      return viewport;
+    }
+
+    const { save: syncedSave, snapshot: livesSnap } = syncCampaignLivesRegen(this.save);
+    this.save = syncedSave;
+    this.lastLivesWidgetHtml = renderHubLivesWidgetMarkup(livesSnap);
+    const activeTab = getActiveBottomNavTab(this.screen, this.missionsModalOpen);
+    const badges = this.getCurrentHubBadges();
+
+    this.root.innerHTML = `
+      <div class="phone-shell gb-app-shell" id="gb-app-shell">
+        ${renderPersistentHeaderMarkup(livesSnap, this.save.drachmas)}
+        <main class="gb-shell-viewport" id="gb-shell-viewport"></main>
+        ${renderPersistentBottomNavMarkup(activeTab, badges)}
+        <div id="gb-shell-modal-slot"></div>
+      </div>
+    `;
+
+    this.bindPersistentShellControls();
+    viewport = this.root.querySelector<HTMLElement>('#gb-shell-viewport');
+    return viewport!;
+  }
+
+  private bindPersistentShellControls(): void {
+    const shell = this.root.querySelector<HTMLElement>('#gb-app-shell');
+    if (!shell) return;
+
+    shell.querySelector<HTMLButtonElement>('[data-shell-nav="shop"]')?.addEventListener('click', () => {
+      this.closeShellModal(false);
+      if (this.screen !== 'shop') {
+        this.navigate('shop');
+      } else {
+        this.syncPersistentShellBars();
+      }
+    });
+
+    shell.querySelectorAll<HTMLButtonElement>('[data-shell-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.shellTab as BottomNavTabId | undefined;
+        if (!tab) return;
+        this.handleBottomNavTabClick(tab);
+      });
+    });
+  }
+
+  private handleBottomNavTabClick(tab: BottomNavTabId): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+
+    if (tab === 'missions') {
+      if (this.missionsModalOpen) {
+        this.closeShellModal();
+      } else {
+        this.openMissionsModal();
+      }
+      return;
+    }
+
+    this.closeShellModal(false);
+
+    if (tab === 'shop') {
+      if (this.screen !== 'shop') {
+        this.selectedShopDetailId = null;
+        this.navigate('shop');
+      } else {
+        this.syncPersistentShellBars();
+      }
+      return;
+    }
+
+    if (tab === 'ranking') {
+      if (this.screen !== 'ranking') {
+        this.navigate('ranking');
+      } else {
+        this.syncPersistentShellBars();
+      }
+      return;
+    }
+
+    if (tab === 'abyss') {
+      if (this.screen !== 'abyss') {
+        this.navigate('abyss');
+      } else {
+        this.syncPersistentShellBars();
+      }
+      return;
+    }
+
+    // tab === 'battle':
+    // - From any other screen (Loja, Heróis, Abismo, Mapa, Opções) -> returns cleanly to the Hub ('menu').
+    // - Already on Hub ('menu') -> enters the viewed/most-advanced unlocked Pantheon map at its frontier stage!
+    if (this.screen !== 'menu') {
+      this.navigate('menu');
+    } else {
+      const viewedWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+      const canEnterViewed = viewedWorld.playable && isWorldUnlocked(this.save, viewedWorld, WORLDS);
+      const targetWorld = canEnterViewed
+        ? viewedWorld
+        : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+      this.enterPantheonAtFrontier(targetWorld);
+    }
+  }
+
+  private syncPersistentShellBars(): void {
+    if (this.screen === 'playing') return;
+    const shell = this.root.querySelector<HTMLElement>('#gb-app-shell');
+    if (!shell) return;
+
+    this.refreshCampaignLivesRegen();
+
+    const drachmaEl = shell.querySelector<HTMLElement>('#gb-top-drachmas');
+    if (drachmaEl) {
+      drachmaEl.textContent = Math.max(0, Math.floor(this.save.drachmas)).toLocaleString('pt-BR');
+    }
+
+    const activeTab = getActiveBottomNavTab(this.screen, this.missionsModalOpen);
+    shell.querySelectorAll<HTMLButtonElement>('[data-shell-tab]').forEach((btn) => {
+      const isActive = btn.dataset.shellTab === activeTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-current', isActive ? 'page' : 'false');
+    });
+
+    const badges = this.getCurrentHubBadges();
+    const updateBadge = (selector: string, count: number) => {
+      const el = shell.querySelector<HTMLElement>(selector);
+      if (!el) return;
+      const txt = formatBadgeCount(count);
+      el.textContent = txt;
+      el.classList.toggle('is-empty', !txt);
+      if (txt) {
+        el.setAttribute('aria-label', `${count} novidades`);
+        el.removeAttribute('aria-hidden');
+      } else {
+        el.removeAttribute('aria-label');
+        el.setAttribute('aria-hidden', 'true');
+      }
+    };
+    updateBadge('#gb-nav-badge-heroes', badges.heroes);
+    updateBadge('#gb-nav-badge-missions', badges.missions);
+  }
+
+  private closeShellModal(syncBars = true): void {
+    this.missionsModalOpen = false;
+    this.profileModalOpen = false;
+    const slot = this.root.querySelector<HTMLElement>('#gb-shell-modal-slot');
+    if (slot) slot.innerHTML = '';
+    if (syncBars) this.syncPersistentShellBars();
+  }
+
+  private openShellInfoModal(title: string, bodyHtml: string, isMissions = false): void {
+    const slot = this.root.querySelector<HTMLElement>('#gb-shell-modal-slot');
+    if (!slot) return;
+    this.missionsModalOpen = isMissions;
+    this.profileModalOpen = false;
+    slot.innerHTML = `
+      <div class="modal-backdrop" data-shell-modal-close>
+        <div class="modal-card gb-info-modal">
+          <h3 class="modal-title">${title}</h3>
+          <div class="gb-info-modal-body">${bodyHtml}</div>
+          <div class="modal-actions">
+            <button class="btn btn-primary" data-shell-modal-close type="button">Fechar</button>
+          </div>
+        </div>
+      </div>
+    `;
+    slot.querySelectorAll('[data-shell-modal-close]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        if (ev.target === el || (el as HTMLElement).tagName === 'BUTTON') {
+          this.closeShellModal();
+        }
+      });
+    });
+    this.syncPersistentShellBars();
+  }
+
+  private openMissionsModal(): void {
+    const viewedWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+    const canEnterViewed = viewedWorld.playable && isWorldUnlocked(this.save, viewedWorld, WORLDS);
+    const refWorld = canEnterViewed
+      ? viewedWorld
+      : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
+    const refStats = getWorldStats(this.save, refWorld);
+    const totalPhasesInRef = getWorldPhaseCount(refWorld);
+    const totalSubs = refWorld.blocks.filter((b) => Boolean(b.subBoss)).length;
+    this.openShellInfoModal(
+      `📜 Missões • ${this.escapeHtml(refWorld.shortName)}`,
+      `<div class="gb-mission-list">
+        <div class="gb-mission-row"><span>Concluir Fases do Panteão</span><strong>${refStats.phasesCompleted} / ${totalPhasesInRef}</strong></div>
+        <div class="gb-mission-row"><span>Derrotar Subchefes</span><strong>${refStats.subBossesDefeated} / ${totalSubs}</strong></div>
+        <div class="gb-mission-row"><span>Conquistar Estrelas</span><strong>${refStats.totalStars} ★</strong></div>
+        <div class="gb-mission-row"><span>Derrotar Chefe Final</span><strong>${refStats.bossDefeated ? '✓ Concluído' : 'Pendente'}</strong></div>
+      </div>`,
+      true
+    );
+  }
+
+  private openPlayerProfileModal(): void {
+    soundEngine.unlock();
+    soundEngine.playUiClick();
+    const slot = this.root.querySelector<HTMLElement>('#gb-shell-modal-slot');
+    if (!slot) return;
+    this.missionsModalOpen = false;
+    this.profileModalOpen = true;
+    const summary = computeUnlockedPantheonsStarsSummary(this.save, WORLDS);
+    slot.innerHTML = renderPlayerProfileModalMarkup(summary, this.save.drachmas);
+    slot.querySelectorAll('[data-shell-modal-close]').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        if (ev.target === el || (el as HTMLElement).tagName === 'BUTTON') {
+          this.closeShellModal();
+        }
+      });
+    });
+    this.syncPersistentShellBars();
   }
 
   private stopHomeFx(): void {
     if (this.homeFx) {
       this.homeFx.destroy();
       this.homeFx = null;
-    }
-    if (this.hubChestTimerId !== null) {
-      window.clearInterval(this.hubChestTimerId);
-      this.hubChestTimerId = null;
     }
   }
 
@@ -406,6 +690,7 @@ class ArkagodApp {
     this.stopHomeFx();
     this.stopMapClouds();
     this.clearActiveAdTimer();
+    this.closeShellModal(false);
     if (this.engine) {
       this.engine.destroy();
       this.engine = null;
@@ -420,6 +705,9 @@ class ArkagodApp {
     this.stopHomeFx();
     this.stopMapClouds();
     this.clearActiveAdTimer();
+    this.missionsModalOpen = false;
+    this.profileModalOpen = false;
+    this.lastLivesWidgetHtml = '';
     if (this.engine) {
       this.engine.destroy();
       this.engine = null;
@@ -800,15 +1088,14 @@ class ArkagodApp {
       </svg>
     `;
 
-    this.root.innerHTML = `
-      <div class="phone-shell abyss-shell">
-        <div class="map-topbar">
-          <button class="icon-btn" data-action="back">← Hub</button>
+    const viewport = this.ensureHubShell();
+    viewport.innerHTML = `
+      <div class="abyss-shell abyss-view">
+        <div class="map-topbar is-centered">
           <div class="map-topbar-center">
             <div class="map-topbar-title">ABISMO INFINITO</div>
             <div class="map-topbar-sub">Estatísticas & Recordes</div>
           </div>
-          <span class="cr-pill cr-pill-gold">💰 <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong></span>
         </div>
 
         <div class="abyss-scroll">
@@ -869,7 +1156,7 @@ class ArkagodApp {
           </div>
         </div>
 
-        <!-- Pinned Footer CTA to Enter Abyss Directly -->
+        <!-- Pinned Footer CTA to Enter Abyss Directly (sits cleanly above persistent bottom nav) -->
         <div class="abyss-footer-dock">
           <button class="abyss-footer-play-btn" data-start-abyss="true" type="button">
             ${footerEmblemSvg}
@@ -880,11 +1167,7 @@ class ArkagodApp {
       </div>
     `;
 
-    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      this.navigate('menu');
-    });
-
-    this.root.querySelector('[data-start-abyss]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-start-abyss]')?.addEventListener('click', () => {
       this.startAbyssRun();
     });
   }
@@ -897,31 +1180,17 @@ class ArkagodApp {
     this.navigate('levels');
   }
 
-  // GodBreaker — Destruidor de Deuses Home Screen
+  // GodBreaker — Destruidor de Deuses Home Screen (inside persistent Hub shell)
   private renderMenu(): void {
     this.stopHomeFx();
-    const { save: syncedSave, snapshot: livesSnap } = syncCampaignLivesRegen(this.save);
-    this.save = syncedSave;
+    const viewport = this.ensureHubShell();
     const world = WORLDS[this.carouselIndex] ?? WORLDS[0];
     const unlockStatus = getPantheonUnlockStatus(this.save, world, WORLDS);
     const unlockedWorld = unlockStatus.unlocked;
     const canEnter = world.playable && unlockedWorld;
 
     const worldStats = getWorldStats(this.save, world);
-    let globalStars = 0;
-    let totalClearedPhases = 0;
-    let totalSubBossesDefeated = 0;
-    let maxUnlockedStars = 0;
-    for (const w of WORLDS) {
-      const st = getWorldStats(this.save, w);
-      globalStars += st.totalStars;
-      totalClearedPhases += st.phasesCompleted;
-      totalSubBossesDefeated += st.subBossesDefeated;
-      if (w.playable && isWorldUnlocked(this.save, w, WORLDS)) {
-        maxUnlockedStars += st.totalLevels * 3;
-      }
-    }
-    const playerRank = 1 + Math.floor(totalClearedPhases / 5) + totalSubBossesDefeated;
+    const profileSummary = computeUnlockedPantheonsStarsSummary(this.save, WORLDS);
     const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
     const pantheonRoman = romanNumerals[Math.max(0, (world.order || 1) - 1)] ?? String(world.order || 1);
 
@@ -947,72 +1216,20 @@ class ArkagodApp {
 
     const abyssHub = getAbyssHubLabel(this.save, WORLDS);
     const chestState = getPeriodicChestState();
-    const refWorldForBadges = canEnter
-      ? world
-      : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
-    const refStatsForBadges = getWorldStats(this.save, refWorldForBadges);
-    const totalSubsInRef = refWorldForBadges.blocks.filter((b) => Boolean(b.subBoss)).length;
-    const navBadges = computeHubNotificationBadges(
-      this.save,
-      refStatsForBadges,
-      totalSubsInRef,
-      chestState.ready
-    );
 
     const topColor = unlockedWorld ? world.theme.bgTop : '#050914';
     const midColor = unlockedWorld ? world.theme.bgHex : '#0B132B';
     const botColor = unlockedWorld ? world.theme.bgBottom : '#060B18';
     const accentColor = unlockedWorld ? world.theme.accent : '#64748B';
 
-    const coinSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><radialGradient id="gbCoinG" cx="34%" cy="28%" r="72%"><stop offset="0%" stop-color="#FFF9CC"/><stop offset="52%" stop-color="#F3D58D"/><stop offset="82%" stop-color="#C9A24D"/><stop offset="100%" stop-color="#7B5416"/></radialGradient></defs><circle cx="14" cy="14" r="12" fill="url(#gbCoinG)" stroke="#FFF0B8" stroke-width="1.5"/><circle cx="14" cy="14" r="8.2" fill="none" stroke="rgba(104,58,8,0.68)" stroke-width="1.5"/><path d="M14 9.5v9M11.2 12.2c0-1.1 1.2-1.9 2.8-1.9s2.8.8 2.8 1.9-1.2 1.8-2.8 1.8-2.8.8-2.8 1.9 1.2 1.9 2.8 1.9 2.8-.8 2.8-1.9" fill="none" stroke="#6E3E07" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-    const starSvg = `<svg viewBox="0 0 28 28" class="gb-ico-svg" aria-hidden="true"><defs><linearGradient id="gbStarG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF9C4"/><stop offset="52%" stop-color="#F5C542"/><stop offset="100%" stop-color="#9E5E0B"/></linearGradient></defs><path d="M14 2.2l3.5 7.1 7.8 1.1-5.6 5.5 1.3 7.7L14 20l-7 3.6 1.3-7.7-5.6-5.5 7.8-1.1z" fill="url(#gbStarG)" stroke="#FFF3BF" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
     const trophySvg = `<svg viewBox="0 0 40 40" class="gb-trophy-svg" aria-hidden="true"><defs><linearGradient id="gbTrophyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF7C8"/><stop offset="50%" stop-color="#E6B344"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M8.5 29.5C5.2 25.4 4.8 18.6 7.5 13M31.5 29.5c3.3-4.1 3.7-10.9 1-16.5" fill="none" stroke="#D9AD52" stroke-width="2" stroke-linecap="round"/><path d="M13 8.5h14v7.5a7 7 0 0 1-14 0V8.5z" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.3"/><path d="M13 10.5H9.4c0 4 1.5 6.1 4 6.6M27 10.5h3.6c0 4-1.5 6.1-4 6.6" fill="none" stroke="#F3D58D" stroke-width="2" stroke-linecap="round"/><rect x="17.5" y="23" width="5" height="5" fill="#C98A22"/><rect x="13" y="28" width="14" height="4" rx="1.6" fill="url(#gbTrophyG)" stroke="#FFF2BD" stroke-width="1.1"/></svg>`;
     const chestSvg = `<svg viewBox="0 0 48 42" class="gb-chest-svg" aria-hidden="true"><defs><linearGradient id="gbChestWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#C0762E"/><stop offset="55%" stop-color="#7B4113"/><stop offset="100%" stop-color="#472107"/></linearGradient><linearGradient id="gbChestGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF6BA"/><stop offset="52%" stop-color="#E7B343"/><stop offset="100%" stop-color="#8A520B"/></linearGradient></defs><path d="M6 15l4.5-9h27l4.5 9H6z" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4" stroke-linejoin="round"/><rect x="6" y="15" width="36" height="21" rx="3.2" fill="url(#gbChestWood)" stroke="url(#gbChestGold)" stroke-width="2.4"/><ellipse cx="24" cy="16" rx="12" ry="3.8" fill="#FFE87A" opacity="0.92"/><rect x="6" y="15" width="36" height="4" fill="url(#gbChestGold)"/><rect x="13" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="31.8" y="7" width="3.2" height="28" fill="url(#gbChestGold)" opacity="0.88"/><rect x="20.5" y="16.5" width="7" height="8" rx="1.6" fill="url(#gbChestGold)" stroke="#532B06" stroke-width="1.2"/><circle cx="24" cy="20.5" r="1.4" fill="#3B1D04"/></svg>`;
-    const swordsSvg = `<svg viewBox="0 0 48 48" class="gb-swords-svg" aria-hidden="true"><defs><linearGradient id="gbBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="50%" stop-color="#D7E5F7"/><stop offset="100%" stop-color="#6F89AD"/></linearGradient><linearGradient id="gbHilt" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF2B2"/><stop offset="55%" stop-color="#D9A43A"/><stop offset="100%" stop-color="#7B4C0D"/></linearGradient></defs><path d="M8 7l6.2 1.2L34 28l-4.6 4.6L9.6 12.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M40 7l-6.2 1.2L14 28l4.6 4.6 19.8-19.8z" fill="url(#gbBlade)" stroke="#12203B" stroke-width="1.4" stroke-linejoin="round"/><path d="M29.5 31l8.5-8.5 3 3-8.5 8.5zM18.5 31L10 22.5l-3 3 8.5 8.5z" fill="url(#gbHilt)" stroke="#472804" stroke-width="1.2" stroke-linejoin="round"/><path d="M34 34.5l5.4 5.4-3 3L31 37.5zM14 34.5l-5.4 5.4 3 3 5.4-5.4z" fill="#9E6216" stroke="#FFE89C" stroke-width="1.1"/></svg>`;
-    const navShopSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbBagG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E7BA68"/><stop offset="55%" stop-color="#A87329"/><stop offset="100%" stop-color="#5B380F"/></linearGradient></defs><path d="M10.5 6.5h7l-1.3 3.2h-4.4z" fill="#F3D58D" stroke="#68410E" stroke-width="1"/><path d="M10 9.5h8c3.6 2.5 5.4 6.5 4.8 11-.4 2.7-2.6 4.3-5.8 4.3h-6c-3.2 0-5.4-1.6-5.8-4.3-.6-4.5 1.2-8.5 4.8-11z" fill="url(#gbBagG)" stroke="#F3D58D" stroke-width="1.3"/><rect x="9.6" y="9" width="8.8" height="2.4" rx="1.2" fill="#FFF0B0"/><circle cx="14" cy="17.5" r="3.4" fill="#F5C542" stroke="#6B3D08" stroke-width="1"/></svg>`;
-    const navHeroesSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbHelmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0B2"/><stop offset="50%" stop-color="#D49E3B"/><stop offset="100%" stop-color="#6E450D"/></linearGradient></defs><path d="M7.5 14.5C7.5 9.2 10.4 6 14 6s6.5 3.2 6.5 8.5v7.5l-3.8-1.6v-4.2h-5.4v4.2L7.5 22v-7.5z" fill="url(#gbHelmG)" stroke="#FFF2BE" stroke-width="1.2" stroke-linejoin="round"/><path d="M14 3.5v4.5" stroke="#FF5A4E" stroke-width="3" stroke-linecap="round"/><path d="M10.5 14h7v2.4h-7z" fill="#0D1932"/></svg>`;
-    const buildAbyssEmblemSvg = (idPrefix: string, cls: string): string => `
-      <svg viewBox="0 0 40 40" class="${cls}" aria-hidden="true">
-        <defs>
-          <radialGradient id="${idPrefix}Core" cx="50%" cy="50%" r="54%">
-            <stop offset="0%" stop-color="#281C66"/>
-            <stop offset="52%" stop-color="#0E173B"/>
-            <stop offset="100%" stop-color="#040814"/>
-          </radialGradient>
-          <linearGradient id="${idPrefix}Gold" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#FFF7C8"/>
-            <stop offset="50%" stop-color="#E7B54A"/>
-            <stop offset="100%" stop-color="#8B5712"/>
-          </linearGradient>
-          <linearGradient id="${idPrefix}Inf" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#7DE8FF"/>
-            <stop offset="50%" stop-color="#FFF6CA"/>
-            <stop offset="100%" stop-color="#C084FC"/>
-          </linearGradient>
-        </defs>
-        <circle cx="20" cy="20" r="17.5" fill="url(#${idPrefix}Core)" stroke="url(#${idPrefix}Gold)" stroke-width="2.2"/>
-        <circle cx="20" cy="20" r="14.2" fill="none" stroke="rgba(167,139,250,0.42)" stroke-width="1.2" stroke-dasharray="6 4"/>
-        <path d="M8.5 14.5A12.5 12.5 0 0 1 25.5 8.2M31.5 25.5A12.5 12.5 0 0 1 14.5 31.8" fill="none" stroke="#67D8FF" stroke-width="1.6" stroke-linecap="round" opacity="0.82"/>
-        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="#060B1D" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="url(#${idPrefix}Gold)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M13.6 25.2c-3.1 0-5.4-2.3-5.4-5.2s2.3-5.2 5.4-5.2c3.2 0 5.1 2.7 6.4 5.2 1.3 2.5 3.2 5.2 6.4 5.2 3.1 0 5.4-2.3 5.4-5.2s-2.3-5.2-5.4-5.2c-3.2 0-5.1 2.7-6.4 5.2-1.3 2.5-3.2 5.2-6.4 5.2z" fill="none" stroke="url(#${idPrefix}Inf)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="20" cy="20" r="2.2" fill="#FFFFFF"/>
-        <circle cx="20" cy="20" r="4.2" fill="#7DE8FF" opacity="0.28"/>
-      </svg>
-    `;
     const abyssCardEmblemLeftSvg = buildAbyssEmblemSvg('gbAbyssCardL', 'gb-abyss-emblem-svg');
     const abyssCardEmblemRightSvg = buildAbyssEmblemSvg('gbAbyssCardR', 'gb-abyss-emblem-svg');
-    const navAbyssSvg = buildAbyssEmblemSvg('gbAbyssNav', 'gb-nav-svg');
-    const navMissionsSvg = `<svg viewBox="0 0 28 28" class="gb-nav-svg" aria-hidden="true"><defs><linearGradient id="gbScrollG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF0C8"/><stop offset="100%" stop-color="#C79955"/></linearGradient></defs><rect x="7" y="5" width="14" height="18" rx="2.4" fill="url(#gbScrollG)" stroke="#7B5416" stroke-width="1.4"/><path d="M5.5 7.2h17M5.5 20.8h17" stroke="#F3D58D" stroke-width="2.4" stroke-linecap="round"/><path d="M10 11h8M10 14.2h8M10 17.4h5.5" stroke="#5A360B" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
-    const renderNavBadge = (count: number): string => {
-      const txt = formatBadgeCount(count);
-      return txt ? `<span class="gb-nav-badge" aria-label="${count} novidades">${txt}</span>` : '';
-    };
-
-    this.root.innerHTML = `
+    viewport.innerHTML = `
       <div
-        class="phone-shell gb-home-shell ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
+        class="gb-home-view ${unlockedWorld ? `realm-theme-${world.id}` : 'realm-theme-locked'}"
         style="--pantheon-top:${topColor}; --pantheon-mid:${midColor}; --pantheon-bot:${botColor}; --pantheon-accent:${accentColor};"
       >
         <!-- Deep Cosmic Nebula + Starfield + Edge Vignette (strictly omitted backdrop image for locked pantheons!) -->
@@ -1024,55 +1241,24 @@ class ArkagodApp {
         <div class="gb-cosmos-grad"></div>
         <canvas class="cr-home-fx-canvas" id="home-fx-canvas"></canvas>
 
-        <!-- 1. Top Metallic Carved-Gold Resource Bar -->
-        <header class="gb-res-bar">
-          ${renderHubLivesWidgetMarkup(livesSnap)}
-          <div class="gb-res-group">
-            <button class="gb-res-pill" data-nav="shop" type="button" title="Tesouro (Dracmas) — Abrir Loja">
-              ${coinSvg}
-              <span class="gb-res-val" id="gb-top-drachmas">${this.save.drachmas.toLocaleString('pt-BR')}</span>
-              <span class="gb-res-plus" aria-hidden="true">+</span>
-            </button>
-            <button class="gb-res-pill" data-action="open-missions" type="button" title="Estrelas conquistadas">
-              ${starSvg}
-              <span class="gb-res-val">${globalStars}/${Math.max(60, maxUnlockedStars)}</span>
-              <span class="gb-res-plus" aria-hidden="true">+</span>
-            </button>
-          </div>
-          <span class="gb-res-notch" aria-hidden="true"></span>
-        </header>
-
-        <!-- 2. Profile Crest (GODBREAKER — DESTRUIDOR DE DEUSES) + 3 Chamfered Metallic Utility Buttons -->
+        <!-- Profile Crest (GODBREAKER — DESTRUIDOR DE DEUSES, clickable for Player Profile Modal) + Utility Buttons -->
         <div class="gb-profile-row">
-          <div class="gb-profile-card">
-            <div class="gb-rank-crest" title="Nível de Destruidor">
-              <svg class="gb-rank-laurel" viewBox="0 0 56 56" aria-hidden="true">
-                <path d="M12 41C5.5 34 4.5 22 10 13M44 41c6.5-7 7.5-19 2-28" fill="none" stroke="#F3D58D" stroke-width="2.6" stroke-linecap="round"/>
-                <path d="M16 45c7 3.5 17 3.5 24 0" fill="none" stroke="#C9A24D" stroke-width="2.4" stroke-linecap="round"/>
-              </svg>
-              <span>${playerRank}</span>
-            </div>
-            <div class="gb-profile-meta">
-              <div class="gb-brand-name">GODBREAKER</div>
-              <div class="gb-brand-sub">DESTRUIDOR DE DEUSES</div>
-              <div class="gb-profile-stars">🏆 <span>${globalStars}</span> ★</div>
-            </div>
-          </div>
+          ${renderPlayerProfileCardMarkup(profileSummary)}
 
           <div class="gb-header-actions">
-            <button class="gb-sq-action" data-nav="ranking" aria-label="Heróis e Clã" title="Heróis e Ranking">
+            <button class="gb-sq-action" data-nav="ranking" aria-label="Heróis e Clã" title="Heróis e Ranking" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </button>
-            <button class="gb-sq-action" data-action="open-missions" aria-label="Novidades e Missões" title="Missões">
+            <button class="gb-sq-action" data-action="open-missions" aria-label="Novidades e Missões" title="Missões" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
             </button>
-            <button class="gb-sq-action" data-nav="settings" aria-label="Menu e Opções" title="Opções">
+            <button class="gb-sq-action" data-nav="settings" aria-label="Menu e Opções" title="Opções" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- 3. Center Swipeable Floating Pantheon Stage + Periodic Chest + Progress Banner + Abismo Infinito -->
+        <!-- Center Swipeable Floating Pantheon Stage + Periodic Chest + Progress Banner + Abismo Infinito -->
         <div class="gb-stage cr-arena-stage">
           <!-- Floating Periodic Reward Chest Widget (safe-area clamped on left margin, never overlaps arrows!) -->
           <button
@@ -1089,11 +1275,12 @@ class ArkagodApp {
           </button>
 
           <div class="gb-showcase">
-            <button class="gb-carousel-arrow" data-carousel-dir="-1" aria-label="Panteão anterior">‹</button>
+            <button class="gb-carousel-arrow" data-carousel-dir="-1" aria-label="Panteão anterior" type="button">‹</button>
             <button
               class="gb-diorama-wrap cr-diorama-wrap ${canEnter ? 'clickable-diorama' : ''} ${!canEnter ? 'locked-diorama' : ''}"
               ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
               aria-label="${canEnter ? `Entrar em ${this.escapeHtml(bannerTitle)}` : 'Panteão oculto e bloqueado'}"
+              type="button"
             >
               ${
                 unlockedWorld
@@ -1117,13 +1304,14 @@ class ArkagodApp {
                   `
               }
             </button>
-            <button class="gb-carousel-arrow" data-carousel-dir="1" aria-label="Próximo panteão">›</button>
+            <button class="gb-carousel-arrow" data-carousel-dir="1" aria-label="Próximo panteão" type="button">›</button>
           </div>
 
           <!-- Pantheon Carved-Gold Double-Framed Progress Plaque -->
           <button
             class="gb-pantheon-banner ${canEnter ? 'is-playable' : 'is-locked'}"
             ${canEnter ? 'data-action="enter-realm"' : 'disabled'}
+            type="button"
           >
             <span class="gb-banner-trophy">${trophySvg}</span>
             <span class="gb-banner-stack">
@@ -1149,36 +1337,6 @@ class ArkagodApp {
             <span class="gb-abyss-emblem" aria-hidden="true">${abyssCardEmblemRightSvg}</span>
           </button>
         </div>
-
-        <!-- 4. 5-Tab Metallic Bottom Navigation Bar with Elevated BATALHA Hero Tab & Live Badges -->
-        <nav class="gb-bottom-nav">
-          <button class="gb-nav-tab" data-nav="shop">
-            <span class="gb-nav-ico">${navShopSvg}</span>
-            <span class="gb-nav-txt">LOJA</span>
-          </button>
-          <button class="gb-nav-tab" data-nav="ranking">
-            <span class="gb-nav-ico">${navHeroesSvg}</span>
-            <span class="gb-nav-txt">HERÓIS</span>
-            ${renderNavBadge(navBadges.heroes)}
-          </button>
-          <button class="gb-nav-tab gb-nav-battle active" data-action="battle-now">
-            <span class="gb-battle-arrows left" aria-hidden="true">◂</span>
-            <span class="gb-battle-emblem">${swordsSvg}</span>
-            <span class="gb-nav-txt">BATALHA</span>
-            <span class="gb-battle-arrows right" aria-hidden="true">▸</span>
-          </button>
-          <button class="gb-nav-tab" data-action="open-abyss">
-            <span class="gb-nav-ico">${navAbyssSvg}</span>
-            <span class="gb-nav-txt">ABISMO</span>
-          </button>
-          <button class="gb-nav-tab" data-action="open-missions">
-            <span class="gb-nav-ico">${navMissionsSvg}</span>
-            <span class="gb-nav-txt">MISSÕES</span>
-            ${renderNavBadge(navBadges.missions)}
-          </button>
-        </nav>
-
-        <div id="home-modal-slot"></div>
       </div>
     `;
 
@@ -1189,15 +1347,19 @@ class ArkagodApp {
       this.renderMenu();
     };
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-carousel-dir]').forEach((btn) => {
+    viewport.querySelectorAll<HTMLButtonElement>('[data-carousel-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
         stepCarousel(Number(btn.dataset.carouselDir));
       });
     });
 
+    viewport.querySelector('[data-action="open-profile"]')?.addEventListener('click', () => {
+      this.openPlayerProfileModal();
+    });
+
     // Horizontal swipe gesture anywhere on the pantheon showcase (works seamlessly on mobile touch & desktop drag!)
-    const stageEl = this.root.querySelector<HTMLElement>('.cr-arena-stage');
-    const dioramaEl = this.root.querySelector<HTMLElement>('.cr-diorama-wrap');
+    const stageEl = viewport.querySelector<HTMLElement>('.cr-arena-stage');
+    const dioramaEl = viewport.querySelector<HTMLElement>('.cr-diorama-wrap');
     let suppressNextClick = false;
 
     if (stageEl) {
@@ -1277,7 +1439,7 @@ class ArkagodApp {
     }
 
     // Clicking the floating Pantheon island OR its Progress Banner enters straight at the most advanced playable stage!
-    this.root.querySelectorAll<HTMLElement>('[data-action="enter-realm"]').forEach((el) => {
+    viewport.querySelectorAll<HTMLElement>('[data-action="enter-realm"]').forEach((el) => {
       el.addEventListener('click', (e) => {
         if (suppressNextClick) {
           e.preventDefault();
@@ -1288,54 +1450,14 @@ class ArkagodApp {
       });
     });
 
-    // Clicking BATALHA enters the viewed unlocked Pantheon (or most advanced unlocked Pantheon) straight at its frontier stage!
-    this.root.querySelector('[data-action="battle-now"]')?.addEventListener('click', () => {
-      const targetWorld = canEnter
-        ? world
-        : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
-      this.enterPantheonAtFrontier(targetWorld);
-    });
-
-    // Info modal for Abismo Infinito & Missões
-    const openHomeInfoModal = (title: string, bodyHtml: string): void => {
-      soundEngine.unlock();
-      soundEngine.playUiClick();
-      const slot = this.root.querySelector('#home-modal-slot');
-      if (!slot) return;
-      slot.innerHTML = `
-        <div class="modal-backdrop" data-home-modal-close>
-          <div class="modal-card gb-info-modal">
-            <h3 class="modal-title">${title}</h3>
-            <div class="gb-info-modal-body">${bodyHtml}</div>
-            <div class="modal-actions">
-              <button class="btn btn-primary" data-home-modal-close>Fechar</button>
-            </div>
-          </div>
-        </div>
-      `;
-      slot.querySelectorAll('[data-home-modal-close]').forEach((el) => {
-        el.addEventListener('click', (ev) => {
-          if (ev.target === el || (el as HTMLElement).tagName === 'BUTTON') {
-            slot.innerHTML = '';
-          }
-        });
-      });
-    };
-
-    this.root.querySelectorAll('[data-action="play-abyss-direct"]').forEach((el) => {
+    viewport.querySelectorAll('[data-action="play-abyss-direct"]').forEach((el) => {
       el.addEventListener('click', () => {
         this.startAbyssRun();
       });
     });
 
-    this.root.querySelectorAll('[data-action="open-abyss"]').forEach((el) => {
-      el.addEventListener('click', () => {
-        this.navigate('abyss');
-      });
-    });
-
-    // Floating Periodic Reward Chest click + live countdown updater
-    const periodicBtn = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
+    // Floating Periodic Reward Chest click
+    const periodicBtn = viewport.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
     periodicBtn?.addEventListener('click', () => {
       soundEngine.unlock();
       const cur = getPeriodicChestState();
@@ -1343,16 +1465,13 @@ class ArkagodApp {
         const nextState = claimPeriodicChest();
         this.save = addTreasuryLoot(this.save, cur.rewardDrachmas);
         soundEngine.playPowerUp();
-        const drachmaEl = this.root.querySelector('#gb-top-drachmas');
-        if (drachmaEl) {
-          drachmaEl.textContent = this.save.drachmas.toLocaleString('pt-BR');
-        }
+        this.syncPersistentShellBars();
         periodicBtn.classList.remove('is-ready');
         periodicBtn.classList.add('is-cooldown');
         periodicBtn.querySelector('.gb-periodic-glow')?.remove();
-        const pillEl = this.root.querySelector('#gb-periodic-timer');
+        const pillEl = viewport.querySelector('#gb-periodic-timer');
         if (pillEl) pillEl.textContent = nextState.label;
-        openHomeInfoModal(
+        this.openShellInfoModal(
           '🎁 Baú de Oferenda Resgatado!',
           `<div class="gb-mission-list">
             <div class="gb-mission-row"><span>Tesouro Recebido</span><strong>+${cur.rewardDrachmas} Dracmas</strong></div>
@@ -1360,7 +1479,7 @@ class ArkagodApp {
           </div>`
         );
       } else {
-        openHomeInfoModal(
+        this.openShellInfoModal(
           '⏳ Baú de Oferenda',
           `<div class="gb-mission-list">
             <div class="gb-mission-row"><span>Recompensa Diária</span><strong>+${cur.rewardDrachmas} Dracmas</strong></div>
@@ -1370,48 +1489,15 @@ class ArkagodApp {
       }
     });
 
-    this.hubChestTimerId = window.setInterval(() => {
-      if (this.screen !== 'menu') return;
-      this.refreshCampaignLivesRegen();
-      const pillEl = this.root.querySelector('#gb-periodic-timer');
-      const btnEl = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
-      if (!pillEl || !btnEl) return;
-      const st = getPeriodicChestState();
-      pillEl.textContent = st.label;
-      if (st.ready && !btnEl.classList.contains('is-ready')) {
-        btnEl.classList.remove('is-cooldown');
-        btnEl.classList.add('is-ready');
-        const ring = btnEl.querySelector('.gb-periodic-ring');
-        if (ring && !ring.querySelector('.gb-periodic-glow')) {
-          const glow = document.createElement('span');
-          glow.className = 'gb-periodic-glow';
-          glow.setAttribute('aria-hidden', 'true');
-          ring.prepend(glow);
-        }
-      }
-    }, 1000);
-
-    this.root.querySelectorAll('[data-action="open-missions"]').forEach((el) => {
+    viewport.querySelectorAll('[data-action="open-missions"]').forEach((el) => {
       el.addEventListener('click', () => {
-        const refWorld = canEnter
-          ? world
-          : WORLDS[getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS)] ?? WORLDS[0];
-        const refStats = getWorldStats(this.save, refWorld);
-        const totalPhasesInRef = getWorldPhaseCount(refWorld);
-        const totalSubs = refWorld.blocks.filter((b) => Boolean(b.subBoss)).length;
-        openHomeInfoModal(
-          `📜 Missões • ${this.escapeHtml(refWorld.shortName)}`,
-          `<div class="gb-mission-list">
-            <div class="gb-mission-row"><span>Concluir Fases do Panteão</span><strong>${refStats.phasesCompleted} / ${totalPhasesInRef}</strong></div>
-            <div class="gb-mission-row"><span>Derrotar Subchefes</span><strong>${refStats.subBossesDefeated} / ${totalSubs}</strong></div>
-            <div class="gb-mission-row"><span>Conquistar Estrelas</span><strong>${refStats.totalStars} ★</strong></div>
-            <div class="gb-mission-row"><span>Derrotar Chefe Final</span><strong>${refStats.bossDefeated ? '✓ Concluído' : 'Pendente'}</strong></div>
-          </div>`
-        );
+        soundEngine.unlock();
+        soundEngine.playUiClick();
+        this.openMissionsModal();
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+    viewport.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.nav as ScreenId;
         if (target !== 'menu') {
@@ -1420,7 +1506,7 @@ class ArkagodApp {
       });
     });
 
-    const fxCanvas = this.root.querySelector<HTMLCanvasElement>('#home-fx-canvas');
+    const fxCanvas = viewport.querySelector<HTMLCanvasElement>('#home-fx-canvas');
     if (fxCanvas && unlockedWorld) {
       this.homeFx = new HomeAtmosphere(fxCanvas, world.id);
     }
@@ -1704,9 +1790,11 @@ class ArkagodApp {
     // Single lightweight fixed atmospheric backdrop behind the scroll viewport:
     // ZERO tiled seams, ZERO 14x masked GPU layers -> locked 60 FPS scrolling on mobile!
     const mapBackdropSrc = world.mapBgImage || world.backdropImage;
+    const totalPhasesMap = getWorldPhaseCount(world);
+    const viewportShell = this.ensureHubShell();
 
-    this.root.innerHTML = `
-      <div class="phone-shell map-shell" id="map-shell">
+    viewportShell.innerHTML = `
+      <div class="map-shell map-shell-view" id="map-shell">
         <div
           class="map-fixed-bg"
           style="background-image:url('${mapBackdropSrc}')"
@@ -1715,14 +1803,14 @@ class ArkagodApp {
         <div class="map-fixed-bg-tint" aria-hidden="true"></div>
 
         <div class="map-topbar">
-          <button class="icon-btn" data-action="back">← Panteões</button>
+          <span class="map-topbar-spacer" aria-hidden="true"></span>
           <div class="map-topbar-center">
             <div class="map-topbar-title">${this.escapeHtml(world.name)}</div>
             <div class="map-topbar-sub">
-              ${stats.phasesCompleted}/100 Fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} Subs • <span class="map-topbar-stars">★ ${stats.totalStars}</span>
+              ${stats.phasesCompleted}/${totalPhasesMap} Fases • ${stats.subBossesDefeated}/${world.blocks.filter((b) => Boolean(b.subBoss)).length} Subs • <span class="map-topbar-stars">★ ${stats.totalStars}</span>
             </div>
           </div>
-          <button class="icon-btn" data-action="jump-summit" title="Ver o Cume">▲ Cume</button>
+          <button class="icon-btn" data-action="jump-summit" title="Ver o Cume" type="button">▲ Cume</button>
         </div>
 
         <div class="map-scroll-viewport" id="map-viewport">
@@ -1769,7 +1857,7 @@ class ArkagodApp {
             <div class="map-dock-name">${this.escapeHtml(dockName)}</div>
             <div class="map-dock-sub">${this.escapeHtml(dockSub)}</div>
           </div>
-          <button class="map-play-btn" data-action="play-selected" ${selectedPlayable ? '' : 'disabled'}>
+          <button class="map-play-btn" data-action="play-selected" ${selectedPlayable ? '' : 'disabled'} type="button">
             ${selectedPlayable ? 'JOGAR' : '🔒'}
           </button>
         </div>
@@ -1780,14 +1868,14 @@ class ArkagodApp {
 
     // Initialize 3-layer Canvas cloud gate renderer (single RAF loop + IntersectionObserver)
     const cloudCanvases = Array.from(
-      this.root.querySelectorAll<HTMLCanvasElement>('.map-cloud-canvas')
+      viewportShell.querySelectorAll<HTMLCanvasElement>('.map-cloud-canvas')
     );
     if (cloudCanvases.length > 0) {
       this.mapClouds = new MapCloudGateController(cloudCanvases, mapModel.cloudTransitionConfig);
     }
 
     // Scroll map cleanly to focus right on the selected / next most advanced playable stage
-    const viewport = this.root.querySelector<HTMLElement>('#map-viewport');
+    const viewport = viewportShell.querySelector<HTMLElement>('#map-viewport');
     const selectedNode = allNodes.find((n) => n.stageId === this.selectedStageId);
     if (viewport && selectedNode) {
       const scrollToSelected = () => {
@@ -1802,7 +1890,7 @@ class ArkagodApp {
     if (this.pendingCloudTransitionStageId) {
       const targetStageId = this.pendingCloudTransitionStageId;
       this.pendingCloudTransitionStageId = null;
-      const mapShell = this.root.querySelector<HTMLElement>('#map-shell');
+      const mapShell = viewportShell.querySelector<HTMLElement>('#map-shell');
       const targetNode = allNodes.find((n) => n.stageId === targetStageId);
       if (mapShell && viewport && targetNode) {
         // Start slightly below the parted cloud, then glide smoothly up through the dissipating mist!
@@ -1824,17 +1912,13 @@ class ArkagodApp {
       }
     }
 
-    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      this.navigate('menu');
-    });
-
-    this.root.querySelector('[data-action="jump-summit"]')?.addEventListener('click', () => {
+    viewportShell.querySelector('[data-action="jump-summit"]')?.addEventListener('click', () => {
       soundEngine.playUiClick();
-      const vp = this.root.querySelector<HTMLElement>('#map-viewport');
+      const vp = viewportShell.querySelector<HTMLElement>('#map-viewport');
       if (vp) vp.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-map-stage]').forEach((btn) => {
+    viewportShell.querySelectorAll<HTMLButtonElement>('[data-map-stage]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const stageId = btn.dataset.mapStage;
         if (!stageId) return;
@@ -1855,7 +1939,7 @@ class ArkagodApp {
       });
     });
 
-    this.root.querySelector('[data-action="play-selected"]')?.addEventListener('click', () => {
+    viewportShell.querySelector('[data-action="play-selected"]')?.addEventListener('click', () => {
       if (selectedPlayable) {
         this.startLevel(world.id, selectedLevel.stageId, 0);
       }
@@ -2033,9 +2117,10 @@ class ArkagodApp {
 
     const casual = DIVINE_POWERS.filter((p) => Boolean(p.dropType));
     const detailModalHtml = this.buildShopDetailModalHtml();
+    const viewport = this.ensureHubShell();
 
-    this.root.innerHTML = `
-      <div class="phone-shell ab-shop-shell" style="--shop-bg: url('./assets/shop/shop-slate-bg.jpg')">
+    viewport.innerHTML = `
+      <div class="ab-shop-shell ab-shop-view" style="--shop-bg: url('./assets/shop/shop-slate-bg.jpg')">
         <div class="ab-shop-scroll">
           <!-- Shelf 1: Paddles -->
           <section class="ab-shelf ab-shelf-loadout">
@@ -2071,24 +2156,11 @@ class ArkagodApp {
           </section>
         </div>
 
-        <div class="ab-shop-footer">
-          <button class="ab-back-square" data-action="back" aria-label="Voltar">❮</button>
-          <div class="ab-treasury-pill">
-            <span>💰</span>
-            <strong>${this.save.drachmas.toLocaleString('pt-BR')}</strong>
-          </div>
-        </div>
-
         ${detailModalHtml}
       </div>
     `;
 
-    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      this.selectedShopDetailId = null;
-      this.navigate('menu');
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-shop-detail]').forEach((btn) => {
+    viewport.querySelectorAll<HTMLButtonElement>('[data-shop-detail]').forEach((btn) => {
       btn.addEventListener('click', () => {
         soundEngine.unlock();
         soundEngine.playUiClick();
@@ -2097,13 +2169,13 @@ class ArkagodApp {
       });
     });
 
-    this.root.querySelector('[data-detail-close]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-detail-close]')?.addEventListener('click', () => {
       soundEngine.playUiClick();
       this.selectedShopDetailId = null;
       this.renderShop();
     });
 
-    this.root.querySelector('[data-detail-backdrop]')?.addEventListener('click', (e) => {
+    viewport.querySelector('[data-detail-backdrop]')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
         soundEngine.playUiClick();
         this.selectedShopDetailId = null;
@@ -2111,7 +2183,7 @@ class ArkagodApp {
       }
     });
 
-    this.root.querySelector<HTMLButtonElement>('[data-equip-paddle]')?.addEventListener('click', (e) => {
+    viewport.querySelector<HTMLButtonElement>('[data-equip-paddle]')?.addEventListener('click', (e) => {
       const id = (e.currentTarget as HTMLButtonElement).dataset.equipPaddle as PaddleSkinId;
       if (isPaddleUnlocked(this.save, id)) {
         this.save = updateLoadout(this.save, { selectedPaddle: id });
@@ -2120,7 +2192,7 @@ class ArkagodApp {
       }
     });
 
-    this.root.querySelector<HTMLButtonElement>('[data-upgrade-paddle]')?.addEventListener('click', (e) => {
+    viewport.querySelector<HTMLButtonElement>('[data-upgrade-paddle]')?.addEventListener('click', (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       const id = btn.dataset.upgradePaddle as PaddleSkinId;
       const cost = Number(btn.dataset.buyCost);
@@ -2131,7 +2203,7 @@ class ArkagodApp {
       }
     });
 
-    this.root.querySelector<HTMLButtonElement>('[data-equip-orb]')?.addEventListener('click', (e) => {
+    viewport.querySelector<HTMLButtonElement>('[data-equip-orb]')?.addEventListener('click', (e) => {
       const id = (e.currentTarget as HTMLButtonElement).dataset.equipOrb as BallSkinId;
       if (isOrbUnlocked(this.save, id)) {
         this.save = updateLoadout(this.save, { selectedBall: id });
@@ -2140,7 +2212,7 @@ class ArkagodApp {
       }
     });
 
-    this.root.querySelector<HTMLButtonElement>('[data-upgrade-orb]')?.addEventListener('click', (e) => {
+    viewport.querySelector<HTMLButtonElement>('[data-upgrade-orb]')?.addEventListener('click', (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       const id = btn.dataset.upgradeOrb as BallSkinId;
       const cost = Number(btn.dataset.buyCost);
@@ -2151,7 +2223,7 @@ class ArkagodApp {
       }
     });
 
-    this.root.querySelector<HTMLButtonElement>('[data-buy-power]')?.addEventListener('click', (e) => {
+    viewport.querySelector<HTMLButtonElement>('[data-buy-power]')?.addEventListener('click', (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       const powerId = btn.dataset.buyPower as PowerId;
       const cost = Number(btn.dataset.buyCost);
@@ -2380,146 +2452,132 @@ class ArkagodApp {
 
   private renderRanking(): void {
     const medals = ['🥇', '🥈', '🥉'];
-    this.root.innerHTML = `
-      <div class="phone-shell">
-        <div class="screen">
-          <div class="screen-header">
-            <button class="icon-btn" data-action="back">← Domínios</button>
-            <h2 class="screen-title">Hall dos Heróis</h2>
-            <span style="width:68px"></span>
-          </div>
+    const viewport = this.ensureHubShell();
+    viewport.innerHTML = `
+      <div class="screen">
+        <div class="screen-header is-centered">
+          <h2 class="screen-title">Hall dos Heróis</h2>
+        </div>
 
-          <div class="ranking-list">
-            ${this.save.highScores
-              .map(
-                (entry, idx) => `
-                <div class="ranking-row ${idx === 0 ? 'top-1' : ''}">
-                  <div class="rank-pos">${medals[idx] ?? `#${idx + 1}`}</div>
-                  <div class="rank-info">
-                    <div class="rank-name">${this.escapeHtml(entry.name)}</div>
-                    <div class="rank-sub">${this.escapeHtml(entry.worldName)} • Fase ${entry.levelReached} • ${this.escapeHtml(entry.date)}</div>
-                  </div>
-                  <div class="rank-score">${entry.score.toLocaleString('pt-BR')}</div>
+        <div class="ranking-list">
+          ${this.save.highScores
+            .map(
+              (entry, idx) => `
+              <div class="ranking-row ${idx === 0 ? 'top-1' : ''}">
+                <div class="rank-pos">${medals[idx] ?? `#${idx + 1}`}</div>
+                <div class="rank-info">
+                  <div class="rank-name">${this.escapeHtml(entry.name)}</div>
+                  <div class="rank-sub">${this.escapeHtml(entry.worldName)} • Fase ${entry.levelReached} • ${this.escapeHtml(entry.date)}</div>
                 </div>
-              `
-              )
-              .join('')}
-          </div>
+                <div class="rank-score">${entry.score.toLocaleString('pt-BR')}</div>
+              </div>
+            `
+            )
+            .join('')}
         </div>
       </div>
     `;
-
-    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      this.navigate('menu');
-    });
   }
 
   private renderSettings(): void {
     const s = this.save.settings;
-    this.root.innerHTML = `
-      <div class="phone-shell">
-        <div class="screen">
-          <div class="screen-header">
-            <button class="icon-btn" data-action="back">← Domínios</button>
-            <h2 class="screen-title">Opções</h2>
-            <span style="width:68px"></span>
+    const viewport = this.ensureHubShell();
+    viewport.innerHTML = `
+      <div class="screen">
+        <div class="screen-header is-centered">
+          <h2 class="screen-title">Opções</h2>
+        </div>
+
+        <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Efeitos Sonoros</div>
+              <div class="setting-desc">Raios, trovões, lira e colisões</div>
+            </div>
+            <button class="toggle-btn ${s.soundEnabled ? 'active' : ''}" data-toggle="sound" type="button">
+              ${s.soundEnabled ? 'LIGADO' : 'MUDO'}
+            </button>
           </div>
 
-          <div class="settings-group">
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Efeitos Sonoros</div>
-                <div class="setting-desc">Raios, trovões, lira e colisões</div>
-              </div>
-              <button class="toggle-btn ${s.soundEnabled ? 'active' : ''}" data-toggle="sound">
-                ${s.soundEnabled ? 'LIGADO' : 'MUDO'}
-              </button>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Harpa do Olimpo</div>
+              <div class="setting-desc">Trilha ambiente sintetizada</div>
             </div>
+            <button class="toggle-btn ${s.musicEnabled ? 'active' : ''}" data-toggle="music" type="button">
+              ${s.musicEnabled ? 'LIGADO' : 'DESLIG.'}
+            </button>
+          </div>
 
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Harpa do Olimpo</div>
-                <div class="setting-desc">Trilha ambiente sintetizada</div>
-              </div>
-              <button class="toggle-btn ${s.musicEnabled ? 'active' : ''}" data-toggle="music">
-                ${s.musicEnabled ? 'LIGADO' : 'DESLIG.'}
-              </button>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Vibração Tátil</div>
+              <div class="setting-desc">Resposta háptica no Android</div>
             </div>
+            <button class="toggle-btn ${s.hapticsEnabled ? 'active' : ''}" data-toggle="haptics" type="button">
+              ${s.hapticsEnabled ? 'LIGADO' : 'DESLIG.'}
+            </button>
+          </div>
 
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Vibração Tátil</div>
-                <div class="setting-desc">Resposta háptica no Android</div>
-              </div>
-              <button class="toggle-btn ${s.hapticsEnabled ? 'active' : ''}" data-toggle="haptics">
-                ${s.hapticsEnabled ? 'LIGADO' : 'DESLIG.'}
-              </button>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Controle por Toque</div>
+              <div class="setting-desc">${
+                s.controlMode === 'direct'
+                  ? 'Direto: barra segue seu dedo'
+                  : 'Relativo: deslize como trackpad'
+              }</div>
             </div>
+            <button class="toggle-btn active" data-toggle="control" type="button">
+              ${s.controlMode === 'direct' ? 'DIRETO' : 'RELATIVO'}
+            </button>
+          </div>
 
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Controle por Toque</div>
-                <div class="setting-desc">${
-                  s.controlMode === 'direct'
-                    ? 'Direto: barra segue seu dedo'
-                    : 'Relativo: deslize como trackpad'
-                }</div>
-              </div>
-              <button class="toggle-btn active" data-toggle="control">
-                ${s.controlMode === 'direct' ? 'DIRETO' : 'RELATIVO'}
-              </button>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Todas Fases Liberadas</div>
+              <div class="setting-desc">${
+                s.unlockAllLevels
+                  ? 'Modo teste: acesso livre dentro dos blocos revelados'
+                  : 'Modo campanha: avance fase a fase até cada subchefe'
+              }</div>
             </div>
+            <button class="toggle-btn ${s.unlockAllLevels ? 'active' : ''}" data-toggle="unlock-all" type="button">
+              ${s.unlockAllLevels ? 'LIVRE' : 'TRILHA'}
+            </button>
+          </div>
 
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Todas Fases Liberadas</div>
-                <div class="setting-desc">${
-                  s.unlockAllLevels
-                    ? 'Modo teste: acesso livre dentro dos blocos revelados'
-                    : 'Modo campanha: avance fase a fase até cada subchefe'
-                }</div>
-              </div>
-              <button class="toggle-btn ${s.unlockAllLevels ? 'active' : ''}" data-toggle="unlock-all">
-                ${s.unlockAllLevels ? 'LIVRE' : 'TRILHA'}
-              </button>
-            </div>
-
-            <div style="margin-top: 14px">
-              <button class="btn btn-danger" data-action="reset">
-                Resetar Progresso e Recordes
-              </button>
-            </div>
+          <div style="margin-top: 14px">
+            <button class="btn btn-danger" data-action="reset" type="button">
+              Resetar Progresso e Recordes
+            </button>
           </div>
         </div>
       </div>
     `;
 
-    this.root.querySelector('[data-action="back"]')?.addEventListener('click', () => {
-      this.navigate('menu');
-    });
-
-    this.root.querySelector('[data-toggle="sound"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="sound"]')?.addEventListener('click', () => {
       this.save = updateSettings(this.save, { soundEnabled: !this.save.settings.soundEnabled });
       this.applySettings();
       soundEngine.playUiClick();
       this.renderSettings();
     });
 
-    this.root.querySelector('[data-toggle="music"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="music"]')?.addEventListener('click', () => {
       this.save = updateSettings(this.save, { musicEnabled: !this.save.settings.musicEnabled });
       this.applySettings();
       soundEngine.playUiClick();
       this.renderSettings();
     });
 
-    this.root.querySelector('[data-toggle="haptics"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="haptics"]')?.addEventListener('click', () => {
       this.save = updateSettings(this.save, { hapticsEnabled: !this.save.settings.hapticsEnabled });
       this.applySettings();
       soundEngine.playUiClick();
       this.renderSettings();
     });
 
-    this.root.querySelector('[data-toggle="control"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="control"]')?.addEventListener('click', () => {
       const nextMode = this.save.settings.controlMode === 'direct' ? 'relative' : 'direct';
       this.save = updateSettings(this.save, { controlMode: nextMode });
       this.applySettings();
@@ -2527,7 +2585,7 @@ class ArkagodApp {
       this.renderSettings();
     });
 
-    this.root.querySelector('[data-toggle="unlock-all"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="unlock-all"]')?.addEventListener('click', () => {
       this.save = updateSettings(this.save, {
         unlockAllLevels: !this.save.settings.unlockAllLevels,
       });
@@ -2535,7 +2593,7 @@ class ArkagodApp {
       this.renderSettings();
     });
 
-    this.root.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
       if (window.confirm('Deseja apagar todo o progresso no mapa e os recordes locais?')) {
         this.save = resetProgress(this.save);
         this.carouselIndex = getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS);
@@ -2543,6 +2601,7 @@ class ArkagodApp {
         this.activeWorldId = resetWorld.id;
         this.selectedStageId = getMostAdvancedPlayableStageId(this.save, resetWorld);
         soundEngine.playUiClick();
+        this.syncPersistentShellBars();
         this.renderSettings();
       }
     });

@@ -5500,3 +5500,329 @@ body {
     animation: none;
   }
 }
+
+/* =========================================================
+   PERSISTENT APP SHELL (HEADER + VIEWPORT + BOTTOM NAV)
+   ========================================================= */
+.gb-app-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-abyss, #0B132B);
+  overflow: hidden;
+}
+
+.gb-shell-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gb-home-view,
+.map-shell-view,
+.ab-shop-view,
+.abyss-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gb-home-view {
+  background: radial-gradient(
+    ellipse at 50% 36%,
+    #14254E 0%,
+    var(--bg-abyss, #0B132B) 52%,
+    var(--bg-abyss-deep, #050916) 100%
+  );
+}
+
+.gb-shell-viewport > .screen {
+  flex: 1;
+  min-height: 0;
+}
+
+.screen-header.is-centered,
+.map-topbar.is-centered {
+  justify-content: center;
+}
+
+.map-topbar-spacer {
+  width: 66px;
+  flex-shrink: 0;
+}
+
+/* Abyss CTA dock sits cleanly above the persistent bottom nav without double safe-area padding */
+.abyss-view .abyss-footer-dock {
+  padding: 9px 14px 10px;
+}
+
+/* Persistent Bottom Nav: clear active state on ALL 5 tabs + zero wrapping in PT/EN/ES */
+.gb-nav-tab {
+  min-width: 0;
+}
+
+.gb-nav-txt {
+  white-space: nowrap;
+}
+
+.gb-nav-badge.is-empty {
+  display: none;
+}
+
+.gb-nav-tab.active:not(.gb-nav-battle) {
+  background:
+    radial-gradient(circle at 50% 24%, rgba(240, 210, 120, 0.24) 0%, transparent 68%),
+    linear-gradient(180deg, #274B84 0%, #152D58 60%, #0D1E3D 100%);
+  box-shadow:
+    inset 0 2px 0 #F0D278,
+    inset 0 0 12px rgba(240, 210, 120, 0.14);
+}
+
+.gb-nav-tab.active:not(.gb-nav-battle) .gb-nav-txt {
+  color: #FFF7D4;
+}
+
+.gb-nav-battle:not(.active) {
+  margin-top: -5px;
+  border-top-color: #C59B3F;
+  background: linear-gradient(180deg, #244477 0%, #152C54 58%, #0B1934 100%);
+  box-shadow:
+    0 -2px 10px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(240, 210, 120, 0.32);
+}
+
+.gb-nav-battle:not(.active) .gb-battle-arrows {
+  opacity: 0.35;
+}
+
+.gb-nav-battle:not(.active) .gb-nav-txt {
+  color: #D2E3FA;
+}
+
+/* Clickable Hub Profile Card (button reset + active feedback + nowrap stars) */
+button.gb-profile-card {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+button.gb-profile-card:active {
+  transform: scale(0.97);
+}
+
+.gb-profile-stars {
+  white-space: nowrap;
+}
+
+.gb-profile-star-ico {
+  color: #F0D278;
+}
+
+/* =========================================================
+   PLAYER PROFILE MODAL (#0B132B + #C59B3F / #F0D278)
+   ========================================================= */
+.gb-profile-modal {
+  width: 100%;
+  max-width: 360px;
+  background: linear-gradient(180deg, #122146 0%, #0B132B 58%, #070D1E 100%);
+  border: 2px solid #C59B3F;
+  border-radius: 14px;
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(240, 210, 120, 0.38),
+    inset 0 0 0 1px rgba(11, 19, 43, 0.9);
+  padding: 16px;
+}
+
+.gb-profile-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.gb-profile-modal-crest {
+  width: 54px;
+  height: 54px;
+}
+
+.gb-profile-modal-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.gb-profile-modal-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #F0D278;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.gb-profile-modal-title {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #8FD3FF;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.gb-profile-modal-level {
+  margin-top: 4px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #D2E3FA;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.gb-profile-stars-box {
+  background: rgba(6, 12, 28, 0.78);
+  border: 1.5px solid rgba(197, 155, 63, 0.68);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.gb-profile-stars-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.gb-profile-stars-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #C7D7F2;
+  white-space: nowrap;
+}
+
+.gb-profile-stars-count {
+  font-family: Georgia, serif;
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #F0D278;
+  white-space: nowrap;
+}
+
+.gb-profile-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(11, 19, 43, 0.95);
+  border: 1px solid rgba(197, 155, 63, 0.48);
+  overflow: hidden;
+}
+
+.gb-profile-bar-track.is-hero {
+  height: 9px;
+}
+
+.gb-profile-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #B8842A 0%, #F0D278 65%, #FFF4C2 100%);
+}
+
+.gb-profile-stars-caption {
+  margin-top: 5px;
+  font-size: 0.68rem;
+  color: #9FB3D4;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.gb-profile-pantheon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+
+.gb-profile-pantheon-row {
+  background: rgba(11, 19, 43, 0.72);
+  border: 1px solid rgba(197, 155, 63, 0.36);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.gb-profile-pantheon-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.gb-profile-pantheon-name {
+  font-family: Georgia, serif;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #FFF7DF;
+  white-space: nowrap;
+}
+
+.gb-profile-pantheon-stars {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #F0D278;
+  white-space: nowrap;
+}
+
+.gb-profile-pantheon-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  color: #9FB3D4;
+}
+
+.gb-profile-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gb-profile-stats-strip > div {
+  background: rgba(6, 12, 28, 0.75);
+  border: 1px solid rgba(197, 155, 63, 0.42);
+  border-radius: 8px;
+  padding: 7px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gb-profile-stats-strip span {
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #9FB3D4;
+  white-space: nowrap;
+}
+
+.gb-profile-stats-strip strong {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #F0D278;
+  white-space: nowrap;
+}
