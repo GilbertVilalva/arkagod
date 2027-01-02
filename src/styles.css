@@ -347,6 +347,77 @@ body {
   flex: 1;
 }
 
+/* Hub Top-Bar 3-Slot Lives & Respawn Widget (Aged Bronze/Gold over #0B132B) */
+.gb-lives-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #0b132b 0%, #132346 100%);
+  border: 1.5px solid #c59b3f;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(240, 210, 120, 0.3),
+    inset 0 -2px 4px rgba(2, 6, 16, 0.85);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.gb-lives-slots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gb-life-slot {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.gb-life-heart-svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.gb-life-slot.empty {
+  opacity: 0.55;
+}
+
+.gb-life-micro-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(11, 19, 43, 0.92);
+  border: 0.5px solid rgba(197, 155, 63, 0.65);
+  overflow: hidden;
+}
+
+.gb-life-micro-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #e1254e 0%, #f0d278 100%);
+}
+
+.gb-lives-timer {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #f0d278;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .gb-res-group {
   display: flex;
   align-items: center;
@@ -2667,21 +2738,20 @@ body {
 }
 
 .moira-modal-frame {
-  --moira-gold: #c9a24d;
-  --moira-gold-hi: #f3d58d;
+  --moira-gold: #c59b3f;
+  --moira-gold-hi: #f0d278;
   --moira-bronze: #7a5827;
-  --moira-panel: rgba(11, 19, 43, 0.64);
-  --moira-panel-deep: rgba(8, 14, 34, 0.68);
+  --moira-panel: rgba(11, 19, 43, 0.72);
   position: relative;
-  width: min(100%, 342px);
+  width: min(100%, 348px);
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 36px);
   padding: 28px 16px 26px;
   border-radius: 8px;
-  background: linear-gradient(180deg, rgba(11, 19, 43, 0.58) 0%, var(--moira-panel) 54%, var(--moira-panel-deep) 100%);
+  background: var(--moira-panel);
   border: 2px solid var(--moira-gold);
   box-shadow:
-    0 14px 34px rgba(0, 0, 0, 0.62),
-    inset 0 0 0 2px rgba(243, 213, 141, 0.14),
+    0 14px 34px rgba(0, 0, 0, 0.64),
+    inset 0 0 0 2px rgba(240, 210, 120, 0.16),
     inset 0 1px 0 rgba(255, 240, 196, 0.25);
   display: flex;
   flex-direction: column;
@@ -2691,8 +2761,8 @@ body {
 
 .moira-corner {
   position: absolute;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   pointer-events: none;
   z-index: 3;
 }
@@ -2732,9 +2802,13 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
-  min-width: 164px;
-  max-width: calc(100% - 48px);
-  padding: 6px 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 168px;
+  max-width: calc(100% - 44px);
+  padding: 6px 20px;
   border-radius: 6px;
   background: linear-gradient(180deg, #1b2848 0%, #0f1933 62%, #0a1226 100%);
   border: 2px solid var(--moira-gold);
@@ -2744,16 +2818,21 @@ body {
   text-align: center;
 }
 
+.moira-header-meander {
+  width: 20px;
+  height: 13px;
+  flex-shrink: 0;
+  display: block;
+}
+
 .moira-header-title {
   display: block;
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(0.95rem, 4vw, 1.16rem);
+  font-size: clamp(0.95rem, 4vw, 1.18rem);
   font-weight: 800;
   letter-spacing: 0.1em;
   color: var(--moira-gold-hi);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .moira-modal-body {
@@ -2765,8 +2844,8 @@ body {
 }
 
 .moira-emblem-medal {
-  width: 158px;
-  height: 136px;
+  width: 162px;
+  height: 138px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2779,60 +2858,49 @@ body {
   display: block;
 }
 
-.moira-divider {
-  width: 82%;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgba(201, 162, 77, 0) 0%,
-    rgba(201, 162, 77, 0.58) 50%,
-    rgba(201, 162, 77, 0) 100%
-  );
-}
-
 .moira-caption-block {
   width: 100%;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .moira-caption-title {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(0.7rem, 3vw, 0.82rem);
+  font-size: clamp(0.66rem, 2.85vw, 0.8rem);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--moira-gold-hi);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .moira-caption-sub {
-  font-size: clamp(0.72rem, 3vw, 0.8rem);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(0.72rem, 3vw, 0.82rem);
   font-weight: 600;
   letter-spacing: 0.05em;
-  color: #d6e2f5;
+  color: #ffffff;
+  white-space: nowrap;
 }
 
-/* Shared Primary Video CTA (`ctaVideoPrimary`) — Sober Emerald + Beveled Gold Rim */
+/* Shared Primary Video CTA (`ctaVideoPrimary`) — Emerald #145C32 + Double Gold Border */
 .moira-cta-video {
   position: relative;
   width: 100%;
-  margin-top: 6px;
-  padding: 11px 12px;
+  margin-top: 8px;
+  padding: 12px 12px;
   border-radius: 9px;
   border: 2px solid var(--moira-gold);
-  background: linear-gradient(180deg, #1d7552 0%, #145a3f 56%, #0d422d 100%);
-  color: #f6fbf8;
+  background: linear-gradient(180deg, #1b7843 0%, #145c32 58%, #0e4324 100%);
+  color: #ffffff;
   cursor: pointer;
   text-align: left;
   box-shadow:
-    0 4px 0 #082b1d,
-    0 8px 18px rgba(0, 0, 0, 0.52),
-    inset 0 1px 0 rgba(243, 213, 141, 0.45),
-    inset 0 -1px 0 rgba(6, 30, 20, 0.7);
+    0 4px 0 #082b17,
+    0 8px 18px rgba(0, 0, 0, 0.54),
+    inset 0 0 0 2px rgba(240, 210, 120, 0.32),
+    inset 0 1px 0 rgba(255, 245, 200, 0.45);
   transition: transform 0.09s ease;
 }
 
@@ -2848,17 +2916,18 @@ body {
 
 .moira-cta-ribbon {
   position: absolute;
-  top: -11px;
+  top: -12px;
   right: 10px;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 4px;
-  background: linear-gradient(180deg, #f3d58d 0%, #c6963d 100%);
-  border: 1px solid #fff3c4;
+  background: linear-gradient(180deg, #f3d889 0%, #c59b3f 100%);
+  border: 1.2px solid #fff3c4;
   color: #211504;
   font-size: 0.62rem;
   font-weight: 900;
   letter-spacing: 0.06em;
-  line-height: 1.3;
+  line-height: 1.35;
+  white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
@@ -2894,53 +2963,33 @@ body {
 
 .moira-cta-video-title {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(0.76rem, 3.25vw, 0.89rem);
+  font-size: clamp(0.7rem, 3.1vw, 0.87rem);
   font-weight: 800;
   color: #ffffff;
   letter-spacing: 0.02em;
-  line-height: 1.2;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 .moira-cta-video-sub {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: clamp(0.64rem, 2.6vw, 0.72rem);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(0.64rem, 2.75vw, 0.76rem);
   font-weight: 700;
-  letter-spacing: 0.05em;
-  color: #cdeed9;
+  letter-spacing: 0.04em;
+  color: #e6f5ec;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.moira-video-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.moira-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.moira-dot.on {
-  background: var(--moira-gold-hi);
-}
-
-.moira-dot.off {
-  background: rgba(11, 19, 43, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-}
-
-/* Shared Bottom Action Row (Iron Exit/Replay + Secondary Muted CTA) */
+/* Shared Bottom Action Row */
 .moira-bottom-row {
   width: 100%;
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+.moira-bottom-row-center {
+  align-items: center;
 }
 
 .moira-exit-wrap {
@@ -2964,11 +3013,17 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
   transition: transform 0.09s ease;
 }
 
 .moira-square-iron:active {
   transform: translateY(2px);
+}
+
+.moira-square-exit {
+  background: linear-gradient(180deg, #4b2a27 0%, #2b1817 60%, #1d1010 100%);
+  border-color: #7c6662;
 }
 
 .moira-cross-svg,
@@ -2979,14 +3034,12 @@ body {
 }
 
 .moira-exit-label {
-  font-size: 0.6rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #aebcd6;
-  max-width: 68px;
+  color: #ffffff;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Shared Secondary Muted CTA (`ctaSecondaryMuted`) */
@@ -2998,8 +3051,8 @@ body {
   border-radius: 8px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 9px;
+  justify-content: flex-start;
+  gap: 10px;
   cursor: pointer;
   transition: transform 0.09s ease;
 }
@@ -3015,22 +3068,21 @@ body {
 }
 
 .moira-cta-bronze {
-  background: linear-gradient(180deg, #5d4528 0%, #44311b 60%, #322212 100%);
-  border: 1.8px solid #9e7941;
+  background: linear-gradient(180deg, #74552e 0%, #523a1e 58%, #3c2914 100%);
+  border: 2px solid var(--moira-gold);
   box-shadow:
     0 3px 0 #1f140a,
-    inset 0 1px 0 rgba(243, 213, 141, 0.28);
-  color: #f4e2ba;
-  justify-content: flex-start;
+    inset 0 0 0 1.5px rgba(240, 210, 120, 0.22),
+    inset 0 1px 0 rgba(255, 240, 196, 0.28);
+  color: #ffffff;
 }
 
-.moira-cta-slate {
-  background: linear-gradient(180deg, #273454 0%, #19243d 60%, #11192d 100%);
-  border: 1.8px solid rgba(201, 162, 77, 0.52);
-  box-shadow:
-    0 3px 0 #0a1020,
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  color: #e4ecfa;
+.moira-cta-centered {
+  justify-content: center;
+}
+
+.moira-cta-centered .moira-cta-sec-copy {
+  align-items: center;
 }
 
 .moira-cta-sec-icon {
@@ -3056,120 +3108,116 @@ body {
   min-width: 0;
 }
 
-.moira-cta-slate .moira-cta-sec-copy {
-  align-items: center;
-}
-
 .moira-cta-sec-title {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(0.8rem, 3.3vw, 0.94rem);
+  font-size: clamp(0.76rem, 3.25vw, 0.94rem);
   font-weight: 800;
   letter-spacing: 0.04em;
+  color: #ffffff;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 .moira-cta-sec-sub {
-  font-size: 0.66rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #cbb58a;
+  color: #f3dfae;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* Victory Run Summary Strip */
+/* Victory Run Summary Strip (Matches Bronze +228 Plaque & Life Pill Reference) */
 .moira-run-summary {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .moira-summary-loot {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 16px;
+  gap: 8px;
+  padding: 6px 20px;
   border-radius: 999px;
-  background: rgba(8, 14, 34, 0.72);
-  border: 1.5px solid rgba(201, 162, 77, 0.65);
+  background: linear-gradient(180deg, #5d4528 0%, #3a2915 100%);
+  border: 2px solid var(--moira-gold);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 240, 196, 0.3);
+  white-space: nowrap;
 }
 
 .moira-summary-loot.is-doubled {
-  border-color: #56ecb9;
+  border-color: #6ee7b7;
 }
 
 .moira-summary-loot-val {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 1.24rem;
+  font-size: 1.28rem;
   font-weight: 900;
-  color: #ffe699;
+  color: #ffffff;
+  white-space: nowrap;
 }
 
 .moira-x2-pill {
   padding: 2px 6px;
   border-radius: 4px;
-  background: #1d7552;
+  background: #145c32;
   border: 1px solid #88f7cf;
-  color: #e6fff5;
+  color: #ffffff;
   font-size: 0.68rem;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 .moira-summary-lives {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 11px;
+  gap: 6px;
+  padding: 4px 14px;
   border-radius: 999px;
-  background: rgba(11, 19, 43, 0.68);
-  border: 1px solid rgba(180, 196, 224, 0.3);
-  color: #d3dff2;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  max-width: 100%;
+  background: rgba(11, 19, 43, 0.78);
+  border: 1.2px solid rgba(197, 155, 63, 0.55);
+  color: #ffffff;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(0.66rem, 2.8vw, 0.76rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .moira-summary-lives.is-bonus {
-  background: rgba(21, 94, 66, 0.42);
-  border-color: rgba(110, 231, 183, 0.58);
-  color: #c7ffe6;
+  border-color: rgba(240, 210, 120, 0.78);
 }
 
 .moira-summary-heart {
-  color: #ff6b8b;
-  font-size: 0.8rem;
+  color: #ff5c82;
+  font-size: 0.85rem;
 }
 
 .moira-doubled-plaque {
   width: 100%;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 8px;
   text-align: center;
-  background: rgba(20, 90, 63, 0.55);
-  border: 1.5px solid rgba(136, 247, 207, 0.6);
-  color: #d7ffef;
+  background: rgba(20, 92, 50, 0.65);
+  border: 1.6px solid var(--moira-gold);
+  color: #ffffff;
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 0.84rem;
   font-weight: 800;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .moira-inline-notice {
   width: 100%;
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(127, 29, 29, 0.55);
-  border: 1px solid rgba(255, 130, 130, 0.5);
+  background: rgba(127, 29, 29, 0.62);
+  border: 1px solid rgba(255, 130, 130, 0.55);
   color: #ffd0d0;
   font-size: 0.72rem;
   font-weight: 700;
@@ -3186,11 +3234,11 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 14px;
+  padding: 4px 16px;
   border-radius: 6px;
   background: linear-gradient(180deg, #1b2848 0%, #0d162e 100%);
-  border: 1.6px solid var(--moira-gold);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  border: 1.8px solid var(--moira-gold);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.62);
   white-space: nowrap;
 }
 
@@ -3201,14 +3249,15 @@ body {
 
 .moira-balance-text {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #d9c598;
+  color: var(--moira-gold-hi);
+  white-space: nowrap;
 }
 
 .moira-balance-text strong {
-  color: var(--moira-gold-hi);
+  color: #ffffff;
   font-weight: 900;
 }
 

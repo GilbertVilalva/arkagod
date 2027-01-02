@@ -1356,8 +1356,10 @@ export interface SaveData {
   highScores: HighScoreEntry[];
   abyssBestWaveByTier?: Record<number, number>;
   abyssStats?: AbyssStatsSummary;
-  /** Persistent campaign lives carried across stages (isolated from Abyss mode!) */
+  /** Persistent campaign lives carried across stages (absolute cap MAX_LIVES = 3, isolated from Abyss!) */
   persistentLives?: number;
+  /** Epoch ms timestamp anchoring passive campaign life regeneration (null when at 3/3) */
+  lastLifeRegenAt?: number | null;
   /** Queued +1 bonus life awarded by completing a stage life goal (0 or 1) */
   pendingBonusLife?: number;
   /** Whether the latest completed campaign stage earned a +1 life goal */

@@ -12,6 +12,13 @@ import {
   WorldDef,
 } from './types';
 import {
+  LIFE_REGEN_INTERVAL_MS,
+  MAX_LIVES,
+  reconcileLivesRegen,
+  updateCampaignLivesWithRegen,
+  type LivesRegenSnapshot,
+} from './livesRegen';
+import {
   syncPantheonPowerPoolsFromStages,
   unlockSubBossPowerForStage,
 } from './subBossPowerPool';
@@ -21,16 +28,16 @@ export const SCHEMA_VERSION = '2.0.0';
 export const ECONOMY_RESET_VERSION = 'real_economy_v1';
 export const STARTING_DRACHMAS = 0;
 
-/** Persistent campaign life economy guardrails (strictly isolated from Endless Abyss!) */
+/** Persistent campaign life economy guardrails (absolute cap MAX_LIVES = 3, isolated from Endless Abyss!) */
 export const MIN_ENTRY_LIVES = 1;
-export const STARTING_CAMPAIGN_LIVES = 3;
-export const LIFE_GOAL_MAX_LIVES = 3;
-export const MAX_LIVES_CAP_STANDARD = 5;
-export const MAX_LIVES_CAP_ADVANCED = 4;
+export const STARTING_CAMPAIGN_LIVES = MAX_LIVES;
+export const LIFE_GOAL_MAX_LIVES = MAX_LIVES;
+export const MAX_LIVES_CAP_STANDARD = MAX_LIVES;
+export const MAX_LIVES_CAP_ADVANCED = MAX_LIVES;
 export const LIFE_GOAL_COMBO_TARGET = 8;
 
-export function getMaxLivesCapForWorld(worldId: GodThemeId): number {
-  return worldId === 'greece' ? MAX_LIVES_CAP_STANDARD : MAX_LIVES_CAP_ADVANCED;
+export function getMaxLivesCapForWorld(_worldId: GodThemeId): number {
+  return MAX_LIVES;
 }
 
 export interface CampaignLifeGoalInput {
@@ -197,6 +204,7 @@ export function createDefaultSaveData(): SaveData {
     highScores: [],
     abyssBestWaveByTier: {},
     persistentLives: STARTING_CAMPAIGN_LIVES,
+    lastLifeRegenAt: null,
     pendingBonusLife: 0,
     lifeGoalEarned: false,
     lifeGoalReason: null,
@@ -502,8 +510,12 @@ export function loadSaveData(): SaveData {
           : undefined,
       persistentLives:
         typeof parsed.persistentLives === 'number' && Number.isFinite(parsed.persistentLives)
-          ? Math.max(0, Math.min(MAX_LIVES_CAP_STANDARD, Math.floor(parsed.persistentLives)))
+          ? Math.max(0, Math.min(MAX_LIVES, Math.floor(parsed.persistentLives)))
           : STARTING_CAMPAIGN_LIVES,
+      lastLifeRegenAt:
+        typeof parsed.lastLifeRegenAt === 'number' && Number.isFinite(parsed.lastLifeRegenAt)
+          ? Math.floor(parsed.lastLifeRegenAt)
+          : null,
       pendingBonusLife:
         typeof parsed.pendingBonusLife === 'number' && parsed.pendingBonusLife > 0 ? 1 : 0,
       lifeGoalEarned: Boolean(parsed.lifeGoalEarned),
@@ -513,10 +525,23 @@ export function loadSaveData(): SaveData {
         ...(parsed.settings ?? {}),
       },
     };
-    if (needsEconomyReset) {
-      saveSaveData(merged);
+    const regenSnap = reconcileLivesRegen(
+      {
+        currentLives: merged.persistentLives ?? STARTING_CAMPAIGN_LIVES,
+        lastLifeRegenAt: merged.lastLifeRegenAt ?? null,
+      },
+      Date.now(),
+      LIFE_REGEN_INTERVAL_MS
+    );
+    const reconciled: SaveData = {
+      ...merged,
+      persistentLives: regenSnap.currentLives,
+      lastLifeRegenAt: regenSnap.lastLifeRegenAt,
+    };
+    if (needsEconomyReset || regenSnap.stateChanged) {
+      saveSaveData(reconciled);
     }
-    return merged;
+    return reconciled;
   } catch {
     return fallback;
   }
@@ -724,26 +749,74 @@ export function recordStageCompletion(
   return next;
 }
 
-export function resolveCampaignEntryLives(data: SaveData, worldId: GodThemeId): number {
-  const cap = getMaxLivesCapForWorld(worldId);
-  const raw =
-    typeof data.persistentLives === 'number' && Number.isFinite(data.persistentLives)
-      ? Math.floor(data.persistentLives)
-      : STARTING_CAMPAIGN_LIVES;
-  // Guardrail: never enter a campaign stage with <= 0 lives (clamp to MIN_ENTRY_LIVES = 1!)
-  return Math.max(MIN_ENTRY_LIVES, Math.min(cap, raw));
+export function syncCampaignLivesRegen(
+  data: SaveData,
+  nowMs: number = Date.now(),
+  intervalMs: number = LIFE_REGEN_INTERVAL_MS
+): { save: SaveData; snapshot: LivesRegenSnapshot } {
+  const snapshot = reconcileLivesRegen(
+    {
+      currentLives:
+        typeof data.persistentLives === 'number' && Number.isFinite(data.persistentLives)
+          ? data.persistentLives
+          : STARTING_CAMPAIGN_LIVES,
+      lastLifeRegenAt: data.lastLifeRegenAt ?? null,
+    },
+    nowMs,
+    intervalMs
+  );
+
+  if (!snapshot.stateChanged) {
+    return { save: data, snapshot };
+  }
+
+  const next: SaveData = {
+    ...data,
+    persistentLives: snapshot.currentLives,
+    lastLifeRegenAt: snapshot.lastLifeRegenAt,
+  };
+  saveSaveData(next);
+  return { save: next, snapshot };
+}
+
+export function resolveCampaignEntryLives(
+  data: SaveData,
+  _worldId: GodThemeId,
+  nowMs: number = Date.now()
+): number {
+  const snap = reconcileLivesRegen(
+    {
+      currentLives:
+        typeof data.persistentLives === 'number' && Number.isFinite(data.persistentLives)
+          ? data.persistentLives
+          : STARTING_CAMPAIGN_LIVES,
+      lastLifeRegenAt: data.lastLifeRegenAt ?? null,
+    },
+    nowMs,
+    LIFE_REGEN_INTERVAL_MS
+  );
+  // Guardrail: never enter a campaign stage with <= 0 lives (clamp to [MIN_ENTRY_LIVES=1, MAX_LIVES=3]!)
+  return Math.max(MIN_ENTRY_LIVES, Math.min(MAX_LIVES, snap.currentLives));
 }
 
 export function persistCampaignLives(
   data: SaveData,
   remainingLives: number,
-  worldId: GodThemeId
+  _worldId: GodThemeId,
+  nowMs: number = Date.now()
 ): SaveData {
-  const cap = getMaxLivesCapForWorld(worldId);
-  const clamped = Math.max(0, Math.min(cap, Math.floor(remainingLives)));
+  const updated = updateCampaignLivesWithRegen(
+    {
+      currentLives: data.persistentLives ?? STARTING_CAMPAIGN_LIVES,
+      lastLifeRegenAt: data.lastLifeRegenAt ?? null,
+    },
+    remainingLives,
+    nowMs
+  );
   const next: SaveData = {
     ...data,
-    persistentLives: clamped,
+    persistentLives: updated.currentLives,
+    lastLifeRegenAt: updated.lastLifeRegenAt,
     pendingBonusLife: 0,
     lifeGoalEarned: false,
     lifeGoalReason: null,
@@ -754,11 +827,21 @@ export function persistCampaignLives(
 
 export function applyCampaignStageLifeGoal(
   data: SaveData,
-  goalEval: CampaignLifeGoalEvaluation
+  goalEval: CampaignLifeGoalEvaluation,
+  nowMs: number = Date.now()
 ): SaveData {
+  const updated = updateCampaignLivesWithRegen(
+    {
+      currentLives: data.persistentLives ?? STARTING_CAMPAIGN_LIVES,
+      lastLifeRegenAt: data.lastLifeRegenAt ?? null,
+    },
+    goalEval.nextPersistentLives,
+    nowMs
+  );
   const next: SaveData = {
     ...data,
-    persistentLives: goalEval.nextPersistentLives,
+    persistentLives: updated.currentLives,
+    lastLifeRegenAt: updated.lastLifeRegenAt,
     pendingBonusLife: goalEval.pendingBonusLife,
     lifeGoalEarned: goalEval.lifeGoalEarned,
     lifeGoalReason: goalEval.reason,

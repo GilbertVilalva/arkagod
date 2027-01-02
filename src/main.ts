@@ -17,6 +17,7 @@ import {
   renderReviveModalMarkup,
   renderVictoryModalMarkup,
 } from './endCycleModals';
+import { renderHubLivesWidgetMarkup } from './livesRegen';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
 import { reportReviveTelemetry } from './telemetry';
 import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
@@ -85,6 +86,7 @@ import {
   resetProgress,
   resolveCampaignEntryLives,
   spendDrachmas,
+  syncCampaignLivesRegen,
   updateLoadout,
   updatePantheonPoolHistory,
   updateSettings,
@@ -322,8 +324,26 @@ class ArkagodApp {
     App.addListener('appStateChange', ({ isActive }) => {
       if (!isActive && this.screen === 'playing' && this.engine && !this.dialogueOpen) {
         this.engine.setPaused(true);
+      } else if (isActive) {
+        this.refreshCampaignLivesRegen();
       }
     }).catch(() => undefined);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        this.refreshCampaignLivesRegen();
+      }
+    });
+  }
+
+  private refreshCampaignLivesRegen(): void {
+    const { save, snapshot } = syncCampaignLivesRegen(this.save);
+    this.save = save;
+    if (this.screen !== 'menu') return;
+    const existing = this.root.querySelector<HTMLElement>('#gb-hub-lives-widget');
+    if (existing) {
+      existing.outerHTML = renderHubLivesWidgetMarkup(snapshot);
+    }
   }
 
   private stopHomeFx(): void {
@@ -427,6 +447,7 @@ class ArkagodApp {
       this.selectedStageId = targetLevel.stageId;
     }
 
+    this.save = syncCampaignLivesRegen(this.save).save;
     const maxCap = getMaxLivesCapForWorld(worldId);
     const entryLives =
       typeof carryLives === 'number'
@@ -877,6 +898,8 @@ class ArkagodApp {
   // GodBreaker — Destruidor de Deuses Home Screen
   private renderMenu(): void {
     this.stopHomeFx();
+    const { save: syncedSave, snapshot: livesSnap } = syncCampaignLivesRegen(this.save);
+    this.save = syncedSave;
     const world = WORLDS[this.carouselIndex] ?? WORLDS[0];
     const unlockStatus = getPantheonUnlockStatus(this.save, world, WORLDS);
     const unlockedWorld = unlockStatus.unlocked;
@@ -1001,7 +1024,7 @@ class ArkagodApp {
 
         <!-- 1. Top Metallic Carved-Gold Resource Bar -->
         <header class="gb-res-bar">
-          <div class="gb-res-spacer"></div>
+          ${renderHubLivesWidgetMarkup(livesSnap)}
           <div class="gb-res-group">
             <button class="gb-res-pill" data-nav="shop" type="button" title="Tesouro (Dracmas) — Abrir Loja">
               ${coinSvg}
@@ -1347,6 +1370,7 @@ class ArkagodApp {
 
     this.hubChestTimerId = window.setInterval(() => {
       if (this.screen !== 'menu') return;
+      this.refreshCampaignLivesRegen();
       const pillEl = this.root.querySelector('#gb-periodic-timer');
       const btnEl = this.root.querySelector<HTMLButtonElement>('[data-action="periodic-chest"]');
       if (!pillEl || !btnEl) return;

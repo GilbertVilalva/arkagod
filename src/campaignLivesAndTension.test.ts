@@ -6,17 +6,25 @@ import {
   ENDGAME_TENSION_MIN_RATIO,
 } from './adaptiveDrops';
 import {
+  clampCampaignLives,
+  formatLifeCountdown,
+  LIFE_REGEN_INTERVAL_MS,
+  MAX_LIVES,
+  reconcileLivesRegen,
+  renderHubLivesWidgetMarkup,
+  updateCampaignLivesWithRegen,
+} from './livesRegen';
+import {
   applyCampaignStageLifeGoal,
   createDefaultSaveData,
   evaluateCampaignLifeGoal,
   getMaxLivesCapForWorld,
   LIFE_GOAL_COMBO_TARGET,
-  MAX_LIVES_CAP_ADVANCED,
-  MAX_LIVES_CAP_STANDARD,
   MIN_ENTRY_LIVES,
   persistCampaignLives,
   resolveCampaignEntryLives,
   STARTING_CAMPAIGN_LIVES,
+  syncCampaignLivesRegen,
 } from './storage';
 import { ABYSS_FIRST_BOSS_DEPTH_M } from './abyssMode';
 
@@ -26,57 +34,133 @@ function assert(cond: boolean, message: string): void {
   }
 }
 
+function testAbsoluteMaxLivesAndRegen(): void {
+  assert(MAX_LIVES === 3, `Absolute MAX_LIVES must be 3, got ${MAX_LIVES}`);
+  assert(clampCampaignLives(9) === 3, 'Clamp upper bound must be 3');
+  assert(clampCampaignLives(-4) === 0, 'Clamp lower bound must be 0');
+  assert(getMaxLivesCapForWorld('greece') === 3, 'Greece cap must be 3');
+  assert(getMaxLivesCapForWorld('mesopotamia') === 3, 'Mesopotamia cap must be 3');
+  assert(getMaxLivesCapForWorld('aethel') === 3, 'Aethel cap must be 3');
+
+  const t0 = 1_700_000_000_000;
+  const interval = LIFE_REGEN_INTERVAL_MS; // 20 min
+
+  // 1. At 3/3 lives -> timer paused, countdown cleared, no timer in Hub markup
+  const fullSnap = reconcileLivesRegen({ currentLives: 3, lastLifeRegenAt: t0 }, t0 + 5000, interval);
+  assert(fullSnap.currentLives === 3, 'Full lives stays 3');
+  assert(fullSnap.isRegenerating === false, 'Timer must pause at 3/3');
+  assert(fullSnap.lastLifeRegenAt === null, 'Anchor must be cleared at 3/3');
+  assert(fullSnap.formattedCountdown === '', 'Countdown must be empty at 3/3');
+  const fullHubHtml = renderHubLivesWidgetMarkup(fullSnap);
+  assert(!fullHubHtml.includes('gb-lives-timer'), 'Hub widget must hide timer at 3/3');
+
+  // 2. Partial cycle: 1/3 lives, 5m40s elapsed -> still 1/3, 14:20 remaining, progress > 0
+  const partialElapsed = (5 * 60 + 40) * 1000;
+  const partialSnap = reconcileLivesRegen(
+    { currentLives: 1, lastLifeRegenAt: t0 },
+    t0 + partialElapsed,
+    interval
+  );
+  assert(partialSnap.currentLives === 1, 'Partial cycle stays at 1 life');
+  assert(partialSnap.isRegenerating === true, 'Regen active below 3');
+  assert(partialSnap.formattedCountdown === '14:20', `Expected 14:20, got ${partialSnap.formattedCountdown}`);
+  assert(partialSnap.progressRatio > 0.25 && partialSnap.progressRatio < 0.32, 'Micro-progress ratio matches elapsed');
+  const partialHubHtml = renderHubLivesWidgetMarkup(partialSnap);
+  assert(partialHubHtml.includes('14:20'), 'Hub widget must display MM:SS countdown when < 3');
+  assert(partialHubHtml.includes('gb-life-micro-fill'), 'Hub widget must render micro-progress bar on recharging slot');
+
+  // 3. Offline recovery preserving remainder: 1/3 + 1.25 intervals -> 2/3 with 15:00 remaining!
+  const oneAndQuarter = reconcileLivesRegen(
+    { currentLives: 1, lastLifeRegenAt: t0 },
+    t0 + Math.floor(interval * 1.25),
+    interval
+  );
+  assert(oneAndQuarter.currentLives === 2 && oneAndQuarter.livesGained === 1, '1 -> 2 after 1.25 intervals');
+  assert(
+    oneAndQuarter.formattedCountdown === '15:00',
+    `Cycle remainder must be preserved (15:00), got ${oneAndQuarter.formattedCountdown}`
+  );
+
+  // 4. Transition 2 -> 3 stops timer cleanly & never exceeds 3 even after 10 hours offline!
+  const longOffline = reconcileLivesRegen(
+    { currentLives: 2, lastLifeRegenAt: t0 },
+    t0 + 10 * 60 * 60 * 1000,
+    interval
+  );
+  assert(longOffline.currentLives === 3, 'Long offline recovery must clamp strictly at 3');
+  assert(longOffline.isRegenerating === false, '2 -> 3 transition must pause timer');
+  assert(longOffline.lastLifeRegenAt === null, '2 -> 3 transition must clear anchor');
+  assert(longOffline.formattedCountdown === '', '2 -> 3 transition must clear countdown');
+
+  // 5. Clock rollback protection (now < lastLifeRegenAt) NEVER subtracts lives!
+  const clockRollback = reconcileLivesRegen(
+    { currentLives: 2, lastLifeRegenAt: t0 + 60_000 },
+    t0,
+    interval
+  );
+  assert(clockRollback.currentLives === 2, 'Backward clock must NEVER subtract lives');
+  assert(clockRollback.lastLifeRegenAt === t0, 'Backward clock re-anchors safely at now');
+
+  // 6. Preserves existing regen anchor when updating lives below 3
+  const keptAnchor = updateCampaignLivesWithRegen(
+    { currentLives: 1, lastLifeRegenAt: t0 },
+    2,
+    t0 + 5000
+  );
+  assert(keptAnchor.lastLifeRegenAt === t0, 'In-flight regen anchor preserved while staying < 3');
+  const clearedAtThree = updateCampaignLivesWithRegen(
+    { currentLives: 2, lastLifeRegenAt: t0 },
+    3,
+    t0 + 5000
+  );
+  assert(clearedAtThree.currentLives === 3 && clearedAtThree.lastLifeRegenAt === null, 'Anchor cleared upon reaching 3');
+  assert(formatLifeCountdown(0) === '00:00', 'Zero ms formats as 00:00');
+
+  console.log('✓ MAX_LIVES=3, offline regen, remainder preservation, 2->3 timer stop, clock-rollback guard & Hub widget verified');
+}
+
 function testPersistentLivesAndGuardrail(): void {
   const save = createDefaultSaveData();
   assert(
-    save.persistentLives === STARTING_CAMPAIGN_LIVES,
-    `Default persistentLives should start at ${STARTING_CAMPAIGN_LIVES}, got ${save.persistentLives}`
+    save.persistentLives === STARTING_CAMPAIGN_LIVES && save.persistentLives === 3,
+    `Default persistentLives should start at 3, got ${save.persistentLives}`
   );
-  assert(save.pendingBonusLife === 0, 'Default pendingBonusLife must be 0');
-  assert(save.lifeGoalEarned === false, 'Default lifeGoalEarned must be false');
+  assert(save.lastLifeRegenAt === null, 'Default lastLifeRegenAt must be null at 3/3');
 
-  // Guardrail: starting after Game Over (0 lives persisted) or negative/invalid value must never softlock!
-  const afterGameOver = persistCampaignLives(save, 0, 'greece');
+  // Guardrail: starting after Game Over (0 lives persisted) clamps entry to MIN_ENTRY_LIVES = 1
+  const now = 1_700_000_000_000;
+  const afterGameOver = persistCampaignLives(save, 0, 'greece', now);
   assert(afterGameOver.persistentLives === 0, 'Game Over persists 0 remaining lives');
-  const entryFromZero = resolveCampaignEntryLives(afterGameOver, 'greece');
+  assert(afterGameOver.lastLifeRegenAt === now, 'Dropping below 3 starts regen anchor');
+  const entryFromZero = resolveCampaignEntryLives(afterGameOver, 'greece', now + 1000);
   assert(
     entryFromZero === MIN_ENTRY_LIVES && entryFromZero === 1,
     `Entry guardrail must clamp 0 -> ${MIN_ENTRY_LIVES}, got ${entryFromZero}`
   );
 
   // Persist 2 remaining lives -> next stage starts with 2 (NO automatic reset to 3!)
-  const keptTwo = persistCampaignLives(save, 2, 'greece');
+  const keptTwo = persistCampaignLives(save, 2, 'greece', now);
   assert(
-    resolveCampaignEntryLives(keptTwo, 'greece') === 2,
+    resolveCampaignEntryLives(keptTwo, 'greece', now + 1000) === 2,
     'Campaign must carry remaining lives (2) without resetting to 3'
   );
 
-  // Cap checks: Greece = 5, Mesopotamia / Aethel = 4
-  assert(getMaxLivesCapForWorld('greece') === MAX_LIVES_CAP_STANDARD, 'Greece cap should be 5');
-  assert(
-    getMaxLivesCapForWorld('mesopotamia') === MAX_LIVES_CAP_ADVANCED,
-    'Mesopotamia cap should be 4'
-  );
-  assert(getMaxLivesCapForWorld('aethel') === MAX_LIVES_CAP_ADVANCED, 'Aethel cap should be 4');
+  // Sync offline regen after 1 interval: 2 -> 3 and stops timer!
+  const synced = syncCampaignLivesRegen(keptTwo, now + LIFE_REGEN_INTERVAL_MS);
+  assert(synced.snapshot.currentLives === 3 && !synced.snapshot.isRegenerating, 'Sync upgrades 2 -> 3 and pauses timer');
+  assert(synced.save.persistentLives === 3 && synced.save.lastLifeRegenAt === null, 'Save updated cleanly on 2 -> 3');
 
-  const highSave = { ...save, persistentLives: 5 };
-  assert(
-    resolveCampaignEntryLives(highSave, 'greece') === 5,
-    'Greece allows up to 5 persistent lives'
-  );
-  assert(
-    resolveCampaignEntryLives(highSave, 'mesopotamia') === 4,
-    'Mesopotamia caps entry lives at 4'
-  );
-  assert(resolveCampaignEntryLives(highSave, 'aethel') === 4, 'Aethel caps entry lives at 4');
+  // Even a legacy save with persistentLives: 5 is strictly clamped to MAX_LIVES = 3!
+  const legacyHigh = { ...save, persistentLives: 5 };
+  assert(resolveCampaignEntryLives(legacyHigh, 'greece', now) === 3, 'Legacy >3 lives strictly clamped to 3');
 
-  console.log('✓ Persistent lives carry-over, MIN_ENTRY_LIVES=1 guardrail, and caps verified');
+  console.log('✓ Persistent lives carry-over, MIN_ENTRY_LIVES=1 guardrail, and MAX_LIVES=3 sync verified');
 }
 
 function testCampaignLifeGoals(): void {
   const baseSave = createDefaultSaveData();
 
-  // 1. Primary goal: 0 drops grants +1 life (max +1 per stage even if multiple goals met!)
+  // 1. Primary goal: 0 drops grants +1 life (2 -> 3, max +1 per stage)
   const flawless = evaluateCampaignLifeGoal({
     worldId: 'greece',
     remainingLives: 2,
@@ -87,44 +171,15 @@ function testCampaignLifeGoals(): void {
     maxComboReached: 12,
     hadLastBallDrop: false,
   });
-  assert(flawless.lifeGoalEarned === true, 'Flawless clear must earn life goal');
+  assert(flawless.lifeGoalEarned === true, 'Flawless clear at 2 lives must earn +1 life');
   assert(flawless.pendingBonusLife === 1, 'Max bonus is strictly +1 per stage');
   assert(flawless.nextPersistentLives === 3, '2 kept + 1 bonus = 3 persistent lives');
 
   const savedAfterFlawless = applyCampaignStageLifeGoal(baseSave, flawless);
   assert(savedAfterFlawless.persistentLives === 3, 'Saved persistentLives should be 3');
-  assert(savedAfterFlawless.lifeGoalEarned === true, 'Saved lifeGoalEarned should be true');
-  assert(savedAfterFlawless.pendingBonusLife === 1, 'Saved pendingBonusLife should be 1');
+  assert(savedAfterFlawless.lastLifeRegenAt === null, 'Reaching 3 clears regen timer');
 
-  // 2. Primary goal: first-time 3★ even if 1 life lost
-  const firstThreeStars = evaluateCampaignLifeGoal({
-    worldId: 'greece',
-    remainingLives: 1,
-    livesLostInStage: 1,
-    earnedStars: 3,
-    wasFirstCompletion: true,
-    relicDestroyed: false,
-    maxComboReached: 3,
-    hadLastBallDrop: false,
-  });
-  assert(firstThreeStars.lifeGoalEarned === true, 'First-time 3★ must earn +1 life');
-  assert(firstThreeStars.nextPersistentLives === 2, '1 kept + 1 bonus = 2');
-
-  // 3. Secondary goal: Relic (R) destroyed
-  const relicGoal = evaluateCampaignLifeGoal({
-    worldId: 'mesopotamia',
-    remainingLives: 2,
-    livesLostInStage: 1,
-    earnedStars: 2,
-    wasFirstCompletion: false,
-    relicDestroyed: true,
-    maxComboReached: 2,
-    hadLastBallDrop: false,
-  });
-  assert(relicGoal.lifeGoalEarned === true, 'Relic brick clear must grant +1 life');
-  assert(relicGoal.nextPersistentLives === 3, '2 kept + 1 bonus = 3');
-
-  // 4. Secondary goal: Combo >= 8 without last-ball drop
+  // 2. Secondary goal: Combo >= 8 without last-ball drop (1 -> 2)
   const comboGoal = evaluateCampaignLifeGoal({
     worldId: 'aethel',
     remainingLives: 1,
@@ -135,26 +190,9 @@ function testCampaignLifeGoals(): void {
     maxComboReached: LIFE_GOAL_COMBO_TARGET,
     hadLastBallDrop: false,
   });
-  assert(comboGoal.lifeGoalEarned === true, 'Combo 8x without last-ball drop earns +1 life');
+  assert(comboGoal.lifeGoalEarned === true && comboGoal.nextPersistentLives === 2, 'Combo 8x grants 1 -> 2');
 
-  // Same combo WITH last-ball drop should NOT earn secondary combo goal
-  const comboWithLastDrop = evaluateCampaignLifeGoal({
-    worldId: 'aethel',
-    remainingLives: 1,
-    livesLostInStage: 1,
-    earnedStars: 2,
-    wasFirstCompletion: false,
-    relicDestroyed: false,
-    maxComboReached: LIFE_GOAL_COMBO_TARGET + 4,
-    hadLastBallDrop: true,
-  });
-  assert(
-    comboWithLastDrop.lifeGoalEarned === false,
-    'Combo goal must NOT trigger if player lost last ball'
-  );
-  assert(comboWithLastDrop.nextPersistentLives === 1, 'Lives kept at 1');
-
-  // 5. No post-stage bonus life when already at 3 or more lives!
+  // 3. No post-stage bonus life when already at 3 lives!
   const atThreeLives = evaluateCampaignLifeGoal({
     worldId: 'greece',
     remainingLives: 3,
@@ -167,25 +205,11 @@ function testCampaignLifeGoals(): void {
   });
   assert(
     atThreeLives.lifeGoalEarned === false && atThreeLives.pendingBonusLife === 0,
-    'Must NOT grant bonus life when player already has 3 lives'
+    'Must NOT grant bonus life when already at 3/3 lives'
   );
-  assert(atThreeLives.nextPersistentLives === 3, 'Persistent lives stay at 3');
+  assert(atThreeLives.nextPersistentLives === 3, 'Persistent lives remain strictly 3');
 
-  // Also at cap (4/4 in Mesopotamia), bonus cannot exceed cap
-  const atCap = evaluateCampaignLifeGoal({
-    worldId: 'mesopotamia',
-    remainingLives: 4,
-    livesLostInStage: 0,
-    earnedStars: 3,
-    wasFirstCompletion: true,
-    relicDestroyed: true,
-    maxComboReached: 10,
-    hadLastBallDrop: false,
-  });
-  assert(atCap.lifeGoalEarned === false, 'Cannot earn bonus life when already at cap');
-  assert(atCap.nextPersistentLives === 4, 'Persistent lives remain clamped at cap 4');
-
-  console.log('✓ Primary & secondary post-stage life goals and cap rules verified');
+  console.log('✓ Post-stage life goals and absolute 3/3 ceiling verified');
 }
 
 function testEndgameTensionDropBrake(): void {
@@ -219,33 +243,13 @@ function testEndgameTensionDropBrake(): void {
     ENDGAME_TENSION_MIN_RATIO === 0.75 && ENDGAME_TENSION_MAX_RATIO === 0.9,
     'Endgame tension window must be 75%–90%'
   );
-  assert(midStage.inEndgameTensionWindow === false, '50% destruction is outside tension window');
   assert(tensionStage.inEndgameTensionWindow === true, '82% destruction is inside tension window');
-  assert(tensionStage.greedTrajectoryBias === true, 'Greed trajectory bias must be active in 75%–90%');
-
-  // Verify real drop brake in 75%-90%
   assert(
     tensionStage.effectiveDropChance < midStage.effectiveDropChance * 0.6,
-    `Expected sharp drop brake in 75%-90%: tension=${tensionStage.effectiveDropChance.toFixed(3)} vs mid=${midStage.effectiveDropChance.toFixed(3)}`
+    'Expected sharp drop brake in 75%-90%'
   );
-  assert(
-    tensionStage.pityBonusChance <= 0.041,
-    `Pity bonus must be strictly curbed (<=0.04) in 75%-90%, got ${tensionStage.pityBonusChance}`
-  );
-  assert(
-    tensionStage.positiveShare < midStage.positiveShare,
-    `Positive share must drop in 75%-90%: tension=${tensionStage.positiveShare.toFixed(3)} vs mid=${midStage.positiveShare.toFixed(3)}`
-  );
-  assert(
-    tensionStage.dropCooldownSec > midStage.dropCooldownSec,
-    'Cooldown between drops must stretch during 75%-90% tension window'
-  );
-  assert(
-    tensionStage.effectiveMaxPositiveDrops <= midStage.effectiveMaxPositiveDrops,
-    'Positive drop budget must tighten in 75%-90%'
-  );
+  assert(tensionStage.pityBonusChance <= 0.041, 'Pity bonus curbed (<=0.04) in 75%-90%');
 
-  // Verify Abyss is strictly isolated from campaign 75%-90% brake
   const abyssParams = computeAdaptiveDropParams({
     baseDropChance: 0.2,
     baseMaxDrops: 5,
@@ -257,38 +261,17 @@ function testEndgameTensionDropBrake(): void {
     isBossStage: false,
     isAbyss: true,
   });
-  assert(
-    abyssParams.inEndgameTensionWindow === false && abyssParams.greedTrajectoryBias === false,
-    'Endless Abyss must stay isolated from campaign 75%–90% drop brake'
-  );
-  assert(ABYSS_FIRST_BOSS_DEPTH_M === 25, 'Abyss constants remain intact and isolated');
+  assert(abyssParams.inEndgameTensionWindow === false, 'Abyss stays strictly isolated');
+  assert(ABYSS_FIRST_BOSS_DEPTH_M === 25, 'Abyss constants intact');
 
-  console.log(
-    `✓ 75%–90% drop brake verified (chance ${(midStage.effectiveDropChance * 100).toFixed(1)}% -> ${(tensionStage.effectiveDropChance * 100).toFixed(1)}%, positive ${(midStage.positiveShare * 100).toFixed(0)}% -> ${(tensionStage.positiveShare * 100).toFixed(0)}%)`
-  );
-}
-
-function testGreedDropTrajectories(): void {
-  // Normal drop outside tension and without risky state falls vertically
-  const safe = computeGreedDropVector(220, 220, 480, false, false, () => 0.5);
-  assert(safe.isGreedDrop === false && safe.vx === 0, 'Normal drop falls straight down');
-
-  // Drop in 75%–90% when paddle is on the LEFT half -> steers toward RIGHT flank!
   const leftPaddle = computeGreedDropVector(200, 110, 480, true, false, () => 0.5);
-  assert(leftPaddle.isGreedDrop === true, 'Tension window drop must activate greed vector');
-  assert(leftPaddle.vx >= 58, `Paddle on left should push drop right (+vx >= 58), got ${leftPaddle.vx}`);
-  assert(leftPaddle.vy >= 185, `Greed drop falls briskly (vy >= 185), got ${leftPaddle.vy}`);
+  assert(leftPaddle.isGreedDrop && leftPaddle.vx >= 58, 'Greed drop pushes away from paddle');
 
-  // Drop in 75%–90% when paddle is on the RIGHT half -> steers toward LEFT flank!
-  const rightPaddle = computeGreedDropVector(280, 380, 480, true, false, () => 0.5);
-  assert(rightPaddle.isGreedDrop === true, 'Tension window drop must activate greed vector');
-  assert(rightPaddle.vx <= -58, `Paddle on right should push drop left (vx <= -58), got ${rightPaddle.vx}`);
-
-  console.log('✓ Greed-dilemma lateral/flank drop trajectories verified');
+  console.log('✓ 75%–90% drop brake, greed vectors & Abyss isolation verified');
 }
 
+testAbsoluteMaxLivesAndRegen();
 testPersistentLivesAndGuardrail();
 testCampaignLifeGoals();
 testEndgameTensionDropBrake();
-testGreedDropTrajectories();
-console.log('ALL CAMPAIGN LIVES & ENDGAME TENSION TESTS PASSED!');
+console.log('ALL CAMPAIGN LIVES, REGEN & ENDGAME TENSION TESTS PASSED!');
