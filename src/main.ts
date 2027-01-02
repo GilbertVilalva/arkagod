@@ -448,11 +448,12 @@ class ArkagodApp {
     }
 
     this.save = syncCampaignLivesRegen(this.save).save;
+    const encounterKind = targetLevel?.encounterKind ?? 'phase';
     const maxCap = getMaxLivesCapForWorld(worldId);
     const entryLives =
       typeof carryLives === 'number'
         ? Math.max(1, Math.min(maxCap, Math.floor(carryLives)))
-        : resolveCampaignEntryLives(this.save, worldId);
+        : resolveCampaignEntryLives(this.save, worldId, encounterKind);
 
     this.lastRunLoot = 0;
     this.bankedRunLoot = 0;
@@ -492,8 +493,10 @@ class ArkagodApp {
           stars,
           world.levels.length
         );
+        const clearedLevel = world.levels.find((l) => l.stageId === clearedStageId);
         const goalEval = evaluateCampaignLifeGoal({
           worldId: wId,
+          encounterKind: clearedLevel?.encounterKind ?? 'phase',
           remainingLives: lifeMetrics?.remainingLives ?? Math.max(1, this.lastHud?.lives ?? 1),
           livesLostInStage: lifeMetrics?.livesLostInStage ?? 0,
           earnedStars: stars,
@@ -506,7 +509,6 @@ class ArkagodApp {
         this.lastStageLifeGoal = goalEval;
 
         const curNode = world.mapNodes.find((n) => n.stageId === clearedStageId);
-        const clearedLevel = world.levels.find((l) => l.stageId === clearedStageId);
         if (curNode && curNode.next.length > 0) {
           const nextUnbeaten = curNode.next.find(
             (sId) => !getStageProgress(this.save, sId)?.completed
@@ -3171,8 +3173,11 @@ class ArkagodApp {
         const reviveCost = this.getExtraLifeCost();
         const canBuyLife = this.save.drachmas >= reviveCost;
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
-        const videoLeft = Math.max(0, maxVideoRevives - this.videoRevivesUsedInRun);
-        const canWatchVideo = videoLeft > 0;
+        const isUnlimitedVideo = !Number.isFinite(maxVideoRevives);
+        const videoLeft = isUnlimitedVideo
+          ? 1
+          : Math.max(0, maxVideoRevives - this.videoRevivesUsedInRun);
+        const canWatchVideo = isUnlimitedVideo || videoLeft > 0;
 
         modalSlot.innerHTML = renderReviveModalMarkup({
           reviveCost,
@@ -3180,7 +3185,7 @@ class ArkagodApp {
           canBuyLife,
           canWatchVideo,
           videoLeft,
-          maxVideoRevives,
+          maxVideoRevives: isUnlimitedVideo ? 1 : maxVideoRevives,
           notice: this.reviveNotice,
         });
 

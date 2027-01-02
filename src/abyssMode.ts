@@ -14,6 +14,7 @@ import type {
   DirectionalShieldSide,
   LevelDef,
   LootKind,
+  PowerUpType,
   SaveData,
   WorldDef,
 } from './types';
@@ -48,11 +49,137 @@ export const ABYSS_BOSS_GOLD_BONUS_STEP = 0.15;
 export const ABYSS_GOLDEN_FEVER_DURATION_SEC = 8;
 export const ABYSS_GOLDEN_FEVER_GOLD_MULTIPLIER = 2.0;
 export const ABYSS_CHALICE_COOLDOWN_REDUCTION = 0.25;
-export const ABYSS_CLEAN_RUSH_MULTIPLIER = 2.5;
+export const ABYSS_CLEAN_RUSH_MULTIPLIER = 1.85;
 export const ABYSS_ANTI_STALL_BRICK_THRESHOLD = 12;
 export const ABYSS_ANTI_STALL_SPEED_BONUS = 1.15;
 export const ABYSS_SEISMIC_PULSE_PX = 18;
 export const ABYSS_RESONANCE_BLAST_RADIUS_PX = 82;
+
+/**
+ * Telemetry-calibrated anti-snowball drop guardrails for Endless Abyss:
+ * Fixes the 22.7 drops/min +3/Fireball snowball discovered in live playtesting
+ * (`539m / 110 positive drops in 4m50s`) while keeping Abyss exciting & fair.
+ */
+export const ABYSS_DROP_BALANCE = {
+  /** Global minimum seconds between ANY Abyss power-up spawn (including Relic `R` bricks!) */
+  globalCooldownSec: 4.8,
+  /** Maximum falling power-up capsules allowed simultaneously on screen */
+  maxActivePowerUpItems: 2,
+  /** Strict maximum active balls in Abyss (prevents 9->27 multiball snowball!) */
+  maxActiveBalls: 6,
+  /** Weight multiplier for +3 (multiball) in Abyss */
+  multiballWeightScale: 0.35,
+  /** Minimum dedicated seconds between +3 spawns in Abyss */
+  multiballCooldownSec: 18,
+  /** Max +3 spawns within any sliding 60-second window */
+  multiballMaxPerMin: 2,
+  /** Block new +3 drop if active balls already >= threshold */
+  multiballBlockAtBalls: 3,
+  /** Weight multiplier for Fireball in Abyss */
+  fireballWeightScale: 0.45,
+  /** Minimum dedicated seconds between Fireball spawns in Abyss */
+  fireballCooldownSec: 16,
+  /** Max Fireball spawns within any sliding 60-second window */
+  fireballMaxPerMin: 2,
+  /** Base chance for a Relic `R` brick in Abyss to trigger a power-up (instead of 100%!) */
+  relicPowerUpChance: 0.35,
+} as const;
+
+export interface AbyssDropRateLimiterState {
+  lastAnyDropSec: number;
+  lastMultiballSec: number;
+  lastFireballSec: number;
+  multiballTimestampsSec: number[];
+  fireballTimestampsSec: number[];
+}
+
+export function createAbyssDropRateLimiterState(): AbyssDropRateLimiterState {
+  return {
+    lastAnyDropSec: -999,
+    lastMultiballSec: -999,
+    lastFireballSec: -999,
+    multiballTimestampsSec: [],
+    fireballTimestampsSec: [],
+  };
+}
+
+export function canSpawnAbyssPowerUp(
+  limiter: AbyssDropRateLimiterState,
+  elapsedSec: number,
+  activeFallingPowerUps: number
+): boolean {
+  if (activeFallingPowerUps >= ABYSS_DROP_BALANCE.maxActivePowerUpItems) {
+    return false;
+  }
+  return elapsedSec - limiter.lastAnyDropSec >= ABYSS_DROP_BALANCE.globalCooldownSec;
+}
+
+export function filterAndWeightAbyssPowerUpPool(
+  baseWeighted: Array<{ type: PowerUpType; weight: number }>,
+  limiter: AbyssDropRateLimiterState,
+  elapsedSec: number,
+  activeBalls: number,
+  fireballActive: boolean,
+  fallingTypes: PowerUpType[]
+): Array<{ type: PowerUpType; weight: number }> {
+  const windowStart = elapsedSec - 60;
+  const recentMulti = limiter.multiballTimestampsSec.filter((t) => t >= windowStart).length;
+  const recentFire = limiter.fireballTimestampsSec.filter((t) => t >= windowStart).length;
+
+  const multiballBlocked =
+    activeBalls >= ABYSS_DROP_BALANCE.multiballBlockAtBalls ||
+    fallingTypes.includes('multiball') ||
+    elapsedSec - limiter.lastMultiballSec < ABYSS_DROP_BALANCE.multiballCooldownSec ||
+    recentMulti >= ABYSS_DROP_BALANCE.multiballMaxPerMin;
+
+  const fireballBlocked =
+    fireballActive ||
+    fallingTypes.includes('fireball') ||
+    elapsedSec - limiter.lastFireballSec < ABYSS_DROP_BALANCE.fireballCooldownSec ||
+    recentFire >= ABYSS_DROP_BALANCE.fireballMaxPerMin;
+
+  return baseWeighted
+    .map((entry) => {
+      if (entry.type === 'multiball') {
+        if (multiballBlocked) return { type: entry.type, weight: 0 };
+        return {
+          type: entry.type,
+          weight: Math.max(1, entry.weight * ABYSS_DROP_BALANCE.multiballWeightScale),
+        };
+      }
+      if (entry.type === 'fireball') {
+        if (fireballBlocked) return { type: entry.type, weight: 0 };
+        return {
+          type: entry.type,
+          weight: Math.max(1, entry.weight * ABYSS_DROP_BALANCE.fireballWeightScale),
+        };
+      }
+      return entry;
+    })
+    .filter((entry) => entry.weight > 0);
+}
+
+export function recordAbyssPowerUpSpawn(
+  limiter: AbyssDropRateLimiterState,
+  type: PowerUpType,
+  elapsedSec: number
+): void {
+  limiter.lastAnyDropSec = elapsedSec;
+  const windowStart = elapsedSec - 60;
+  if (type === 'multiball') {
+    limiter.lastMultiballSec = elapsedSec;
+    limiter.multiballTimestampsSec = [
+      ...limiter.multiballTimestampsSec.filter((t) => t >= windowStart),
+      elapsedSec,
+    ];
+  } else if (type === 'fireball') {
+    limiter.lastFireballSec = elapsedSec;
+    limiter.fireballTimestampsSec = [
+      ...limiter.fireballTimestampsSec.filter((t) => t >= windowStart),
+      elapsedSec,
+    ];
+  }
+}
 
 // =========================================================================
 // TYPES & SNAPSHOT INTERFACES
@@ -634,13 +761,13 @@ export function pickNextAbyssEncounter(
 // =========================================================================
 
 /**
- * Time-based continuous survivor pacing curve (replaces fixed Tier multipliers & rigid pauses):
- * - 0:00-1:30:  5.5 px/s, micro-breathers 2.8s, HP 1.00x, Gold 1.00x
- * - 1:30-3:30:  8.5 px/s, no fixed pause (+15% anti-stall if <12 bricks), HP 1.35x, Gold 1.35x
- * - 3:30-6:00: 12.0 px/s, seismic pulse 18px / 25s, HP 1.85x, Gold 1.80x
- * - 6:00-9:00: 15.5 px/s, seismic pulse 18px / 18s + directional shields, HP 2.50x, Gold 2.40x
- * - 9:00+:     infinite scaling (+1.2 px/s & +0.30x Gold per extra minute)
- * - Clean Rush: if >80% of arena is cleared (`activeBrickCount <= clearRushThreshold`), speed x2.5!
+ * Gradual continuous survivor descent curve (smoothly interpolates speed with zero jarring jumps):
+ * - 0:00->1:30:  5.0 -> 7.6 px/s, micro-breathers 2.6s, HP 1.00x, Gold 1.00x
+ * - 1:30->3:30:  7.6 -> 10.8 px/s, no fixed pause (+15% anti-stall if <12 bricks), HP 1.35x, Gold 1.35x
+ * - 3:30->6:00: 10.8 -> 14.0 px/s, seismic pulse 18px / 25s, HP 1.85x, Gold 1.80x
+ * - 6:00->9:00: 14.0 -> 17.0 px/s, seismic pulse 18px / 18s + directional shields, HP 2.50x, Gold 2.40x
+ * - 9:00+:      infinite gradual scaling (+1.0 px/s & +0.30x Gold per extra minute)
+ * - Clean Rush: if >80% of arena is cleared (`activeBrickCount <= clearRushThreshold`), speed x1.85!
  */
 export function computeAbyssPacing(
   elapsedSec: number,
@@ -660,25 +787,29 @@ export function computeAbyssPacing(
 
   if (sec < 90) {
     tierBracket = '0_1m30';
-    baseSpeedPx = 5.5;
-    microBreatherSec = 2.8;
+    const u = sec / 90;
+    baseSpeedPx = Number((5.0 + u * 2.6).toFixed(2));
+    microBreatherSec = 2.6;
     microBreatherIntervalSec = 7.5;
     hpMultiplier = 1.0;
     timeGoldMultiplier = 1.0;
   } else if (sec < 210) {
     tierBracket = '1m30_3m30';
-    baseSpeedPx = 8.5;
+    const u = (sec - 90) / 120;
+    baseSpeedPx = Number((7.6 + u * 3.2).toFixed(2));
     hpMultiplier = 1.35;
     timeGoldMultiplier = 1.35;
   } else if (sec < 360) {
     tierBracket = '3m30_6m';
-    baseSpeedPx = 12.0;
+    const u = (sec - 210) / 150;
+    baseSpeedPx = Number((10.8 + u * 3.2).toFixed(2));
     seismicIntervalSec = 25;
     hpMultiplier = 1.85;
     timeGoldMultiplier = 1.8;
   } else if (sec < 540) {
     tierBracket = '6m_9m';
-    baseSpeedPx = 15.5;
+    const u = (sec - 360) / 180;
+    baseSpeedPx = Number((14.0 + u * 3.0).toFixed(2));
     seismicIntervalSec = 18;
     directionalShieldsEnabled = true;
     hpMultiplier = 2.5;
@@ -686,7 +817,7 @@ export function computeAbyssPacing(
   } else {
     tierBracket = '9m_plus';
     const extraMinutes = (sec - 540) / 60;
-    baseSpeedPx = Number((15.5 + extraMinutes * 1.2).toFixed(2));
+    baseSpeedPx = Number((17.0 + extraMinutes * 1.0).toFixed(2));
     seismicIntervalSec = Math.max(12, Number((18 - Math.floor(extraMinutes) * 0.6).toFixed(1)));
     directionalShieldsEnabled = true;
     hpMultiplier = Number((2.5 + extraMinutes * 0.35).toFixed(2));

@@ -1,17 +1,23 @@
 import {
+  ABYSS_CLEAN_RUSH_MULTIPLIER,
+  ABYSS_DROP_BALANCE,
   ABYSS_EXCLUSIVE_DROPS,
   ABYSS_FIRST_BOSS_DEPTH_M,
   ABYSS_SCULPTED_PATTERNS,
   ABYSS_SUB_BOSS_ROSTER,
   buildAsymmetricAbyssRow,
   buildCampaignBossPool,
+  canSpawnAbyssPowerUp,
   computeAbyssGoldMultiplier,
   computeAbyssPacing,
+  createAbyssDropRateLimiterState,
   createAbyssRowGeneratorState,
   createInitialEncounterDeckState,
+  filterAndWeightAbyssPowerUpPool,
   getAbyssAtmosphere,
   getAbyssHubLabel,
   pickNextAbyssEncounter,
+  recordAbyssPowerUpSpawn,
   rollAbyssExclusiveDrop,
   rollNextEncounterDepthGapM,
 } from './abyssMode';
@@ -145,9 +151,10 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     summary.push('3. Arquitetura assimétrica (brick-bond, 1x1/2x1/2x2, vazios táticos, escudos 6:00+): OK');
   }
 
-  // 4) Time Pacing Brackets, Seismic Pulses, Clean Rush 2.5x, Scalable Gold & 4 Relics + Depth Atmosphere
+  // 4) Gradual Time Pacing Curve, Anti-Snowball Drop Limiter, Clean Rush 1.85x, Gold & Atmosphere
   {
-    const p0 = computeAbyssPacing(30, 30, false);
+    const p0 = computeAbyssPacing(0, 30, false);
+    const p0Mid = computeAbyssPacing(45, 30, false);
     const p1 = computeAbyssPacing(120, 30, false);
     const p1Stall = computeAbyssPacing(120, 8, false);
     const p2 = computeAbyssPacing(250, 30, false);
@@ -155,13 +162,40 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     const p4 = computeAbyssPacing(660, 30, false); // 11:00 = 2 min past 9:00
     const pRush = computeAbyssPacing(120, 6, true);
 
-    assert(p0.baseSpeedPx === 5.5 && p0.microBreatherSec === 2.8 && p0.hpMultiplier === 1.0 && p0.timeGoldMultiplier === 1.0, '0:00-1:30 bracket mismatch');
-    assert(p1.baseSpeedPx === 8.5 && p1.microBreatherSec === 0 && p1.hpMultiplier === 1.35 && p1.timeGoldMultiplier === 1.35, '1:30-3:30 bracket mismatch');
+    assert(p0.baseSpeedPx === 5.0 && p0.microBreatherSec === 2.6 && p0.hpMultiplier === 1.0 && p0.timeGoldMultiplier === 1.0, '0:00 gradual start mismatch');
+    assert(p0Mid.baseSpeedPx > p0.baseSpeedPx && p0Mid.baseSpeedPx < p1.baseSpeedPx, 'Descent speed must ramp smoothly without jarring step jumps');
+    assert(p1.microBreatherSec === 0 && p1.hpMultiplier === 1.35 && p1.timeGoldMultiplier === 1.35, '1:30-3:30 bracket mismatch');
     assert(p1Stall.antiStallActive && p1Stall.effectiveSpeedPx > p1.effectiveSpeedPx, 'Anti-stall +15% must trigger when < 12 bricks');
-    assert(p2.baseSpeedPx === 12.0 && p2.seismicIntervalSec === 25 && p2.seismicDropPx === 18 && p2.hpMultiplier === 1.85 && p2.timeGoldMultiplier === 1.8, '3:30-6:00 bracket mismatch');
-    assert(p3.baseSpeedPx === 15.5 && p3.seismicIntervalSec === 18 && p3.directionalShieldsEnabled && p3.hpMultiplier === 2.5 && p3.timeGoldMultiplier === 2.4, '6:00-9:00 bracket mismatch');
-    assert(Math.abs(p4.baseSpeedPx - 17.9) < 0.05 && Math.abs(p4.timeGoldMultiplier - 3.0) < 0.05, '9:00+ infinite scaling (+1.2 px/s, +0.3x gold per min) mismatch');
-    assert(pRush.cleanRushActive && pRush.effectiveSpeedPx >= p1.baseSpeedPx * 2.5, 'Clean Rush must multiply speed by 2.5x');
+    assert(p2.baseSpeedPx > p1.baseSpeedPx && p2.seismicIntervalSec === 25 && p2.seismicDropPx === 18 && p2.hpMultiplier === 1.85 && p2.timeGoldMultiplier === 1.8, '3:30-6:00 bracket mismatch');
+    assert(p3.baseSpeedPx > p2.baseSpeedPx && p3.seismicIntervalSec === 18 && p3.directionalShieldsEnabled && p3.hpMultiplier === 2.5 && p3.timeGoldMultiplier === 2.4, '6:00-9:00 bracket mismatch');
+    assert(Math.abs(p4.baseSpeedPx - 19.0) < 0.05 && Math.abs(p4.timeGoldMultiplier - 3.0) < 0.05, '9:00+ infinite gradual scaling mismatch');
+    assert(
+      pRush.cleanRushActive && Math.abs(pRush.effectiveSpeedPx - p1.baseSpeedPx * ABYSS_CLEAN_RUSH_MULTIPLIER * 1.15) < 0.25,
+      'Clean Rush must apply contained multiplier'
+    );
+
+    // Anti-snowball Abyss drop limiter (+3 & Fireball cooldown, active-instance cap, per-min cap)
+    const limiter = createAbyssDropRateLimiterState();
+    assert(canSpawnAbyssPowerUp(limiter, 10, 0) === true, 'First Abyss drop allowed');
+    assert(canSpawnAbyssPowerUp(limiter, 10, ABYSS_DROP_BALANCE.maxActivePowerUpItems) === false, 'Active capsule cap enforced');
+    recordAbyssPowerUpSpawn(limiter, 'multiball', 10);
+    assert(canSpawnAbyssPowerUp(limiter, 12, 0) === false, 'Global 4.8s cooldown enforced');
+    assert(canSpawnAbyssPowerUp(limiter, 15, 0) === true, 'Allowed after global cooldown');
+    const filteredPool = filterAndWeightAbyssPowerUpPool(
+      [
+        { type: 'multiball', weight: 14 },
+        { type: 'fireball', weight: 10 },
+        { type: 'expand', weight: 15 },
+      ],
+      limiter,
+      15,
+      1,
+      true,
+      []
+    );
+    assert(!filteredPool.some((e) => e.type === 'multiball'), '+3 must be blocked during 18s dedicated cooldown');
+    assert(!filteredPool.some((e) => e.type === 'fireball'), 'Fireball must be blocked while already active');
+    assert(filteredPool.some((e) => e.type === 'expand'), 'Non-snowball drops remain available');
 
     // Combined gold multiplier: Time * (1 + 0.15 * bosses) * (Golden Fever ? 2 : 1)
     const gBase = computeAbyssGoldMultiplier(250, 2, false); // 1.80 * 1.30 = 2.34

@@ -243,7 +243,7 @@ export function mountRewardedAdPocPlayer(options: RewardedAdPocOptions): () => v
       <div class="ad-poc-topbar">
         <div class="ad-poc-left-pills">
           <span class="ad-poc-pill" id="ad-countdown-pill">Anúncio • ${formatAdClock(durationSeconds)}</span>
-          <span class="ad-poc-info-pill" title="Anúncio premiado simulado (POC ${durationSeconds}s • limite ${maxVideoRevives}/partida)">i</span>
+          <span class="ad-poc-info-pill" title="Anúncio premiado simulado (POC ${durationSeconds}s${Number.isFinite(maxVideoRevives) ? ` • limite ${maxVideoRevives}/partida` : ''})">i</span>
         </div>
         <div class="ad-poc-right-btns">
           <button class="ad-poc-icon-btn" id="ad-mute-btn" type="button" aria-label="Alternar som do anúncio">

@@ -9,7 +9,7 @@
  */
 
 export const MAX_LIVES = 3;
-export const LIFE_REGEN_INTERVAL_MS = 20 * 60 * 1000; // 20 minutes per passive life
+export const LIFE_REGEN_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes per passive life
 
 export interface LivesRegenState {
   currentLives: number;

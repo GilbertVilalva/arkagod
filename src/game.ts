@@ -2,6 +2,7 @@ import {
   ABYSS_BOSS_CLEAR_TOP_Y,
   ABYSS_CHALICE_COOLDOWN_REDUCTION,
   ABYSS_DEPTH_PX_PER_METER,
+  ABYSS_DROP_BALANCE,
   ABYSS_FIRST_BOSS_DEPTH_M,
   ABYSS_GLOBAL_RECORD_KEY,
   ABYSS_GOLDEN_FEVER_DURATION_SEC,
@@ -11,16 +12,21 @@ import {
   ABYSS_UNIT_COLS,
   buildAsymmetricAbyssRow,
   buildAbyssBaseLevelDef,
+  canSpawnAbyssPowerUp,
   computeAbyssGoldMultiplier,
   computeAbyssPacing,
+  createAbyssDropRateLimiterState,
   createAbyssRowGeneratorState,
   createInitialEncounterDeckState,
+  filterAndWeightAbyssPowerUpPool,
   getAbyssAtmosphere,
   getAbyssDropDef,
   pickNextAbyssEncounter,
+  recordAbyssPowerUpSpawn,
   rollAbyssExclusiveDrop,
   rollNextEncounterDepthGapM,
   type AbyssCampaignBossPool,
+  type AbyssDropRateLimiterState,
   type AbyssEncounterDeckState,
   type AbyssRowGeneratorState,
 } from './abyssMode';
@@ -470,6 +476,7 @@ export class ArkagodEngine {
   private abyssPeakArenaBricks = 48;
   private abyssCleanRushActive = false;
   private abyssDangerProximity = 0;
+  private abyssDropLimiter: AbyssDropRateLimiterState = createAbyssDropRateLimiterState();
   private stageInitialBricksBottom = 368;
   private persistentTide: PersistentPoolTideState | null = null;
 
@@ -859,6 +866,7 @@ export class ArkagodEngine {
     this.abyssPeakArenaBricks = 48;
     this.abyssCleanRushActive = false;
     this.abyssDangerProximity = 0;
+    this.abyssDropLimiter = createAbyssDropRateLimiterState();
 
     const baseLevel = buildAbyssBaseLevelDef();
     const world = getWorld('greece');
@@ -3937,15 +3945,39 @@ export class ArkagodEngine {
       isBossStage: Boolean(this.boss),
       isAbyss: this.abyssActive,
     });
+    const abyssAllowsDrop =
+      !this.abyssActive ||
+      canSpawnAbyssPowerUp(
+        this.abyssDropLimiter,
+        this.abyssElapsedDescentSec,
+        this.powerUps.length
+      );
+
     if (brick.kind === 'relic' || brick.dropGuaranteed) {
-      const spawned = this.spawnPowerUp(cx, cy, brick.dropGuaranteed, 1.0, adaptive.greedTrajectoryBias);
-      if (isPositivePowerUp(spawned)) {
-        this.dropsSpawnedInLevel++;
-        this.secSinceLastPositiveDrop = 0;
+      // In Endless Abyss, Relic `R` bricks obey the global cooldown, active-capsule limit, and 35% chance
+      // to eliminate the 22.7 drops/min snowball observed in telemetry!
+      const shouldSpawnRelicDrop =
+        !this.abyssActive ||
+        (abyssAllowsDrop && Math.random() < ABYSS_DROP_BALANCE.relicPowerUpChance);
+      if (shouldSpawnRelicDrop) {
+        const spawned = this.spawnPowerUp(
+          cx,
+          cy,
+          brick.dropGuaranteed,
+          1.0,
+          adaptive.greedTrajectoryBias
+        );
+        if (isPositivePowerUp(spawned)) {
+          this.dropsSpawnedInLevel++;
+          this.secSinceLastPositiveDrop = 0;
+        }
+        this.dropCooldown = this.abyssActive
+          ? ABYSS_DROP_BALANCE.globalCooldownSec
+          : Math.min(2.2, adaptive.dropCooldownSec);
+        this.bricksSinceLastDrop = 0;
       }
-      this.dropCooldown = Math.min(2.2, adaptive.dropCooldownSec);
-      this.bricksSinceLastDrop = 0;
     } else if (
+      abyssAllowsDrop &&
       this.dropsSpawnedInLevel < adaptive.effectiveMaxPositiveDrops &&
       this.dropCooldown <= 0
     ) {
@@ -3962,7 +3994,10 @@ export class ArkagodEngine {
           this.secSinceLastPositiveDrop = 0;
         }
         // Subtle per-drop jitter (±12%) breaks metronomic spacing
-        this.dropCooldown = Number((adaptive.dropCooldownSec * (0.88 + Math.random() * 0.24)).toFixed(2));
+        const baseCd = this.abyssActive
+          ? Math.max(ABYSS_DROP_BALANCE.globalCooldownSec, adaptive.dropCooldownSec)
+          : adaptive.dropCooldownSec;
+        this.dropCooldown = Number((baseCd * (0.88 + Math.random() * 0.24)).toFixed(2));
         this.bricksSinceLastDrop = 0;
       }
     }
@@ -6642,13 +6677,22 @@ export class ArkagodEngine {
     positiveShare = 0.76,
     greedBias = false
   ): PowerUpType {
-    let chosen: PowerUpType = forcedType ?? 'multiball';
-    if (!forcedType) {
+    const atMaxLivesCeiling = this.lives >= this.maxLives;
+    let resolvedForced = forcedType;
+    // STRICT BLOCK: never spawn an extralife capsule on the arena when already at MAX_LIVES (3/3)!
+    if (resolvedForced === 'extralife' && atMaxLivesCeiling) {
+      resolvedForced = this.hasEffect('shield') ? 'expand' : 'shield';
+    }
+
+    let chosen: PowerUpType = resolvedForced ?? 'multiball';
+    if (!resolvedForced) {
       const multiBonus = getMultiballUpgradeParams(this.powerLevels.upg_multiball ?? 0).weightBonus;
-      // Keep random extralife drops rare so post-stage goals drive organic life gain
+      // Keep random extralife drops rare and STRICTLY EXCLUDED whenever currentLives >= MAX_LIVES (3/3)!
       const lifeBonus =
         getExtraLifeUpgradeParams(this.powerLevels.upg_extralife ?? 0).weightBonus * 0.35;
-      const weighted = POWERUP_WEIGHTS.map((entry) => ({
+      let weighted = POWERUP_WEIGHTS.filter(
+        (entry) => !(atMaxLivesCeiling && entry.type === 'extralife')
+      ).map((entry) => ({
         type: entry.type,
         weight:
           entry.weight +
@@ -6658,7 +6702,23 @@ export class ArkagodEngine {
               ? lifeBonus
               : 0),
       }));
+
+      // Anti-snowball limiter in Endless Abyss: reduces weight & caps +3 and Fireball per minute
+      if (this.abyssActive) {
+        weighted = filterAndWeightAbyssPowerUpPool(
+          weighted,
+          this.abyssDropLimiter,
+          this.abyssElapsedDescentSec,
+          this.balls.length,
+          this.hasEffect('fireball'),
+          this.powerUps.map((p) => p.type)
+        );
+      }
       chosen = rollAdaptivePowerUpType(weighted, positiveShare);
+    }
+
+    if (this.abyssActive) {
+      recordAbyssPowerUpSpawn(this.abyssDropLimiter, chosen, this.abyssElapsedDescentSec);
     }
 
     const highSpeedOrMulti = this.balls.length >= 2 || this.hasEffect('speedup');
@@ -6742,8 +6802,8 @@ export class ArkagodEngine {
 
     if (type === 'multiball') {
       // Every ball currently in the arena multiplies into 3 (+2 angled clones per existing ball),
-      // with a generous mobile safety cap (27 orbs = 3 consecutive x3 chains) to keep 60 FPS locked.
-      const MAX_ACTIVE_BALLS = 27;
+      // strictly capped at 6 balls in Endless Abyss (anti-snowball) and 27 in Campaign.
+      const MAX_ACTIVE_BALLS = this.abyssActive ? ABYSS_DROP_BALANCE.maxActiveBalls : 27;
       const existingBalls = [...this.balls];
       const offsets = [-0.34, 0.34];
       for (const source of existingBalls) {

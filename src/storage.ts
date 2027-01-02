@@ -8,6 +8,7 @@ import {
   PaddleSkinId,
   PowerId,
   SaveData,
+  StageEncounterKind,
   SubBossPowerId,
   WorldDef,
 } from './types';
@@ -29,7 +30,9 @@ export const ECONOMY_RESET_VERSION = 'real_economy_v1';
 export const STARTING_DRACHMAS = 0;
 
 /** Persistent campaign life economy guardrails (absolute cap MAX_LIVES = 3, isolated from Endless Abyss!) */
-export const MIN_ENTRY_LIVES = 1;
+export const MIN_ENTRY_LIVES = 2;
+export const NORMAL_STAGE_MIN_ENTRY_LIVES = 2;
+export const BOSS_STAGE_ENTRY_LIVES = MAX_LIVES;
 export const STARTING_CAMPAIGN_LIVES = MAX_LIVES;
 export const LIFE_GOAL_MAX_LIVES = MAX_LIVES;
 export const MAX_LIVES_CAP_STANDARD = MAX_LIVES;
@@ -42,6 +45,7 @@ export function getMaxLivesCapForWorld(_worldId: GodThemeId): number {
 
 export interface CampaignLifeGoalInput {
   worldId: GodThemeId;
+  encounterKind?: StageEncounterKind;
   remainingLives: number;
   livesLostInStage: number;
   earnedStars: number;
@@ -61,17 +65,30 @@ export interface CampaignLifeGoalEvaluation {
 }
 
 /**
- * Evaluates post-stage life-goal reward (max +1 life per completed campaign stage):
- * - Only granted when the player currently has fewer than `LIFE_GOAL_MAX_LIVES` (3) lives.
- * - Primary Goal: 0 ball drops (`livesLostInStage === 0`) OR first-time `3 ★` completion.
- * - Secondary Goal: destroyed a Relic (`R`) brick OR hit `8x` combo without losing the last ball.
- * Respects `MIN_ENTRY_LIVES = 1` and per-pantheon `MAX_LIVES_CAP` (`5` Greece / `4` advanced).
+ * Evaluates post-stage life progression (absolute ceiling `MAX_LIVES = 3`):
+ * - Boss/Sub-boss clear (`sub_boss` / `final_boss`): always refills next stage to `3/3`.
+ * - Normal stage (`phase`): grants `+1` base completion life + optional goal bonus, strictly clamped to `3/3`.
+ *   (Never exceeds `3`, and never awards bonus life when already at `3/3`.)
  */
 export function evaluateCampaignLifeGoal(
   input: CampaignLifeGoalInput
 ): CampaignLifeGoalEvaluation {
-  const maxCap = getMaxLivesCapForWorld(input.worldId);
-  const keptLives = Math.max(MIN_ENTRY_LIVES, Math.min(maxCap, Math.floor(input.remainingLives)));
+  const maxCap = MAX_LIVES;
+  const keptLives = Math.max(0, Math.min(maxCap, Math.floor(input.remainingLives)));
+  const isBossEncounter =
+    input.encounterKind === 'sub_boss' || input.encounterKind === 'final_boss';
+
+  if (isBossEncounter) {
+    const gained = Math.max(0, maxCap - keptLives);
+    return {
+      lifeGoalEarned: gained > 0,
+      pendingBonusLife: gained > 0 ? 1 : 0,
+      reason: gained > 0 ? 'Chefe derrotado' : null,
+      keptLives,
+      nextPersistentLives: maxCap,
+      maxCap,
+    };
+  }
 
   let goalMet = false;
   let reason: string | null = null;
@@ -90,17 +107,17 @@ export function evaluateCampaignLifeGoal(
     reason = `Combo ${LIFE_GOAL_COMBO_TARGET}x`;
   }
 
-  // Never grant a post-stage bonus life when the player already has 3 or more lives!
-  const bonusCeiling = Math.min(maxCap, LIFE_GOAL_MAX_LIVES);
-  const canAddLife = keptLives < bonusCeiling;
-  const pendingBonusLife = goalMet && canAddLife ? 1 : 0;
-  const lifeGoalEarned = pendingBonusLife > 0;
-  const nextPersistentLives = Math.min(maxCap, keptLives + pendingBonusLife);
+  // Normal stage clear: +1 base life + +1 goal bonus (if met), strictly clamped to MAX_LIVES = 3!
+  const baseGain = keptLives < maxCap ? 1 : 0;
+  const goalBonus = goalMet ? 1 : 0;
+  const nextPersistentLives = Math.min(maxCap, Math.max(NORMAL_STAGE_MIN_ENTRY_LIVES, keptLives + baseGain + goalBonus));
+  const totalAdded = Math.max(0, nextPersistentLives - keptLives);
+  const lifeGoalEarned = totalAdded > 0;
 
   return {
     lifeGoalEarned,
-    pendingBonusLife,
-    reason: lifeGoalEarned ? reason : null,
+    pendingBonusLife: lifeGoalEarned ? 1 : 0,
+    reason: lifeGoalEarned ? (reason ?? 'Fase concluída') : null,
     keptLives,
     nextPersistentLives,
     maxCap,
@@ -782,8 +799,12 @@ export function syncCampaignLivesRegen(
 export function resolveCampaignEntryLives(
   data: SaveData,
   _worldId: GodThemeId,
+  encounterKind: StageEncounterKind = 'phase',
   nowMs: number = Date.now()
 ): number {
+  if (encounterKind === 'sub_boss' || encounterKind === 'final_boss') {
+    return BOSS_STAGE_ENTRY_LIVES;
+  }
   const snap = reconcileLivesRegen(
     {
       currentLives:
@@ -795,8 +816,8 @@ export function resolveCampaignEntryLives(
     nowMs,
     LIFE_REGEN_INTERVAL_MS
   );
-  // Guardrail: never enter a campaign stage with <= 0 lives (clamp to [MIN_ENTRY_LIVES=1, MAX_LIVES=3]!)
-  return Math.max(MIN_ENTRY_LIVES, Math.min(MAX_LIVES, snap.currentLives));
+  // Normal stage floor: ALWAYS start with at least 2 lives (clamped strictly to MAX_LIVES = 3)!
+  return Math.max(NORMAL_STAGE_MIN_ENTRY_LIVES, Math.min(MAX_LIVES, snap.currentLives));
 }
 
 export function persistCampaignLives(

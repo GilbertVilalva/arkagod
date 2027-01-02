@@ -12,34 +12,20 @@
  *    `@capacitor-community/admob` (`AdMob.prepareRewardVideoAd` / `AdMob.showRewardVideoAd`).
  */
 
-import { HADES_SUB_BOSS_CONFIG } from './hadesBoss';
-import { IRIS_SUB_BOSS_CONFIG } from './irisBoss';
-import { POSEIDON_SUB_BOSS_CONFIG } from './poseidonBoss';
 import type { StageEncounterKind } from './types';
 
 export const REWARDED_AD_DURATION_SECONDS = 30;
-export const MAX_VIDEO_REVIVES_PER_MATCH = 2;
+/** Unlimited rewarded video revives on the REVIVE modal so the video CTA is always available */
+export const MAX_VIDEO_REVIVES_PER_MATCH = Number.POSITIVE_INFINITY;
 
 /**
  * Returns the maximum number of 30s rewarded video revives allowed in a match.
- * Sub-bosses (`gre_sub_iris`, `gre_sub_hades`, `gre_sub_poseidon`) strictly allow 1 rewarded ad before Game Over.
+ * Kept unlimited so players ALWAYS have the option to watch a rewarded video for +1 life + 3s shield.
  */
 export function getMaxVideoRevivesForStage(
-  stageId: string,
-  encounterKind?: StageEncounterKind
+  _stageId: string,
+  _encounterKind?: StageEncounterKind
 ): number {
-  if (stageId === IRIS_SUB_BOSS_CONFIG.stageId) {
-    return IRIS_SUB_BOSS_CONFIG.monetization.maxVideoRevivesPerMatch;
-  }
-  if (stageId === HADES_SUB_BOSS_CONFIG.stageId) {
-    return HADES_SUB_BOSS_CONFIG.monetization.maxVideoRevivesPerMatch;
-  }
-  if (stageId === POSEIDON_SUB_BOSS_CONFIG.stageId) {
-    return POSEIDON_SUB_BOSS_CONFIG.monetization.maxVideoRevivesPerMatch;
-  }
-  if (encounterKind === 'sub_boss' || encounterKind === 'final_boss') {
-    return 1;
-  }
   return MAX_VIDEO_REVIVES_PER_MATCH;
 }
 
@@ -90,7 +76,7 @@ export function showRewardedExtraLifeAd(
   videoRevivesUsedInMatch = 0,
   maxVideoRevives = MAX_VIDEO_REVIVES_PER_MATCH
 ): Promise<RewardedAdResult> {
-  if (videoRevivesUsedInMatch >= maxVideoRevives) {
+  if (Number.isFinite(maxVideoRevives) && videoRevivesUsedInMatch >= maxVideoRevives) {
     return Promise.resolve({
       rewarded: false,
       reason: 'limit_reached',
