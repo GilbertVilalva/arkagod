@@ -133,8 +133,25 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
       return rngStep / 4294967296;
     };
 
+    // Verify opening minutes (0:00) are predominantly crisp 1-hit bricks (>= 75% 1-HP!)
+    let earlyTotal = 0;
+    let earlyOneHit = 0;
+    const earlyGen = createAbyssRowGeneratorState(13);
+    for (let r = 0; r < 16; r++) {
+      const earlyRow = buildAsymmetricAbyssRow(r, 15, 5, 24, 450, earlyGen, () => nextId++, detRng);
+      for (const b of earlyRow.bricks) {
+        earlyTotal++;
+        if (b.hp === 1) earlyOneHit++;
+      }
+    }
+    assert(
+      earlyTotal > 0 && earlyOneHit / earlyTotal >= 0.75,
+      `Opening Abyss rows must be predominantly 1-hit bricks (>=75%), got ${earlyOneHit}/${earlyTotal}`
+    );
+
+    // Late-game rows (10:00 = 600s) feature 2x1 Monoliths, 2x2 Resonance Cores, and directional shields!
     for (let r = 0; r < 48; r++) {
-      const row = buildAsymmetricAbyssRow(r, 400, 180, 24, 450, genState, () => nextId++, detRng);
+      const row = buildAsymmetricAbyssRow(r, 600, 180, 24, 450, genState, () => nextId++, detRng);
       assert(row.bricks.every((b) => b.kind !== 'obsidian'), 'Abyss must NEVER spawn unbreakable obsidian');
       if (row.embeddedLoot.length > 0) sawEmbeddedLoot = true;
       for (const b of row.bricks) {
@@ -151,27 +168,27 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     summary.push('3. Arquitetura assimétrica (brick-bond, 1x1/2x1/2x2, vazios táticos, escudos 6:00+): OK');
   }
 
-  // 4) Gradual Time Pacing Curve, Anti-Snowball Drop Limiter, Clean Rush 1.85x, Gold & Atmosphere
+  // 4) 10+ Minute Gradual Descent Curve, Anti-Snowball Drop Limiter, Clean Rush 1.55x, Gold & Atmosphere
   {
     const p0 = computeAbyssPacing(0, 30, false);
-    const p0Mid = computeAbyssPacing(45, 30, false);
-    const p1 = computeAbyssPacing(120, 30, false);
-    const p1Stall = computeAbyssPacing(120, 8, false);
-    const p2 = computeAbyssPacing(250, 30, false);
-    const p3 = computeAbyssPacing(400, 30, false);
-    const p4 = computeAbyssPacing(660, 30, false); // 11:00 = 2 min past 9:00
-    const pRush = computeAbyssPacing(120, 6, true);
+    const p0Mid = computeAbyssPacing(90, 30, false);
+    const p1 = computeAbyssPacing(240, 30, false); // 4:00 (3m-6m)
+    const p2 = computeAbyssPacing(420, 30, false); // 7:00 (6m-9m)
+    const p2Stall = computeAbyssPacing(420, 8, false);
+    const p3 = computeAbyssPacing(600, 30, false); // 10:00 (9m-12m)
+    const p4 = computeAbyssPacing(840, 30, false); // 14:00 = 2 min past 12:00
+    const pRush = computeAbyssPacing(420, 6, true);
 
-    assert(p0.baseSpeedPx === 5.0 && p0.microBreatherSec === 2.6 && p0.hpMultiplier === 1.0 && p0.timeGoldMultiplier === 1.0, '0:00 gradual start mismatch');
+    assert(p0.baseSpeedPx === 1.8 && p0.microBreatherSec === 3.2 && p0.hpMultiplier === 1.0 && p0.timeGoldMultiplier === 1.0, '0:00 slow opening mismatch');
     assert(p0Mid.baseSpeedPx > p0.baseSpeedPx && p0Mid.baseSpeedPx < p1.baseSpeedPx, 'Descent speed must ramp smoothly without jarring step jumps');
-    assert(p1.microBreatherSec === 0 && p1.hpMultiplier === 1.35 && p1.timeGoldMultiplier === 1.35, '1:30-3:30 bracket mismatch');
-    assert(p1Stall.antiStallActive && p1Stall.effectiveSpeedPx > p1.effectiveSpeedPx, 'Anti-stall +15% must trigger when < 12 bricks');
-    assert(p2.baseSpeedPx > p1.baseSpeedPx && p2.seismicIntervalSec === 25 && p2.seismicDropPx === 18 && p2.hpMultiplier === 1.85 && p2.timeGoldMultiplier === 1.8, '3:30-6:00 bracket mismatch');
-    assert(p3.baseSpeedPx > p2.baseSpeedPx && p3.seismicIntervalSec === 18 && p3.directionalShieldsEnabled && p3.hpMultiplier === 2.5 && p3.timeGoldMultiplier === 2.4, '6:00-9:00 bracket mismatch');
-    assert(Math.abs(p4.baseSpeedPx - 19.0) < 0.05 && Math.abs(p4.timeGoldMultiplier - 3.0) < 0.05, '9:00+ infinite gradual scaling mismatch');
+    assert(p1.microBreatherSec === 2.0 && p1.timeGoldMultiplier === 1.25, '3:00-6:00 bracket mismatch');
+    assert(p2Stall.antiStallActive && p2Stall.effectiveSpeedPx > p2.effectiveSpeedPx, 'Anti-stall +15% must trigger when < 12 bricks');
+    assert(p2.baseSpeedPx > p1.baseSpeedPx && p2.seismicIntervalSec === 35 && p2.seismicDropPx === 12 && p2.timeGoldMultiplier === 1.65, '6:00-9:00 bracket mismatch');
+    assert(p3.baseSpeedPx > p2.baseSpeedPx && p3.seismicIntervalSec === 26 && p3.directionalShieldsEnabled && p3.timeGoldMultiplier === 2.2, '9:00-12:00 bracket mismatch');
+    assert(Math.abs(p4.baseSpeedPx - 8.8) < 0.05 && Math.abs(p4.timeGoldMultiplier - 2.8) < 0.05, '12:00+ infinite gradual scaling mismatch');
     assert(
-      pRush.cleanRushActive && Math.abs(pRush.effectiveSpeedPx - p1.baseSpeedPx * ABYSS_CLEAN_RUSH_MULTIPLIER * 1.15) < 0.25,
-      'Clean Rush must apply contained multiplier'
+      pRush.cleanRushActive && Math.abs(pRush.effectiveSpeedPx - p2.baseSpeedPx * ABYSS_CLEAN_RUSH_MULTIPLIER * 1.15) < 0.25,
+      'Clean Rush must apply contained 1.55x multiplier'
     );
 
     // Anti-snowball Abyss drop limiter (+3 & Fireball cooldown, active-instance cap, per-min cap)
@@ -198,9 +215,9 @@ export function runAbyssModeTests(): { passed: number; summary: string[] } {
     assert(filteredPool.some((e) => e.type === 'expand'), 'Non-snowball drops remain available');
 
     // Combined gold multiplier: Time * (1 + 0.15 * bosses) * (Golden Fever ? 2 : 1)
-    const gBase = computeAbyssGoldMultiplier(250, 2, false); // 1.80 * 1.30 = 2.34
-    const gFever = computeAbyssGoldMultiplier(250, 2, true); // 4.68
-    assert(Math.abs(gBase - 2.34) < 0.01 && Math.abs(gFever - 4.68) < 0.01, `Gold multiplier mismatch: base=${gBase}, fever=${gFever}`);
+    const gBase = computeAbyssGoldMultiplier(420, 2, false); // 1.65 * 1.30 = 2.145
+    const gFever = computeAbyssGoldMultiplier(420, 2, true); // 4.29
+    assert(Math.abs(gBase - 2.145) < 0.01 && Math.abs(gFever - 4.29) < 0.01, `Gold multiplier mismatch: base=${gBase}, fever=${gFever}`);
 
     // 4 Exclusive Relics: Amber (+6, 3.2%), Ingot (+18, 1.6%), Chalice (+45, 0.45%), Crown (+120, 0.08%)
     assert(ABYSS_EXCLUSIVE_DROPS.length === 4, 'Expected 4 exclusive Abyss relics');

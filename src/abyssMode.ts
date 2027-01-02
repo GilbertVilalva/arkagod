@@ -49,7 +49,7 @@ export const ABYSS_BOSS_GOLD_BONUS_STEP = 0.15;
 export const ABYSS_GOLDEN_FEVER_DURATION_SEC = 8;
 export const ABYSS_GOLDEN_FEVER_GOLD_MULTIPLIER = 2.0;
 export const ABYSS_CHALICE_COOLDOWN_REDUCTION = 0.25;
-export const ABYSS_CLEAN_RUSH_MULTIPLIER = 1.85;
+export const ABYSS_CLEAN_RUSH_MULTIPLIER = 1.55;
 export const ABYSS_ANTI_STALL_BRICK_THRESHOLD = 12;
 export const ABYSS_ANTI_STALL_SPEED_BONUS = 1.15;
 export const ABYSS_SEISMIC_PULSE_PX = 18;
@@ -221,7 +221,7 @@ export interface AbyssEncounterSelection {
 }
 
 export interface AbyssPacingSnapshot {
-  tierBracket: '0_1m30' | '1m30_3m30' | '3m30_6m' | '6m_9m' | '9m_plus';
+  tierBracket: '0_3m' | '3m_6m' | '6m_9m' | '9m_12m' | '12m_plus';
   baseSpeedPx: number;
   effectiveSpeedPx: number;
   microBreatherSec: number;
@@ -761,13 +761,13 @@ export function pickNextAbyssEncounter(
 // =========================================================================
 
 /**
- * Gradual continuous survivor descent curve (smoothly interpolates speed with zero jarring jumps):
- * - 0:00->1:30:  5.0 -> 7.6 px/s, micro-breathers 2.6s, HP 1.00x, Gold 1.00x
- * - 1:30->3:30:  7.6 -> 10.8 px/s, no fixed pause (+15% anti-stall if <12 bricks), HP 1.35x, Gold 1.35x
- * - 3:30->6:00: 10.8 -> 14.0 px/s, seismic pulse 18px / 25s, HP 1.85x, Gold 1.80x
- * - 6:00->9:00: 14.0 -> 17.0 px/s, seismic pulse 18px / 18s + directional shields, HP 2.50x, Gold 2.40x
- * - 9:00+:      infinite gradual scaling (+1.0 px/s & +0.30x Gold per extra minute)
- * - Clean Rush: if >80% of arena is cleared (`activeBrickCount <= clearRushThreshold`), speed x1.85!
+ * Fun, hypnotic, 10+ minute survivor descent curve (starts very slow & ramps smoothly):
+ * - 0:00->3:00:  1.8 -> 2.6 px/s, micro-breathers 3.2s, HP 1.00x, Gold 1.00x (mostly 1-hit bricks!)
+ * - 3:00->6:00:  2.6 -> 3.8 px/s, micro-breathers 2.0s, HP 1.00->1.25x, Gold 1.25x
+ * - 6:00->9:00:  3.8 -> 5.4 px/s, no fixed pause (+15% anti-stall if <12 bricks), seismic 12px/35s, HP 1.25->1.65x, Gold 1.65x
+ * - 9:00->12:00: 5.4 -> 7.4 px/s, seismic 16px/26s + directional shields, HP 1.65->2.20x, Gold 2.20x
+ * - 12:00+:      infinite gradual scaling (+0.70 px/s, +0.30x HP & Gold per extra minute)
+ * - Clean Rush:  gentle x1.55 repopulation when >80% of arena is cleared
  */
 export function computeAbyssPacing(
   elapsedSec: number,
@@ -781,50 +781,56 @@ export function computeAbyssPacing(
   let microBreatherSec = 0;
   let microBreatherIntervalSec = 0;
   let seismicIntervalSec: number | null = null;
+  let seismicDropPx = 0;
   let directionalShieldsEnabled = false;
   let hpMultiplier: number;
   let timeGoldMultiplier: number;
 
-  if (sec < 90) {
-    tierBracket = '0_1m30';
-    const u = sec / 90;
-    baseSpeedPx = Number((5.0 + u * 2.6).toFixed(2));
-    microBreatherSec = 2.6;
-    microBreatherIntervalSec = 7.5;
+  if (sec < 180) {
+    tierBracket = '0_3m';
+    const u = sec / 180;
+    baseSpeedPx = Number((1.8 + u * 0.8).toFixed(2));
+    microBreatherSec = 3.2;
+    microBreatherIntervalSec = 8.5;
     hpMultiplier = 1.0;
     timeGoldMultiplier = 1.0;
-  } else if (sec < 210) {
-    tierBracket = '1m30_3m30';
-    const u = (sec - 90) / 120;
-    baseSpeedPx = Number((7.6 + u * 3.2).toFixed(2));
-    hpMultiplier = 1.35;
-    timeGoldMultiplier = 1.35;
   } else if (sec < 360) {
-    tierBracket = '3m30_6m';
-    const u = (sec - 210) / 150;
-    baseSpeedPx = Number((10.8 + u * 3.2).toFixed(2));
-    seismicIntervalSec = 25;
-    hpMultiplier = 1.85;
-    timeGoldMultiplier = 1.8;
+    tierBracket = '3m_6m';
+    const u = (sec - 180) / 180;
+    baseSpeedPx = Number((2.6 + u * 1.2).toFixed(2));
+    microBreatherSec = 2.0;
+    microBreatherIntervalSec = 11.0;
+    hpMultiplier = Number((1.0 + u * 0.25).toFixed(2));
+    timeGoldMultiplier = 1.25;
   } else if (sec < 540) {
     tierBracket = '6m_9m';
     const u = (sec - 360) / 180;
-    baseSpeedPx = Number((14.0 + u * 3.0).toFixed(2));
-    seismicIntervalSec = 18;
+    baseSpeedPx = Number((3.8 + u * 1.6).toFixed(2));
+    seismicIntervalSec = 35;
+    seismicDropPx = 12;
+    hpMultiplier = Number((1.25 + u * 0.4).toFixed(2));
+    timeGoldMultiplier = 1.65;
+  } else if (sec < 720) {
+    tierBracket = '9m_12m';
+    const u = (sec - 540) / 180;
+    baseSpeedPx = Number((5.4 + u * 2.0).toFixed(2));
+    seismicIntervalSec = 26;
+    seismicDropPx = 16;
     directionalShieldsEnabled = true;
-    hpMultiplier = 2.5;
-    timeGoldMultiplier = 2.4;
+    hpMultiplier = Number((1.65 + u * 0.55).toFixed(2));
+    timeGoldMultiplier = 2.2;
   } else {
-    tierBracket = '9m_plus';
-    const extraMinutes = (sec - 540) / 60;
-    baseSpeedPx = Number((17.0 + extraMinutes * 1.0).toFixed(2));
-    seismicIntervalSec = Math.max(12, Number((18 - Math.floor(extraMinutes) * 0.6).toFixed(1)));
+    tierBracket = '12m_plus';
+    const extraMinutes = (sec - 720) / 60;
+    baseSpeedPx = Number((7.4 + extraMinutes * 0.7).toFixed(2));
+    seismicIntervalSec = Math.max(12, Number((22 - Math.floor(extraMinutes) * 0.8).toFixed(1)));
+    seismicDropPx = ABYSS_SEISMIC_PULSE_PX;
     directionalShieldsEnabled = true;
-    hpMultiplier = Number((2.5 + extraMinutes * 0.35).toFixed(2));
-    timeGoldMultiplier = Number((2.4 + extraMinutes * 0.3).toFixed(2));
+    hpMultiplier = Number((2.2 + extraMinutes * 0.3).toFixed(2));
+    timeGoldMultiplier = Number((2.2 + extraMinutes * 0.3).toFixed(2));
   }
 
-  const antiStallActive = sec >= 90 && activeBrickCount < ABYSS_ANTI_STALL_BRICK_THRESHOLD;
+  const antiStallActive = sec >= 360 && activeBrickCount < ABYSS_ANTI_STALL_BRICK_THRESHOLD;
   let effectiveSpeedPx = baseSpeedPx;
   if (antiStallActive) {
     effectiveSpeedPx *= ABYSS_ANTI_STALL_SPEED_BONUS;
@@ -840,7 +846,7 @@ export function computeAbyssPacing(
     microBreatherSec,
     microBreatherIntervalSec,
     seismicIntervalSec,
-    seismicDropPx: seismicIntervalSec !== null ? ABYSS_SEISMIC_PULSE_PX : 0,
+    seismicDropPx,
     directionalShieldsEnabled,
     hpMultiplier,
     timeGoldMultiplier,
@@ -1175,7 +1181,10 @@ export function buildAsymmetricAbyssRow(
   const colLimit = isOddRow ? ABYSS_UNIT_COLS - 1 : ABYSS_UNIT_COLS;
 
   const pacing = computeAbyssPacing(elapsedSec);
-  const depthFactor = 1 + Math.min(1.1, Math.floor(depthMeters / 90) * 0.12);
+  const safeSec = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
+  // Gradual hardness curve (0.0 at 0:00 -> 1.0 at 9:00): opening minutes are predominantly crisp 1-hit bricks!
+  const armorRamp = Math.min(1, safeSec / 540);
+  const depthFactor = 1 + Math.min(0.65, Math.floor(depthMeters / 150) * 0.08);
   const hpMult = pacing.hpMultiplier * depthFactor;
 
   const { patternId, chars, hasTacticalVoidAt } = getTransformedSculptedRow(rowIndex, genState, rng);
@@ -1214,12 +1223,14 @@ export function buildAsymmetricAbyssRow(
       (chars[c + 1] ?? '.') !== '.' &&
       !blockedCols.has(c + 1);
 
-    // Roll rare 2x2 Resonance Core (~5.5% when spanning 2 cols on valid rows) or 2x1 Runic Monolith (~16%)
+    // Gradual multi-cell footprint chances: rare in the first minutes so opening rows feel crisp & fun!
     const sizeRoll = rng();
+    const chance2x2 = 0.03 + armorRamp * 0.025; // 3.0% -> 5.5%
+    const chance2x1 = 0.05 + armorRamp * 0.12; // 5.0% -> 17.0%
     let brickSize: '1x1' | '2x1' | '2x2' = '1x1';
-    if (canSpan2 && rowIndex >= 2 && sizeRoll < 0.055) {
+    if (canSpan2 && rowIndex >= 2 && sizeRoll < chance2x2) {
       brickSize = '2x2';
-    } else if (canSpan2 && sizeRoll < 0.22) {
+    } else if (canSpan2 && sizeRoll < chance2x2 + chance2x1) {
       brickSize = '2x1';
     }
 
@@ -1229,17 +1240,21 @@ export function buildAsymmetricAbyssRow(
     let accent = '#7DE8FF';
     let points = 130;
 
+    // Probability that a sculpted `B` cell becomes a 2-HP armored bronze brick:
+    // 10% at 0:00 -> ~38% at 3:00 -> ~68% at 6:00 -> 100% at 9:00+ (so opening 3 min is ~85%+ 1-hit!)
+    const bronzeArmorChance = 0.1 + armorRamp * 0.9;
+
     if (brickSize === '2x2') {
       // 2x2 Resonance Core: explodes adjacent bricks & yields bonus Drachmas on shatter!
       kind = 'relic';
-      baseHp = 2.8;
+      baseHp = 1.8 + armorRamp * 1.0; // starts at easy 2 HP, scales to 2.8x late-game
       color = '#3B1E6B';
       accent = '#F5C542';
       points = 420;
     } else if (brickSize === '2x1') {
-      // 2x1 Runic Monolith (~2.4x HP!)
+      // 2x1 Runic Monolith (2 HP early -> 2.4x HP late-game)
       kind = 'bronze';
-      baseHp = 2.4;
+      baseHp = 1.8 + armorRamp * 0.6;
       color = '#4F3518';
       accent = '#FFD97A';
       points = 290;
@@ -1251,11 +1266,11 @@ export function buildAsymmetricAbyssRow(
       points = 240;
     } else if (ch === 'R') {
       kind = 'relic';
-      baseHp = 2;
+      baseHp = safeSec < 180 ? 1 : 2;
       color = '#634A12';
       accent = '#F5C542';
       points = 280;
-    } else if (ch === 'B') {
+    } else if (ch === 'B' && rng() < bronzeArmorChance) {
       kind = 'bronze';
       baseHp = 2;
       color = '#523A18';
@@ -1266,7 +1281,9 @@ export function buildAsymmetricAbyssRow(
     const scaledHp =
       kind === 'explosive'
         ? 1
-        : Math.max(1, Math.min(14, Math.round(baseHp * hpMult)));
+        : baseHp === 1 && safeSec < 240
+          ? 1
+          : Math.max(1, Math.min(14, Math.round(baseHp * hpMult)));
 
     const width = brickSize === '1x1' ? unitW : unitW * 2 + gap;
     const height = brickSize === '2x2' ? brickH * 2 + gap : brickH;
