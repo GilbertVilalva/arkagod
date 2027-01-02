@@ -7,7 +7,26 @@ import {
   renderPlayerProfileModalMarkup,
 } from './hubShell';
 import { LIFE_REGEN_INTERVAL_MS, reconcileLivesRegen } from './livesRegen';
-import { createDefaultSaveData, getWorldMaxStars, recordStageCompletion } from './storage';
+import { isOrbUnlocked, isPaddleUnlocked } from './loadout';
+import {
+  getBlockVisibilityState,
+  getFinalBossRevealState,
+  getSubBossRevealState,
+  isMapNodeInteractive,
+} from './mapProgression';
+import {
+  buyPowerUpgrade,
+  createDefaultSaveData,
+  DEV_INFINITE_DRACHMAS,
+  getEffectiveDrachmas,
+  getWorldMaxStars,
+  isDeveloperMode,
+  isWorldUnlocked,
+  recordStageCompletion,
+  spendDrachmas,
+  updateSettings,
+} from './storage';
+import { isTelemetryDeveloperMode, setTelemetryDeveloperMode } from './telemetry';
 import { WORLDS } from './worlds';
 
 function assert(cond: boolean, message: string): void {
@@ -118,7 +137,51 @@ function testUnlockedPantheonsStarsInProfile(): void {
   console.log('✓ Player profile modal & card stars strictly capped to unlocked pantheons and reactive on unlock!');
 }
 
+function testDeveloperModeFullUnlockInfiniteGoldAndFlag(): void {
+  let save = createDefaultSaveData();
+  assert(!isDeveloperMode(save), 'Developer mode must be OFF by default');
+
+  save = updateSettings(save, { developerMode: true, unlockAllLevels: true });
+  assert(isDeveloperMode(save), 'Developer mode active');
+  assert(getEffectiveDrachmas(save) === DEV_INFINITE_DRACHMAS, 'Infinite drachmas active in Dev Mode');
+
+  // All playable pantheons, blocks, sub-bosses, final bosses, and boss loadouts unlocked!
+  for (const w of WORLDS.filter((world) => world.playable)) {
+    assert(isWorldUnlocked(save, w, WORLDS), `Dev mode unlocks pantheon ${w.id}`);
+    for (const blk of w.blocks) {
+      assert(getBlockVisibilityState(save, w, blk.blockIndex) === 'visible', `Block ${blk.blockId} visible`);
+      if (blk.subBoss) {
+        assert(getSubBossRevealState(save, w, blk.blockIndex) === 'revealed', `Sub-boss ${blk.subBoss.stageId} revealed`);
+      }
+    }
+    assert(getFinalBossRevealState(save, w) === 'revealed', `Final boss ${w.finalBossId} revealed`);
+    const finalNode = w.mapNodes.find((n) => n.stageId === w.finalBossId)!;
+    assert(isMapNodeInteractive(save, w, finalNode), `Final boss ${w.finalBossId} interactive`);
+  }
+
+  assert(isPaddleUnlocked(save, 'solis') && isOrbUnlocked(save, 'aethel'), 'Boss loadouts unlocked in Dev Mode');
+
+  // Infinite spending works with 0 real drachmas and does NOT corrupt real drachmas balance!
+  const afterBuy = buyPowerUpgrade(save, 'upg_laser', 110000);
+  assert(afterBuy.powerLevels.upg_laser === 1 && afterBuy.drachmas === 0, 'Dev upgrade succeeds without corrupting real balance');
+  assert(spendDrachmas(afterBuy, 50000) !== null, 'Dev spendDrachmas never fails');
+
+  // Header shows DEV badge and ∞
+  const fullLives = reconcileLivesRegen({ currentLives: 3, lastLifeRegenAt: null }, Date.now(), LIFE_REGEN_INTERVAL_MS);
+  const devHeader = renderPersistentHeaderMarkup(fullLives, 0, true);
+  assert(devHeader.includes('DEV') && devHeader.includes('∞'), 'Header displays DEV badge and ∞');
+
+  // Telemetry developerMode flag toggles cleanly
+  setTelemetryDeveloperMode(true);
+  assert(isTelemetryDeveloperMode() === true, 'Telemetry dev flag ON');
+  setTelemetryDeveloperMode(false);
+  assert(isTelemetryDeveloperMode() === false, 'Telemetry dev flag OFF');
+
+  console.log('✓ Developer Mode full unlock, infinite Drachmas, DEV badge & telemetry isolation flag verified!');
+}
+
 testCleanPersistentHeader();
 testPersistentBottomNavActiveStates();
 testUnlockedPantheonsStarsInProfile();
-console.log('ALL HUB SHELL, HEADER & PLAYER PROFILE TESTS PASSED!');
+testDeveloperModeFullUnlockInfiniteGoldAndFlag();
+console.log('ALL HUB SHELL, HEADER, DEV MODE & PLAYER PROFILE TESTS PASSED!');

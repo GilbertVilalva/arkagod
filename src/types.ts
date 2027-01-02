@@ -1203,6 +1203,7 @@ export interface GameSettings {
   hapticsEnabled: boolean;
   controlMode: 'direct' | 'relative';
   unlockAllLevels: boolean;
+  developerMode?: boolean;
 }
 
 export type SubBossPowerId =

@@ -461,7 +461,7 @@ export function renderCtaSecondaryMuted(props: CtaSecondaryMutedProps): string {
 
 export function renderBalancePlaque(balance: number, locale: ModalLocale): string {
   const copy = getEndCycleCopy(locale);
-  const formatted = formatLocalizedNumber(balance, locale);
+  const formatted = balance >= 999_999_999 ? '∞' : formatLocalizedNumber(balance, locale);
   return `
     <div class="moira-balance-plaque" title="${escapeHtml(copy.balanceLabel)}: ${formatted}">
       ${COIN_MEDAL_SVG}

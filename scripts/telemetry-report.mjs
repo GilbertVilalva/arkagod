@@ -38,17 +38,28 @@ const fmt = (s) =>
       ? `${s.toFixed(1)}s`
       : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`;
 
-const events = readJsonl(stageFilePath).filter(
+const showDevOnly = process.argv.includes('--dev');
+const allEvents = readJsonl(stageFilePath).filter(
   (e) => typeof e.stageId === 'string' && typeof e.durationSec === 'number'
 );
-const revives = readJsonl(reviveFilePath).filter(
+const allRevives = readJsonl(reviveFilePath).filter(
   (e) => typeof e.action === 'string' && typeof e.stageId === 'string'
 );
+const devEventsCount = allEvents.filter((e) => Boolean(e.developerMode)).length;
+const devRevivesCount = allRevives.filter((r) => Boolean(r.developerMode)).length;
+const events = allEvents.filter((e) => (showDevOnly ? Boolean(e.developerMode) : !e.developerMode));
+const revives = allRevives.filter((r) => (showDevOnly ? Boolean(r.developerMode) : !r.developerMode));
 const labels = readLabels(labelsFilePath);
 
 if (events.length === 0 && revives.length === 0) {
-  console.log('Nenhum dado registrado ainda em telemetry/.');
-  console.log('Jogue no servidor local (http://localhost:5173) ou abra http://localhost:5173/telemetry');
+  console.log(
+    showDevOnly
+      ? 'Nenhum dado em Modo Desenvolvedor registrado ainda.'
+      : 'Nenhum dado real registrado ainda em telemetry/.'
+  );
+  if (!showDevOnly && (devEventsCount > 0 || devRevivesCount > 0)) {
+    console.log(`(${devEventsCount} partidas + ${devRevivesCount} eventos de vídeo isolados em Modo Desenvolvedor — rode com --dev para visualizar)`);
+  }
   process.exit(0);
 }
 
@@ -93,7 +104,12 @@ const byIdSummary = allIds.map((id) => {
 });
 
 byIdSummary.sort((a, b) => b.Partidas - a.Partidas);
-console.log(`\n=== GodBreaker — Resumo Consolidado por ID (${allIds.length} jogador(es) • ${events.length} partidas) ===\n`);
+const modeTitle = showDevOnly ? 'MODO DESENVOLVEDOR' : 'DADOS REAIS (SEM DEV)';
+console.log(`\n=== GodBreaker — Resumo por ID [${modeTitle}] (${allIds.length} jogador(es) • ${events.length} partidas) ===`);
+if (!showDevOnly && (devEventsCount > 0 || devRevivesCount > 0)) {
+  console.log(`ℹ️  Isolados em Modo Desenvolvedor: ${devEventsCount} partida(s) e ${devRevivesCount} evento(s) de vídeo (use "npm run report -- --dev").`);
+}
+console.log('');
 console.table(byIdSummary);
 
 const campaignOnly = events.filter((e) => !isAbyss(e));

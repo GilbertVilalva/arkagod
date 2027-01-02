@@ -18,6 +18,7 @@ export interface StageTelemetryEvent {
   runId?: string;
   sessionId?: string;
   platform?: string;
+  developerMode?: boolean;
   stageId: string;
   worldId: GodThemeId;
   levelName: string;
@@ -41,6 +42,7 @@ export interface StageTelemetryEvent {
 export interface ReviveTelemetryEvent {
   sessionId?: string;
   platform?: string;
+  developerMode?: boolean;
   action: ReviveTelemetryAction;
   rewardPlacement?: RewardedVideoPlacement;
   stageId: string;
@@ -63,6 +65,15 @@ export interface ReviveTelemetryEvent {
 
 const DEVICE_ID_KEY = 'godbreaker_telemetry_device_v1';
 let cachedSessionId: string | null = null;
+let telemetryDeveloperMode = false;
+
+export function setTelemetryDeveloperMode(enabled: boolean): void {
+  telemetryDeveloperMode = Boolean(enabled);
+}
+
+export function isTelemetryDeveloperMode(): boolean {
+  return telemetryDeveloperMode;
+}
 
 export function getOrCreateDeviceId(): string {
   try {
@@ -158,7 +169,7 @@ function postTelemetryJson(endpoint: string, payload: unknown): void {
  * Never blocks the main loop and silently ignores network errors.
  */
 export function reportStageTelemetry(
-  payload: Omit<StageTelemetryEvent, 'deviceId' | 'timestamp' | 'sessionId' | 'platform'>
+  payload: Omit<StageTelemetryEvent, 'deviceId' | 'timestamp' | 'sessionId' | 'platform' | 'developerMode'>
 ): void {
   if (!isLocalTelemetryEnabled()) return;
   if (!Number.isFinite(payload.durationSec) || payload.durationSec < 0.5) return;
@@ -168,6 +179,7 @@ export function reportStageTelemetry(
     runId: payload.runId ?? `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     sessionId: getSessionId(),
     platform: detectShortPlatform(),
+    developerMode: telemetryDeveloperMode,
     durationSec: Number(payload.durationSec.toFixed(1)),
     deviceId: getOrCreateDeviceId(),
     timestamp: new Date().toISOString(),
@@ -181,7 +193,7 @@ export function reportStageTelemetry(
  * and paid Drachma extra-life economy testing.
  */
 export function reportReviveTelemetry(
-  payload: Omit<ReviveTelemetryEvent, 'deviceId' | 'timestamp' | 'sessionId' | 'platform'>
+  payload: Omit<ReviveTelemetryEvent, 'deviceId' | 'timestamp' | 'sessionId' | 'platform' | 'developerMode'>
 ): void {
   if (!isLocalTelemetryEnabled()) return;
 
@@ -189,6 +201,7 @@ export function reportReviveTelemetry(
     ...payload,
     sessionId: getSessionId(),
     platform: detectShortPlatform(),
+    developerMode: telemetryDeveloperMode,
     watchedSec:
       typeof payload.watchedSec === 'number' && Number.isFinite(payload.watchedSec)
         ? Number(payload.watchedSec.toFixed(1))

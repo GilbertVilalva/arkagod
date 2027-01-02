@@ -29,7 +29,7 @@ import {
 } from './hubShell';
 import { renderHubLivesWidgetMarkup } from './livesRegen';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
-import { reportReviveTelemetry } from './telemetry';
+import { reportReviveTelemetry, setTelemetryDeveloperMode } from './telemetry';
 import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
 import { SoundDirector, soundEngine } from './audio';
 import { buildBossHpSquaresMarkup, computeBossHpSquareModel } from './bossHud';
@@ -80,11 +80,13 @@ import {
   applyCampaignStageLifeGoal,
   buyPowerUpgrade,
   evaluateCampaignLifeGoal,
+  getEffectiveDrachmas,
   getMaxLivesCapForWorld,
   getPantheonUnlockStatus,
   getStageProgress,
   getWorldPhaseCount,
   getWorldStats,
+  isDeveloperMode,
   isStageReachableByPath,
   isWorldUnlocked,
   loadSaveData,
@@ -308,6 +310,7 @@ class ArkagodApp {
   private applySettings(): void {
     soundEngine.configure(this.save.settings.soundEnabled, this.save.settings.musicEnabled);
     setHapticsEnabled(this.save.settings.hapticsEnabled);
+    setTelemetryDeveloperMode(isDeveloperMode(this.save));
     if (this.engine) {
       this.engine.setControlMode(this.save.settings.controlMode);
     }
@@ -430,7 +433,7 @@ class ArkagodApp {
 
     this.root.innerHTML = `
       <div class="phone-shell gb-app-shell" id="gb-app-shell">
-        ${renderPersistentHeaderMarkup(livesSnap, this.save.drachmas)}
+        ${renderPersistentHeaderMarkup(livesSnap, this.save.drachmas, isDeveloperMode(this.save))}
         <main class="gb-shell-viewport" id="gb-shell-viewport"></main>
         ${renderPersistentBottomNavMarkup(activeTab, badges)}
         <div id="gb-shell-modal-slot"></div>
@@ -529,9 +532,22 @@ class ArkagodApp {
 
     this.refreshCampaignLivesRegen();
 
+    const devMode = isDeveloperMode(this.save);
+    const devBadge = shell.querySelector<HTMLElement>('#gb-dev-mode-badge');
+    if (devBadge) {
+      devBadge.classList.toggle('is-hidden', !devMode);
+      if (devMode) {
+        devBadge.removeAttribute('aria-hidden');
+      } else {
+        devBadge.setAttribute('aria-hidden', 'true');
+      }
+    }
+
     const drachmaEl = shell.querySelector<HTMLElement>('#gb-top-drachmas');
     if (drachmaEl) {
-      drachmaEl.textContent = Math.max(0, Math.floor(this.save.drachmas)).toLocaleString('pt-BR');
+      drachmaEl.textContent = devMode
+        ? '∞'
+        : Math.max(0, Math.floor(this.save.drachmas)).toLocaleString('pt-BR');
     }
 
     const activeTab = getActiveBottomNavTab(this.screen, this.missionsModalOpen);
@@ -623,7 +639,11 @@ class ArkagodApp {
     this.missionsModalOpen = false;
     this.profileModalOpen = true;
     const summary = computeUnlockedPantheonsStarsSummary(this.save, WORLDS);
-    slot.innerHTML = renderPlayerProfileModalMarkup(summary, this.save.drachmas);
+    slot.innerHTML = renderPlayerProfileModalMarkup(
+      summary,
+      this.save.drachmas,
+      isDeveloperMode(this.save)
+    );
     slot.querySelectorAll('[data-shell-modal-close]').forEach((el) => {
       el.addEventListener('click', (ev) => {
         if (ev.target === el || (el as HTMLElement).tagName === 'BUTTON') {
@@ -1848,8 +1868,8 @@ class ArkagodApp {
               <span>${dockEyebrow}${
                 selectedProg?.completed
                   ? ' • CONCLUÍDA'
-                  : !selectedByPath && selectedPlayable && this.save.settings.unlockAllLevels
-                    ? ' • MODO TESTE'
+                  : !selectedByPath && selectedPlayable && isDeveloperMode(this.save)
+                    ? ' • MODO DEV'
                     : ''
               }</span>
               ${selectedProg?.completed ? renderStarsMarkup(selectedProg.stars, 'map-dock-stars') : ''}
@@ -2017,7 +2037,7 @@ class ArkagodApp {
         def.upgradeable &&
         unlocked &&
         stats.nextUpgradeCost !== null &&
-        this.save.drachmas >= stats.nextUpgradeCost;
+        getEffectiveDrachmas(this.save) >= stats.nextUpgradeCost;
       const starLit = Math.max(0, Math.min(5, lvl));
       const starsHtml = def.upgradeable
         ? `<div class="ab-card-stars">${[1, 2, 3, 4, 5]
@@ -2057,7 +2077,7 @@ class ArkagodApp {
         def.upgradeable &&
         unlocked &&
         stats.nextUpgradeCost !== null &&
-        this.save.drachmas >= stats.nextUpgradeCost;
+        getEffectiveDrachmas(this.save) >= stats.nextUpgradeCost;
       const starLit = Math.max(0, Math.min(5, lvl));
       const starsHtml = def.upgradeable
         ? `<div class="ab-card-stars">${[1, 2, 3, 4, 5]
@@ -2091,7 +2111,7 @@ class ArkagodApp {
       const curLvl = getPowerLevel(this.save, def.id);
       const isMax = curLvl >= def.levels.length;
       const nextSpec = !isMax ? def.levels[curLvl] : null;
-      const canAfford = nextSpec ? this.save.drachmas >= nextSpec.cost : false;
+      const canAfford = nextSpec ? getEffectiveDrachmas(this.save) >= nextSpec.cost : false;
       const starsHtml = [1, 2, 3, 4, 5]
         .map((n) => `<span class="${n <= curLvl ? 'lit' : ''}">★</span>`)
         .join('');
@@ -2196,7 +2216,7 @@ class ArkagodApp {
       const btn = e.currentTarget as HTMLButtonElement;
       const id = btn.dataset.upgradePaddle as PaddleSkinId;
       const cost = Number(btn.dataset.buyCost);
-      if (this.save.drachmas >= cost) {
+      if (getEffectiveDrachmas(this.save) >= cost) {
         this.save = upgradePaddleLevel(this.save, id, cost);
         soundEngine.playPowerUp(false);
         this.renderShop();
@@ -2216,7 +2236,7 @@ class ArkagodApp {
       const btn = e.currentTarget as HTMLButtonElement;
       const id = btn.dataset.upgradeOrb as BallSkinId;
       const cost = Number(btn.dataset.buyCost);
-      if (this.save.drachmas >= cost) {
+      if (getEffectiveDrachmas(this.save) >= cost) {
         this.save = upgradeOrbLevel(this.save, id, cost);
         soundEngine.playPowerUp(false);
         this.renderShop();
@@ -2227,7 +2247,7 @@ class ArkagodApp {
       const btn = e.currentTarget as HTMLButtonElement;
       const powerId = btn.dataset.buyPower as PowerId;
       const cost = Number(btn.dataset.buyCost);
-      if (this.save.drachmas >= cost) {
+      if (getEffectiveDrachmas(this.save) >= cost) {
         this.save = buyPowerUpgrade(this.save, powerId, cost);
         soundEngine.unlock();
         soundEngine.playPowerUp(false);
@@ -2247,7 +2267,8 @@ class ArkagodApp {
       const equipped = this.save.selectedPaddle === id;
       const cur = getPaddleScaledStats(id, lvl);
       const nxt = lvl < MAX_LOADOUT_LEVEL ? getPaddleScaledStats(id, lvl + 1) : null;
-      const canAfford = unlocked && cur.nextUpgradeCost !== null && this.save.drachmas >= cur.nextUpgradeCost;
+      const canAfford =
+        unlocked && cur.nextUpgradeCost !== null && getEffectiveDrachmas(this.save) >= cur.nextUpgradeCost;
 
       const isMardukPaddle = id === 'marduk';
       const isSolisPaddle = id === 'solis';
@@ -2331,7 +2352,7 @@ class ArkagodApp {
         def.upgradeable &&
         unlocked &&
         cur.nextUpgradeCost !== null &&
-        this.save.drachmas >= cur.nextUpgradeCost;
+        getEffectiveDrachmas(this.save) >= cur.nextUpgradeCost;
 
       const isMardukOrb = id === 'marduk';
       const isAethelOrb = id === 'aethel';
@@ -2535,15 +2556,15 @@ class ArkagodApp {
 
           <div class="setting-row">
             <div>
-              <div class="setting-label">Todas Fases Liberadas</div>
+              <div class="setting-label">Modo Desenvolvedor</div>
               <div class="setting-desc">${
-                s.unlockAllLevels
-                  ? 'Modo teste: acesso livre dentro dos blocos revelados'
-                  : 'Modo campanha: avance fase a fase até cada subchefe'
+                isDeveloperMode(this.save)
+                  ? 'Ativo: todos os panteões, fases, chefes, itens e dracmas ∞ (telemetria isolada)'
+                  : 'Desativado: campanha normal e telemetria de produção'
               }</div>
             </div>
-            <button class="toggle-btn ${s.unlockAllLevels ? 'active' : ''}" data-toggle="unlock-all" type="button">
-              ${s.unlockAllLevels ? 'LIVRE' : 'TRILHA'}
+            <button class="toggle-btn ${isDeveloperMode(this.save) ? 'active' : ''}" data-toggle="developer-mode" type="button">
+              ${isDeveloperMode(this.save) ? 'ATIVO' : 'DESLIG.'}
             </button>
           </div>
 
@@ -2585,10 +2606,14 @@ class ArkagodApp {
       this.renderSettings();
     });
 
-    viewport.querySelector('[data-toggle="unlock-all"]')?.addEventListener('click', () => {
+    viewport.querySelector('[data-toggle="developer-mode"]')?.addEventListener('click', () => {
+      const nextDev = !isDeveloperMode(this.save);
       this.save = updateSettings(this.save, {
-        unlockAllLevels: !this.save.settings.unlockAllLevels,
+        developerMode: nextDev,
+        unlockAllLevels: nextDev,
       });
+      this.applySettings();
+      this.syncPersistentShellBars();
       soundEngine.playUiClick();
       this.renderSettings();
     });
@@ -3230,7 +3255,7 @@ class ArkagodApp {
 
       if (this.gameOverStage === 'revive' && !hud.abyssActive) {
         const reviveCost = this.getExtraLifeCost();
-        const canBuyLife = this.save.drachmas >= reviveCost;
+        const canBuyLife = getEffectiveDrachmas(this.save) >= reviveCost;
         const maxVideoRevives = getMaxVideoRevivesForStage(hud.stageId, hud.encounterKind);
         const isUnlimitedVideo = !Number.isFinite(maxVideoRevives);
         const videoLeft = isUnlimitedVideo
@@ -3240,7 +3265,7 @@ class ArkagodApp {
 
         modalSlot.innerHTML = renderReviveModalMarkup({
           reviveCost,
-          drachmasBalance: this.save.drachmas,
+          drachmasBalance: getEffectiveDrachmas(this.save),
           canBuyLife,
           canWatchVideo,
           videoLeft,

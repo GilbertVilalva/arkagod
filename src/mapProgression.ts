@@ -1,4 +1,9 @@
-import { getStageProgress, isStageReachableByPath, isWorldUnlocked } from './storage';
+import {
+  getStageProgress,
+  isDeveloperMode,
+  isStageReachableByPath,
+  isWorldUnlocked,
+} from './storage';
 import type { GodThemeId, MapNodeDef, SaveData, WorldDef } from './types';
 
 export type BlockVisibilityState = 'visible' | 'veiled';
@@ -140,6 +145,7 @@ export function getBlockVisibilityState(
   world: WorldDef,
   blockIndex: number
 ): BlockVisibilityState {
+  if (isDeveloperMode(save)) return 'visible';
   if (blockIndex <= 1) return 'visible';
   const prevBlock = world.blocks.find((b) => b.blockIndex === blockIndex - 1);
   if (!prevBlock) return 'visible';
@@ -153,16 +159,14 @@ export function getFinalEncounterVisibilityState(
   save: SaveData,
   world: WorldDef
 ): BlockVisibilityState {
+  if (isDeveloperMode(save)) return 'visible';
   const lastBlock = world.blocks[world.blocks.length - 1];
   if (!lastBlock) return 'veiled';
   if (lastBlock.subBoss) {
     return getStageProgress(save, lastBlock.subBoss.stageId)?.completed ? 'visible' : 'veiled';
   }
-  // When the final block has NO preceding sub-boss (level N-1 is regular phases):
-  // visible once the final block itself is visible AND (Phase 100 is cleared or unlockAllLevels is active)!
   const lastBlockVis = getBlockVisibilityState(save, world, lastBlock.blockIndex);
   if (lastBlockVis !== 'visible') return 'veiled';
-  if (save.settings.unlockAllLevels) return 'visible';
   const lastRegularPhaseId = lastBlock.stageIds
     .filter((id) => id !== world.finalBossId)
     .slice(-1)[0];
@@ -186,11 +190,10 @@ export function getSubBossRevealState(
   if (getStageProgress(save, block.subBoss.stageId)?.completed) {
     return 'defeated';
   }
+  if (isDeveloperMode(save)) return 'revealed';
   const blockVis = getBlockVisibilityState(save, world, blockIndex);
   if (blockVis !== 'visible') return 'hidden';
-  const reached =
-    save.settings.unlockAllLevels ||
-    isStageReachableByPath(save, world, block.subBoss.stageId);
+  const reached = isStageReachableByPath(save, world, block.subBoss.stageId);
   return reached ? 'revealed' : 'hidden';
 }
 
@@ -204,13 +207,13 @@ export function getFinalBossRevealState(save: SaveData, world: WorldDef): BossRe
   if (getStageProgress(save, world.finalBossId)?.completed) {
     return 'defeated';
   }
+  if (isDeveloperMode(save)) {
+    return 'revealed';
+  }
   const summitVis = getFinalEncounterVisibilityState(save, world);
   if (summitVis === 'visible') {
     const summitNode = world.mapNodes.find((n) => n.stageId === world.finalBossId);
-    if (
-      summitNode &&
-      (save.settings.unlockAllLevels || isStageReachableByPath(save, world, summitNode.stageId))
-    ) {
+    if (summitNode && isStageReachableByPath(save, world, summitNode.stageId)) {
       return 'revealed';
     }
   }
@@ -219,24 +222,25 @@ export function getFinalBossRevealState(save: SaveData, world: WorldDef): BossRe
 
 /**
  * Interactive Node Playability Enforcing Progressive Sub-Boss Gate:
- * - Any node inside a 'veiled' block (or veiled summit) is strictly non-interactive & locked.
- * - Inside a 'visible' block, test mode (`unlockAllLevels`) unlocks all phases in that block
- *   up to its Sub-Boss; campaign mode follows linear path reachability.
+ * - In Developer Mode (`isDeveloperMode`), ALL phases, sub-bosses and final bosses are unlocked and interactive!
+ * - In normal campaign mode, any node inside a 'veiled' block (or veiled summit) stays locked.
  */
 export function isMapNodeInteractive(
   save: SaveData,
   world: WorldDef,
   node: MapNodeDef
 ): boolean {
+  if (isDeveloperMode(save)) return true;
+
   if (node.encounterKind === 'final_boss') {
     const summitVis = getFinalEncounterVisibilityState(save, world);
     if (summitVis !== 'visible') return false;
-    return save.settings.unlockAllLevels || isStageReachableByPath(save, world, node.stageId);
+    return isStageReachableByPath(save, world, node.stageId);
   }
 
   const blockVis = getBlockVisibilityState(save, world, node.blockIndex);
   if (blockVis !== 'visible') return false;
-  return save.settings.unlockAllLevels || isStageReachableByPath(save, world, node.stageId);
+  return isStageReachableByPath(save, world, node.stageId);
 }
 
 /**
@@ -284,7 +288,8 @@ export function buildPantheonMapModel(save: SaveData, world: WorldDef): Pantheon
     .map((subNode) => {
       const nextNode = nodeById.get(subNode.next[0]);
       const midY = nextNode ? Math.round((subNode.y + nextNode.y) / 2) : subNode.y - 110;
-      const subCleared = Boolean(getStageProgress(save, subNode.stageId)?.completed);
+      const subCleared =
+        isDeveloperMode(save) || Boolean(getStageProgress(save, subNode.stageId)?.completed);
       const nextBlock = world.blocks.find((b) => b.blockIndex === subNode.blockIndex + 1);
       const isSummitGate = !nextBlock;
       return {

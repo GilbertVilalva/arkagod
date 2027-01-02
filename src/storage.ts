@@ -28,6 +28,15 @@ export const STORAGE_KEY = 'arkagod_save_v5';
 export const SCHEMA_VERSION = '2.0.0';
 export const ECONOMY_RESET_VERSION = 'real_economy_v1';
 export const STARTING_DRACHMAS = 0;
+export const DEV_INFINITE_DRACHMAS = 999_999_999;
+
+export function isDeveloperMode(data: SaveData): boolean {
+  return Boolean(data.settings?.developerMode || data.settings?.unlockAllLevels);
+}
+
+export function getEffectiveDrachmas(data: SaveData): number {
+  return isDeveloperMode(data) ? DEV_INFINITE_DRACHMAS : data.drachmas;
+}
 
 /** Persistent campaign life economy guardrails (absolute cap MAX_LIVES = 3, isolated from Endless Abyss!) */
 export const MIN_ENTRY_LIVES = 2;
@@ -147,6 +156,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   hapticsEnabled: true,
   controlMode: 'direct',
   unlockAllLevels: false,
+  developerMode: false,
 };
 
 const DEFAULT_POWER_LEVELS: Record<PowerId, number> = {
@@ -304,7 +314,7 @@ export function isStageReachableByPath(
 
 export function isStagePlayable(data: SaveData, world: WorldDef, stageId: string): boolean {
   if (!world.playable) return false;
-  if (data.settings.unlockAllLevels) return true;
+  if (isDeveloperMode(data)) return true;
   return isStageReachableByPath(data, world, stageId);
 }
 
@@ -375,7 +385,7 @@ export function getPantheonUnlockStatus(
 
   const unlocked =
     world.playable &&
-    (data.settings.unlockAllLevels ||
+    (isDeveloperMode(data) ||
       requiredStars === 0 ||
       currentStars >= requiredStars ||
       prevBossDefeated);
@@ -540,6 +550,12 @@ export function loadSaveData(): SaveData {
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings ?? {}),
+        developerMode: Boolean(
+          parsed.settings?.developerMode || parsed.settings?.unlockAllLevels
+        ),
+        unlockAllLevels: Boolean(
+          parsed.settings?.developerMode || parsed.settings?.unlockAllLevels
+        ),
       },
     };
     const regenSnap = reconcileLivesRegen(
@@ -585,6 +601,9 @@ export function addTreasuryLoot(data: SaveData, amount: number): SaveData {
 }
 
 export function spendDrachmas(data: SaveData, amount: number): SaveData | null {
+  if (isDeveloperMode(data)) {
+    return data;
+  }
   const cost = Math.max(0, Math.floor(amount));
   if (data.drachmas < cost) return null;
   const next: SaveData = {
@@ -601,11 +620,12 @@ export function buyPowerUpgrade(
   cost: number,
   maxLevel = 5
 ): SaveData {
+  const devMode = isDeveloperMode(data);
   const currentLevel = data.powerLevels[powerId] ?? 0;
-  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  if (currentLevel >= maxLevel || (!devMode && data.drachmas < cost)) return data;
   const next: SaveData = {
     ...data,
-    drachmas: Math.max(0, data.drachmas - cost),
+    drachmas: devMode ? data.drachmas : Math.max(0, data.drachmas - cost),
     powerLevels: {
       ...data.powerLevels,
       [powerId]: currentLevel + 1,
@@ -623,11 +643,12 @@ export function upgradePaddleLevel(
 ): SaveData {
   // Base starter paddle (Clássica) cannot be upgraded
   if (paddleId === 'classic') return data;
+  const devMode = isDeveloperMode(data);
   const currentLevel = data.paddleLevels[paddleId] ?? 0;
-  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  if (currentLevel >= maxLevel || (!devMode && data.drachmas < cost)) return data;
   const next: SaveData = {
     ...data,
-    drachmas: Math.max(0, data.drachmas - cost),
+    drachmas: devMode ? data.drachmas : Math.max(0, data.drachmas - cost),
     paddleLevels: {
       ...data.paddleLevels,
       [paddleId]: currentLevel + 1,
@@ -645,11 +666,12 @@ export function upgradeOrbLevel(
 ): SaveData {
   // Base starter ball (Aço) cannot be upgraded
   if (orbId === 'steel') return data;
+  const devMode = isDeveloperMode(data);
   const currentLevel = data.orbLevels[orbId] ?? 0;
-  if (currentLevel >= maxLevel || data.drachmas < cost) return data;
+  if (currentLevel >= maxLevel || (!devMode && data.drachmas < cost)) return data;
   const next: SaveData = {
     ...data,
-    drachmas: Math.max(0, data.drachmas - cost),
+    drachmas: devMode ? data.drachmas : Math.max(0, data.drachmas - cost),
     orbLevels: {
       ...data.orbLevels,
       [orbId]: currentLevel + 1,

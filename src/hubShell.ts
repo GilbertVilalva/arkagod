@@ -164,15 +164,24 @@ export function buildAbyssEmblemSvg(idPrefix: string, cls: string): string {
  */
 export function renderPersistentHeaderMarkup(
   livesSnap: LivesRegenSnapshot,
-  drachmas: number
+  drachmas: number,
+  developerMode: boolean = false
 ): string {
+  const drachmasText = developerMode
+    ? '∞'
+    : Math.max(0, Math.floor(drachmas)).toLocaleString('pt-BR');
   return `
     <header class="gb-res-bar" id="gb-persistent-header">
       ${renderHubLivesWidgetMarkup(livesSnap)}
       <div class="gb-res-group">
-        <button class="gb-res-pill" data-shell-nav="shop" type="button" title="Tesouro (Dracmas) — Abrir Loja">
+        ${
+          developerMode
+            ? '<span class="gb-dev-badge" id="gb-dev-mode-badge" title="Modo Desenvolvedor ativo (telemetria isolada)">DEV</span>'
+            : '<span class="gb-dev-badge is-hidden" id="gb-dev-mode-badge" aria-hidden="true">DEV</span>'
+        }
+        <button class="gb-res-pill" data-shell-nav="shop" type="button" title="${developerMode ? 'Modo Desenvolvedor — Dracmas Infinitas (Abrir Loja)' : 'Tesouro (Dracmas) — Abrir Loja'}">
           ${COIN_SVG}
-          <span class="gb-res-val" id="gb-top-drachmas">${Math.max(0, Math.floor(drachmas)).toLocaleString('pt-BR')}</span>
+          <span class="gb-res-val" id="gb-top-drachmas">${drachmasText}</span>
           <span class="gb-res-plus" aria-hidden="true">+</span>
         </button>
       </div>
@@ -293,7 +302,8 @@ export function renderPlayerProfileCardMarkup(
  */
 export function renderPlayerProfileModalMarkup(
   summary: UnlockedPantheonsStarsSummary,
-  drachmas: number
+  drachmas: number,
+  developerMode: boolean = false
 ): string {
   const pct =
     summary.unlockedPantheonsMaxStars > 0
@@ -360,7 +370,7 @@ export function renderPlayerProfileModalMarkup(
         <div class="gb-profile-stats-strip">
           <div><span>FASES</span><strong>${summary.totalClearedPhases}</strong></div>
           <div><span>SUBCHEFES</span><strong>${summary.totalSubBossesDefeated}</strong></div>
-          <div><span>DRACMAS</span><strong>${Math.max(0, Math.floor(drachmas)).toLocaleString('pt-BR')}</strong></div>
+          <div><span>DRACMAS</span><strong>${developerMode ? '∞' : Math.max(0, Math.floor(drachmas)).toLocaleString('pt-BR')}</strong></div>
         </div>
 
         <div class="modal-actions">

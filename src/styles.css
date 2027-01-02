@@ -5575,6 +5575,26 @@ body {
   display: none;
 }
 
+.gb-dev-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.92), rgba(76, 29, 149, 0.95));
+  border: 1.4px solid #F0D278;
+  color: #FFF7D4;
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.gb-dev-badge.is-hidden {
+  display: none;
+}
+
 .gb-nav-tab.active:not(.gb-nav-battle) {
   background:
     radial-gradient(circle at 50% 24%, rgba(240, 210, 120, 0.24) 0%, transparent 68%),

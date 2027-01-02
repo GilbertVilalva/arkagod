@@ -7,6 +7,7 @@ interface TelemetryRunEvent {
   runId?: string;
   sessionId?: string;
   platform?: string;
+  developerMode: boolean;
   stageId: string;
   worldId: string;
   levelName: string;
@@ -42,6 +43,7 @@ type RewardPlacement = 'extra_life' | 'double_gold';
 interface ReviveTelemetryRow {
   sessionId?: string;
   platform?: string;
+  developerMode: boolean;
   action: ReviveAction;
   rewardPlacement: RewardPlacement;
   stageId: string;
@@ -150,6 +152,7 @@ interface MonetizationBlock {
 
 interface TimelineItem {
   kind: 'run' | 'revive';
+  developerMode: boolean;
   timestamp: string;
   deviceId: string;
   stageId: string;
@@ -267,6 +270,7 @@ function normalizeReviveRow(parsed: Partial<ReviveTelemetryRow>): ReviveTelemetr
   return {
     sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : undefined,
     platform: typeof parsed.platform === 'string' ? parsed.platform : undefined,
+    developerMode: Boolean(parsed.developerMode),
     action,
     rewardPlacement,
     stageId: parsed.stageId,
@@ -365,6 +369,7 @@ function readAllEvents(filePath: string): TelemetryRunEvent[] {
           runId: typeof parsed.runId === 'string' ? parsed.runId : undefined,
           sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : undefined,
           platform: typeof parsed.platform === 'string' ? parsed.platform : undefined,
+          developerMode: Boolean(parsed.developerMode),
           stageId: parsed.stageId,
           worldId: String(parsed.worldId ?? 'greece'),
           levelName: fixMojibake(String(parsed.levelName ?? parsed.stageId)),
@@ -855,6 +860,7 @@ function buildScopedAnalytics(
       ev.outcome === 'win' ? 'Vitória' : ev.outcome === 'loss' ? 'Derrota' : 'Saiu';
     timeline.push({
       kind: 'run',
+      developerMode: Boolean(ev.developerMode),
       timestamp: ev.timestamp,
       deviceId: ev.deviceId,
       stageId: ev.stageId,
@@ -887,6 +893,7 @@ function buildScopedAnalytics(
             : `saldo ${rev.drachmasBefore} 🪙`;
     timeline.push({
       kind: 'revive',
+      developerMode: Boolean(rev.developerMode),
       timestamp: rev.timestamp,
       deviceId: rev.deviceId,
       stageId: rev.stageId,
@@ -946,16 +953,35 @@ function buildScopedAnalytics(
   };
 }
 
+type TelemetryDataMode = 'real' | 'dev' | 'all';
+
 function buildReport(
-  events: TelemetryRunEvent[],
-  reviveEvents: ReviveTelemetryRow[],
-  playerLabels: Record<string, string>
+  allEvents: TelemetryRunEvent[],
+  allReviveEvents: ReviveTelemetryRow[],
+  playerLabels: Record<string, string>,
+  mode: TelemetryDataMode = 'real'
 ) {
+  const realEvents = allEvents.filter((e) => !e.developerMode);
+  const devEvents = allEvents.filter((e) => e.developerMode);
+  const realRevives = allReviveEvents.filter((r) => !r.developerMode);
+  const devRevives = allReviveEvents.filter((r) => r.developerMode);
+
+  const events =
+    mode === 'dev' ? devEvents : mode === 'all' ? allEvents : realEvents;
+  const reviveEvents =
+    mode === 'dev' ? devRevives : mode === 'all' ? allReviveEvents : realRevives;
+
   const allDeviceIds = new Set<string>();
   for (const e of events) allDeviceIds.add(e.deviceId);
   for (const r of reviveEvents) allDeviceIds.add(r.deviceId);
 
-  const globalScope = buildScopedAnalytics('all', 'Todos os IDs', events, reviveEvents);
+  const globalLabel =
+    mode === 'dev'
+      ? 'Modo Desenvolvedor (Todos os IDs)'
+      : mode === 'all'
+        ? 'Todos os Dados (Reais + Dev)'
+        : 'Dados Reais (Todos os IDs)';
+  const globalScope = buildScopedAnalytics('all', globalLabel, events, reviveEvents);
   const byDeviceId: Record<string, ScopedScopeAnalytics> = {};
 
   for (const devId of allDeviceIds) {
@@ -1004,6 +1030,16 @@ function buildReport(
 
   return {
     generatedAt: new Date().toISOString(),
+    mode,
+    countsByMode: {
+      realRuns: realEvents.length,
+      realRevives: realRevives.length,
+      realTotal: realEvents.length + realRevives.length,
+      devRuns: devEvents.length,
+      devRevives: devRevives.length,
+      devTotal: devEvents.length + devRevives.length,
+      allTotal: allEvents.length + allReviveEvents.length,
+    },
     totalEvents: events.length + reviveEvents.length,
     playerLabels,
     playersOverview,
@@ -1309,6 +1345,51 @@ function buildDashboardHtml(): string {
     .wr-lo { color: var(--bad); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; }
     .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+    .mode-switch {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+      background: rgba(8, 14, 32, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 6px;
+    }
+    .mode-btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #c5d6f5;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .mode-btn.active.m-real {
+      background: rgba(77, 232, 150, 0.16);
+      border-color: rgba(77, 232, 150, 0.65);
+      color: var(--ok);
+    }
+    .mode-btn.active.m-dev {
+      background: rgba(167, 139, 250, 0.22);
+      border-color: #c084fc;
+      color: #e9d5ff;
+    }
+    .mode-btn.active.m-all {
+      background: rgba(125, 232, 255, 0.16);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .dev-flag {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.65rem;
+      font-weight: 900;
+      background: rgba(167, 139, 250, 0.24);
+      border: 1px solid rgba(192, 132, 252, 0.6);
+      color: #e9d5ff;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1326,9 +1407,17 @@ function buildDashboardHtml(): string {
         <button id="btn-refresh">↻ Atualizar</button>
         <button id="btn-ping" class="primary">🧪 Testar Conexão</button>
         <button id="btn-csv">⬇ CSV (Escopo Atual)</button>
-        <button id="btn-clear" class="danger">🗑 Limpar Logs</button>
+        <button id="btn-clear-dev">🧹 Limpar só DEV</button>
+        <button id="btn-clear" class="danger">🗑 Limpar Tudo</button>
       </div>
     </header>
+
+    <!-- 0. Production vs Developer Mode Isolation Switch -->
+    <section class="mode-switch" role="group" aria-label="Isolamento de Dados Reais vs Modo Desenvolvedor">
+      <button class="mode-btn m-real active" data-mode="real" type="button" id="mode-btn-real">🟢 Dados Reais (0)</button>
+      <button class="mode-btn m-dev" data-mode="dev" type="button" id="mode-btn-dev">🛠 Modo Desenvolvedor (0)</button>
+      <button class="mode-btn m-all" data-mode="all" type="button" id="mode-btn-all">🔀 Todos (0)</button>
+    </section>
 
     <!-- 1. Global Player ID Filter Bar -->
     <section class="id-bar" aria-label="Selecionar Jogador por ID">
@@ -1505,6 +1594,7 @@ function buildDashboardHtml(): string {
 
   <script>
     let latestData = null;
+    let selectedMode = 'real';
     let selectedDeviceId = 'all';
     let activeTab = 'overview';
 
@@ -1579,12 +1669,20 @@ function buildDashboardHtml(): string {
       const scope = getActiveScope();
       if (!scope) return;
 
+      const c = latestData.countsByMode || { realTotal: 0, devTotal: 0, allTotal: 0 };
+      document.getElementById('mode-btn-real').textContent = '🟢 Dados Reais (' + c.realTotal + ')';
+      document.getElementById('mode-btn-dev').textContent = '🛠 Modo Desenvolvedor (' + c.devTotal + ')';
+      document.getElementById('mode-btn-all').textContent = '🔀 Todos (' + c.allTotal + ')';
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === selectedMode);
+      });
+
       const livePill = document.getElementById('live-pill');
       livePill.className = 'live-pill';
-      livePill.innerHTML = '<span class="live-dot"></span> Conectado • ' + latestData.totalEvents + ' eventos';
+      livePill.innerHTML = '<span class="live-dot"></span> Conectado • ' + latestData.totalEvents + ' eventos (' + (selectedMode === 'dev' ? 'DEV' : selectedMode === 'all' ? 'TODOS' : 'REAIS') + ')';
       document.getElementById('status-line').textContent =
         'Atualizado às ' + new Date(latestData.generatedAt).toLocaleTimeString('pt-BR') +
-        ' • ' + latestData.playersOverview.length + ' ID(s) únicos';
+        ' • ' + latestData.playersOverview.length + ' ID(s) neste filtro • ' + c.devTotal + ' evento(s) DEV isolado(s)';
 
       // 1. Player ID Pills
       const pillsEl = document.getElementById('id-pills');
@@ -1746,7 +1844,7 @@ function buildDashboardHtml(): string {
           else if (ev.action === 'double_gold_video_started' || ev.action === 'double_gold_video_cancelled') moneyText = 'Alvo: +' + (ev.drachmasBonus || 0) + ' 🪙';
           return '<tr>' +
             '<td>' + fmtDateTime(ev.timestamp) + '</td>' +
-            '<td><strong>' + actionLabel(ev.action) + '</strong></td>' +
+            '<td><strong>' + actionLabel(ev.action) + '</strong>' + (ev.developerMode ? '<span class="dev-flag">DEV</span>' : '') + '</td>' +
             '<td>' + esc(ev.stageId) + ' <span style="color:#98a8c7;font-size:0.75rem">(' + esc(ev.levelName) + ')</span></td>' +
             '<td class="num">' + watchText + '</td>' +
             '<td class="num">' + moneyText + '</td>' +
@@ -1788,7 +1886,7 @@ function buildDashboardHtml(): string {
         tlBody.innerHTML = scope.timeline.map(item =>
           '<tr>' +
             '<td>' + fmtDateTime(item.timestamp) + '</td>' +
-            '<td><span class="badge tone-' + esc(item.badgeTone) + '">' + esc(item.badge) + '</span></td>' +
+            '<td><span class="badge tone-' + esc(item.badgeTone) + '">' + esc(item.badge) + '</span>' + (item.developerMode ? '<span class="dev-flag">DEV</span>' : '') + '</td>' +
             '<td>' + esc(item.summary) + '</td>' +
             '<td style="color:#c7d8f7">' + esc(item.meta || '—') + '</td>' +
             '<td class="mono" style="color:#98a8c7">' + esc(item.deviceId) + '</td>' +
@@ -1799,7 +1897,7 @@ function buildDashboardHtml(): string {
 
     async function load() {
       try {
-        const res = await fetch('/api/telemetry/report', { cache: 'no-store' });
+        const res = await fetch('/api/telemetry/report?mode=' + encodeURIComponent(selectedMode), { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         latestData = await res.json();
         render();
@@ -1811,6 +1909,13 @@ function buildDashboardHtml(): string {
       }
     }
 
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.onclick = () => {
+        selectedMode = btn.dataset.mode;
+        selectedDeviceId = 'all';
+        load();
+      };
+    });
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.onclick = () => switchTab(btn.dataset.tab);
     });
@@ -1854,8 +1959,14 @@ function buildDashboardHtml(): string {
       a.click();
     };
 
+    document.getElementById('btn-clear-dev').onclick = async () => {
+      if (!confirm('Limpar APENAS os logs marcados como Modo Desenvolvedor (preservando dados reais)?')) return;
+      await fetch('/api/telemetry?mode=dev', { method: 'DELETE' });
+      await load();
+    };
+
     document.getElementById('btn-clear').onclick = async () => {
-      if (!confirm('Limpar todos os logs locais de telemetria (partidas + vídeos/vidas)?')) return;
+      if (!confirm('Limpar TODOS os logs locais de telemetria (dados reais + DEV)?')) return;
       await fetch('/api/telemetry', { method: 'DELETE' });
       selectedDeviceId = 'all';
       await load();
@@ -1890,7 +2001,9 @@ function attachTelemetryMiddlewares(
   };
 
   middlewares.use((req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
-    const urlPath = (req.url || '').split('?')[0];
+    const rawUrl = req.url || '';
+    const [urlPath, queryStr = ''] = rawUrl.split('?');
+    const query = new URLSearchParams(queryStr);
 
     if (urlPath === '/api/telemetry/health' && req.method === 'GET') {
       const events = readAllEvents(stageFilePath);
@@ -1903,8 +2016,10 @@ function attachTelemetryMiddlewares(
       res.end(
         JSON.stringify({
           ok: true,
-          stageRuns: events.length,
-          reviveEvents: revives.length,
+          stageRuns: events.filter((e) => !e.developerMode).length,
+          reviveEvents: revives.filter((r) => !r.developerMode).length,
+          devStageRuns: events.filter((e) => e.developerMode).length,
+          devReviveEvents: revives.filter((r) => r.developerMode).length,
           lastEventAt: allTs[allTs.length - 1] ?? null,
           serverTime: new Date().toISOString(),
         })
@@ -1917,7 +2032,10 @@ function attachTelemetryMiddlewares(
         try {
           const parsed = JSON.parse(raw) as Partial<TelemetryRunEvent>;
           if (typeof parsed.stageId === 'string' && typeof parsed.durationSec === 'number') {
-            safeAppendJsonLine(stageFilePath, parsed);
+            safeAppendJsonLine(stageFilePath, {
+              ...parsed,
+              developerMode: Boolean(parsed.developerMode),
+            });
           }
           res.statusCode = 204;
           res.setHeader('Cache-Control', 'no-store');
@@ -1937,6 +2055,7 @@ function attachTelemetryMiddlewares(
           const normalized = normalizeReviveRow(parsed);
           if (normalized) {
             safeAppendJsonLine(reviveFilePath, normalized);
+            const devPrefix = normalized.developerMode ? '[DEV]' : '';
             const tag = normalized.rewardPlacement === 'double_gold' ? '2X_GOLD' : 'REVIVE';
             const detail =
               normalized.action === 'life_bought'
@@ -1947,7 +2066,7 @@ function attachTelemetryMiddlewares(
                     ? `${normalized.watchedSec}s`
                     : `saldo ${normalized.drachmasBefore}`;
             console.log(
-              `[TELEMETRY][${tag}] ${normalized.deviceId} -> ${normalized.action} (${detail}) | stage=${normalized.stageId}`
+              `[TELEMETRY]${devPrefix}[${tag}] ${normalized.deviceId} -> ${normalized.action} (${detail}) | stage=${normalized.stageId}`
             );
           }
           res.statusCode = 204;
@@ -1987,8 +2106,28 @@ function attachTelemetryMiddlewares(
     }
 
     if (urlPath === '/api/telemetry' && req.method === 'DELETE') {
-      if (fs.existsSync(stageFilePath)) fs.unlinkSync(stageFilePath);
-      if (fs.existsSync(reviveFilePath)) fs.unlinkSync(reviveFilePath);
+      const delMode = query.get('mode');
+      if (delMode === 'dev') {
+        const keepRuns = readAllEvents(stageFilePath).filter((e) => !e.developerMode);
+        const keepRevs = readAllReviveEvents(reviveFilePath).filter((r) => !r.developerMode);
+        if (fs.existsSync(stageFilePath)) {
+          fs.writeFileSync(
+            stageFilePath,
+            keepRuns.map((e) => JSON.stringify(e)).join('\n') + (keepRuns.length ? '\n' : ''),
+            'utf8'
+          );
+        }
+        if (fs.existsSync(reviveFilePath)) {
+          fs.writeFileSync(
+            reviveFilePath,
+            keepRevs.map((r) => JSON.stringify(r)).join('\n') + (keepRevs.length ? '\n' : ''),
+            'utf8'
+          );
+        }
+      } else {
+        if (fs.existsSync(stageFilePath)) fs.unlinkSync(stageFilePath);
+        if (fs.existsSync(reviveFilePath)) fs.unlinkSync(reviveFilePath);
+      }
       res.statusCode = 204;
       res.setHeader('Cache-Control', 'no-store');
       res.end();
@@ -1996,10 +2135,13 @@ function attachTelemetryMiddlewares(
     }
 
     if (urlPath === '/api/telemetry/report' && req.method === 'GET') {
+      const modeParam = query.get('mode');
+      const mode: TelemetryDataMode =
+        modeParam === 'dev' || modeParam === 'all' ? modeParam : 'real';
       const events = readAllEvents(stageFilePath);
       const reviveEvents = readAllReviveEvents(reviveFilePath);
       const playerLabels = readPlayerLabels(labelsFilePath);
-      const report = buildReport(events, reviveEvents, playerLabels);
+      const report = buildReport(events, reviveEvents, playerLabels, mode);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
       res.end(JSON.stringify(report));

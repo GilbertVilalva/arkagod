@@ -1,5 +1,6 @@
 import { getSolisPaddleParams } from './aethelBosses';
 import { getMardukPaddleParams } from './mardukLoadout';
+import { isDeveloperMode } from './storage';
 import type { BallSkinId, PaddleSkinId, SaveData } from './types';
 
 export const MAX_LOADOUT_LEVEL = 5;
@@ -317,12 +318,14 @@ export function getBallSkin(id: BallSkinId): BallSkinDef {
 }
 
 export function isPaddleUnlocked(save: SaveData, id: PaddleSkinId): boolean {
+  if (isDeveloperMode(save)) return true;
   const def = getPaddleSkin(id);
   if (!def.unlockBossStageId) return true;
   return Boolean(save.stages[def.unlockBossStageId]?.completed);
 }
 
 export function isOrbUnlocked(save: SaveData, id: BallSkinId): boolean {
+  if (isDeveloperMode(save)) return true;
   const def = getBallSkin(id);
   if (!def.unlockBossStageId) return true;
   return Boolean(save.stages[def.unlockBossStageId]?.completed);
