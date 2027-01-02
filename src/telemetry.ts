@@ -75,6 +75,42 @@ export function isTelemetryDeveloperMode(): boolean {
   return telemetryDeveloperMode;
 }
 
+export function setTelemetryDeviceId(deviceId: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const clean = deviceId.trim();
+    if (clean) {
+      localStorage.setItem(DEVICE_ID_KEY, clean);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+let backupTimer: number | null = null;
+let pendingBackupSave: unknown = null;
+
+/**
+ * Debounced local-server save backup (dev/LAN only, zero impact on native APK).
+ * Prevents testers from ever losing progress again if the Wi-Fi DHCP IP changes!
+ */
+export function scheduleLocalSaveBackup(saveData: unknown): void {
+  if (!isLocalTelemetryEnabled()) return;
+  pendingBackupSave = saveData;
+  if (backupTimer !== null) return;
+  backupTimer = window.setTimeout(() => {
+    backupTimer = null;
+    const snapshot = pendingBackupSave;
+    pendingBackupSave = null;
+    if (!snapshot) return;
+    postTelemetryJson('/api/telemetry/save-backup', {
+      deviceId: getOrCreateDeviceId(),
+      savedAt: new Date().toISOString(),
+      save: snapshot,
+    });
+  }, 1500);
+}
+
 export function getOrCreateDeviceId(): string {
   try {
     if (typeof localStorage === 'undefined') return 'anon';

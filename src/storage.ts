@@ -23,6 +23,7 @@ import {
   syncPantheonPowerPoolsFromStages,
   unlockSubBossPowerForStage,
 } from './subBossPowerPool';
+import { scheduleLocalSaveBackup } from './telemetry';
 
 export const STORAGE_KEY = 'arkagod_save_v5';
 export const SCHEMA_VERSION = '2.0.0';
@@ -584,6 +585,7 @@ export function saveSaveData(data: SaveData): void {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    scheduleLocalSaveBackup(data);
   } catch {
     // Ignore quota/storage errors in private browsing or test environments
   }

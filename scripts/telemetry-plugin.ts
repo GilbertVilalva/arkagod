@@ -306,6 +306,173 @@ function getLabelsFilePath(rootDir: string): string {
   return path.join(rootDir, 'telemetry', 'player-labels.json');
 }
 
+function getSavesDirPath(rootDir: string): string {
+  return path.join(rootDir, 'telemetry', 'saves');
+}
+
+function sanitizeDeviceIdForFile(deviceId: string): string {
+  return deviceId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+}
+
+/**
+ * Reconstructs a full SaveData payload for a given `deviceId`:
+ * 1) Uses exact full JSON backup in `telemetry/saves/<deviceId>.json` if available.
+ * 2) Otherwise reconstructs every cleared stage, star count, boss defeat, Abyss records,
+ *    and last known Drachma balance directly from `stage-runs.jsonl` + `revive-events.jsonl`!
+ */
+function buildRestorableSaveForDevice(
+  rootDir: string,
+  deviceId: string
+): {
+  source: 'backup' | 'telemetry';
+  deviceId: string;
+  save: Record<string, unknown>;
+  summary: { stagesWon: number; stars: number; drachmas: number; abyssBestM: number };
+} | null {
+  const safeId = sanitizeDeviceIdForFile(deviceId);
+  if (!safeId) return null;
+
+  const backupPath = path.join(getSavesDirPath(rootDir), `${safeId}.json`);
+  if (fs.existsSync(backupPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf8')) as {
+        save?: Record<string, unknown>;
+      };
+      if (parsed.save && typeof parsed.save === 'object') {
+        const stagesObj = (parsed.save.stages as Record<string, { completed?: boolean; stars?: number }>) ?? {};
+        const wonVals = Object.values(stagesObj).filter((v) => v?.completed);
+        const stars = wonVals.reduce((s, v) => s + Number(v?.stars ?? 0), 0);
+        const drachmas = Number(parsed.save.drachmas ?? 0);
+        const abyssStats = parsed.save.abyssStats as { bestDepthMeters?: number } | undefined;
+        return {
+          source: 'backup',
+          deviceId: safeId,
+          save: parsed.save,
+          summary: {
+            stagesWon: wonVals.length,
+            stars,
+            drachmas,
+            abyssBestM: Number(abyssStats?.bestDepthMeters ?? 0),
+          },
+        };
+      }
+    } catch {
+      // Fall through to telemetry reconstruction
+    }
+  }
+
+  const allRuns = readAllEvents(getTelemetryFilePath(rootDir)).filter((e) => e.deviceId === safeId);
+  const allRevs = readAllReviveEvents(getReviveFilePath(rootDir)).filter((r) => r.deviceId === safeId);
+  if (allRuns.length === 0 && allRevs.length === 0) return null;
+
+  const stages: Record<string, { completed: boolean; stars: number; bestScore: number }> = {};
+  const seenDomainIntros: Record<string, boolean> = {};
+  let maxBlockInWorld: Record<string, number> = {};
+
+  for (const run of allRuns) {
+    seenDomainIntros[run.worldId] = true;
+    if (isAbyssRun(run)) continue;
+    if (run.outcome === 'win') {
+      const prev = stages[run.stageId];
+      stages[run.stageId] = {
+        completed: true,
+        stars: Math.max(prev?.stars ?? 0, Math.max(1, Math.min(3, Math.round(run.stars || 1)))),
+        bestScore: Math.max(prev?.bestScore ?? 0, Math.round(run.drachmasEarned || 0)),
+      };
+      const bMatch = run.stageId.match(/^([a-z]+)_b(\d+)_(\d+)$/);
+      if (bMatch) {
+        const key = bMatch[1];
+        const blockNum = Number(bMatch[2]);
+        maxBlockInWorld[key] = Math.max(maxBlockInWorld[key] ?? 0, blockNum);
+      }
+    }
+  }
+
+  // Last known Drachma balance: take latest revive-event `drachmasAfter` + any runs after it
+  const lastRev = allRevs[allRevs.length - 1];
+  let drachmas = 0;
+  if (lastRev) {
+    const baseBal = Number(lastRev.drachmasAfter ?? lastRev.drachmasBefore ?? 0);
+    const earnedAfter = allRuns
+      .filter((r) => r.timestamp > lastRev.timestamp)
+      .reduce((s, r) => s + Math.max(0, r.drachmasEarned || 0), 0);
+    drachmas = Math.max(0, Math.round(baseBal + earnedAfter));
+  } else {
+    drachmas = Math.max(
+      0,
+      Math.round(
+        allRuns.reduce(
+          (s, r) => s + Math.max(0, r.drachmasEarned || 0) - Math.max(0, r.drachmasSpentOnLives || 0),
+          0
+        )
+      )
+    );
+  }
+
+  // Abyss records
+  const abyssRuns = allRuns.filter((r) => isAbyssRun(r));
+  const bestDepthMeters =
+    abyssRuns.length > 0 ? Math.max(...abyssRuns.map((r) => r.abyssDepthMeters ?? 0)) : 0;
+  const totalDepthMeters = abyssRuns.reduce((s, r) => s + (r.abyssDepthMeters ?? 0), 0);
+  const bestDurationSec =
+    abyssRuns.length > 0 ? Math.max(...abyssRuns.map((r) => r.durationSec)) : 0;
+  const totalDurationSec = abyssRuns.reduce((s, r) => s + r.durationSec, 0);
+  const bestDrachmasInRun =
+    abyssRuns.length > 0 ? Math.max(...abyssRuns.map((r) => r.drachmasEarned ?? 0)) : 0;
+  const totalDrachmasEarned = abyssRuns.reduce((s, r) => s + (r.drachmasEarned ?? 0), 0);
+
+  const stageVals = Object.values(stages);
+  const totalStars = stageVals.reduce((s, v) => s + v.stars, 0);
+
+  const savePayload: Record<string, unknown> = {
+    schemaVersion: '2.0.0',
+    economyResetVersion: 'real_economy_v1',
+    stages,
+    seenDomainIntros,
+    drachmas,
+    persistentLives: 3,
+    lastLifeRegenAt: null,
+    abyssBestWaveByTier: bestDepthMeters > 0 ? { 1: bestDepthMeters } : {},
+    abyssStats:
+      abyssRuns.length > 0
+        ? {
+            totalRuns: abyssRuns.length,
+            bestDepthMeters,
+            totalDepthMeters,
+            bestDurationSec: Math.round(bestDurationSec),
+            totalDurationSec: Math.round(totalDurationSec),
+            bestBossesInRun: 0,
+            totalBossesDefeated: 0,
+            bestDrachmasInRun,
+            totalDrachmasEarned,
+            recentRuns: abyssRuns
+              .slice(-5)
+              .reverse()
+              .map((r) => ({
+                depthMeters: r.abyssDepthMeters ?? 0,
+                durationSec: Math.round(r.durationSec),
+                bossesDefeated: 0,
+                drachmasEarned: r.drachmasEarned ?? 0,
+                goldMultiplier: 1,
+                timestamp: r.timestamp,
+              })),
+          }
+        : undefined,
+  };
+
+  return {
+    source: 'telemetry',
+    deviceId: safeId,
+    save: savePayload,
+    summary: {
+      stagesWon: stageVals.length,
+      stars: totalStars,
+      drachmas,
+      abyssBestM: bestDepthMeters,
+    },
+  };
+}
+
 function readPlayerLabels(filePath: string): Record<string, string> {
   if (!fs.existsSync(filePath)) return {};
   try {
@@ -1422,7 +1589,10 @@ function buildDashboardHtml(): string {
     <!-- 1. Global Player ID Filter Bar -->
     <section class="id-bar" aria-label="Selecionar Jogador por ID">
       <div class="id-pills" id="id-pills"></div>
-      <button id="btn-rename-id" class="hidden" type="button">✏️ Nomear este ID</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="btn-restore-link" class="primary hidden" type="button">🔁 Copiar Link de Restauração</button>
+        <button id="btn-rename-id" class="hidden" type="button">✏️ Nomear este ID</button>
+      </div>
     </section>
 
     <!-- 2. Active Scope Context Bar -->
@@ -1702,6 +1872,8 @@ function buildDashboardHtml(): string {
 
       const renameBtn = document.getElementById('btn-rename-id');
       renameBtn.classList.toggle('hidden', selectedDeviceId === 'all');
+      const restoreBtn = document.getElementById('btn-restore-link');
+      restoreBtn.classList.toggle('hidden', selectedDeviceId === 'all');
 
       // 2. Scope Strip
       const s = scope.summary;
@@ -1924,6 +2096,17 @@ function buildDashboardHtml(): string {
     document.getElementById('filter-kind').onchange = render;
     document.getElementById('sort-by').onchange = render;
 
+    document.getElementById('btn-restore-link').onclick = async () => {
+      if (selectedDeviceId === 'all') return;
+      const restoreUrl = window.location.origin + '/?restoreId=' + encodeURIComponent(selectedDeviceId);
+      try {
+        await navigator.clipboard.writeText(restoreUrl);
+        alert('Link de restauração copiado!\\n\\nEnvie para o celular do testador:\\n' + restoreUrl);
+      } catch {
+        prompt('Copie e envie este link para restaurar o progresso no celular do testador:', restoreUrl);
+      }
+    };
+
     document.getElementById('btn-rename-id').onclick = async () => {
       if (selectedDeviceId === 'all') return;
       const current = (latestData && latestData.playerLabels && latestData.playerLabels[selectedDeviceId]) || '';
@@ -1995,7 +2178,7 @@ function attachTelemetryMiddlewares(
     let raw = '';
     req.on('data', (chunk: string) => {
       raw += chunk;
-      if (raw.length > 32768) req.destroy();
+      if (raw.length > 262144) req.destroy();
     });
     req.on('end', () => onDone(raw));
   };
@@ -2077,6 +2260,45 @@ function attachTelemetryMiddlewares(
           res.end('Invalid JSON');
         }
       });
+      return;
+    }
+
+    if (urlPath === '/api/telemetry/save-backup' && req.method === 'POST') {
+      readJsonBody(req, (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as { deviceId?: string; save?: Record<string, unknown>; savedAt?: string };
+          const safeId = sanitizeDeviceIdForFile(String(parsed.deviceId ?? ''));
+          if (safeId && parsed.save && typeof parsed.save === 'object') {
+            const savesDir = getSavesDirPath(rootDir);
+            fs.mkdirSync(savesDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(savesDir, `${safeId}.json`),
+              JSON.stringify({ deviceId: safeId, savedAt: parsed.savedAt ?? new Date().toISOString(), save: parsed.save }),
+              'utf8'
+            );
+          }
+          res.statusCode = 204;
+          res.setHeader('Cache-Control', 'no-store');
+          res.end();
+        } catch {
+          res.statusCode = 400;
+          res.end('Invalid JSON');
+        }
+      });
+      return;
+    }
+
+    if (urlPath === '/api/telemetry/restore-save' && req.method === 'GET') {
+      const targetId = query.get('deviceId') || '';
+      const restored = buildRestorableSaveForDevice(rootDir, targetId);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      if (!restored) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ ok: false, error: 'Perfil não encontrado' }));
+        return;
+      }
+      res.end(JSON.stringify({ ok: true, ...restored }));
       return;
     }
 

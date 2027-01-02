@@ -29,7 +29,11 @@ import {
 } from './hubShell';
 import { renderHubLivesWidgetMarkup } from './livesRegen';
 import { mountRewardedAdPocPlayer } from './rewardedAdPoc';
-import { reportReviveTelemetry, setTelemetryDeveloperMode } from './telemetry';
+import {
+  reportReviveTelemetry,
+  setTelemetryDeveloperMode,
+  setTelemetryDeviceId,
+} from './telemetry';
 import { getPaddleSpriteAsset, getWorldBgAsset, initAssets } from './assets';
 import { SoundDirector, soundEngine } from './audio';
 import { buildBossHpSquaresMarkup, computeBossHpSquareModel } from './bossHud';
@@ -97,6 +101,7 @@ import {
   recordStageCompletion,
   resetProgress,
   resolveCampaignEntryLives,
+  saveSaveData,
   spendDrachmas,
   syncCampaignLivesRegen,
   updateLoadout,
@@ -191,8 +196,16 @@ class ArkagodApp {
     this.startPersistentLivesLoop();
 
     let launchedDevStage = false;
+    const urlParams = new URLSearchParams(window.location.search);
+    const restoreId = urlParams.get('restoreId')?.trim();
+
+    if (restoreId) {
+      this.restoreTesterSaveFromServer(restoreId);
+      return;
+    }
+
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-      const devStage = new URLSearchParams(window.location.search).get('devStage');
+      const devStage = urlParams.get('devStage');
       if (devStage) {
         for (const w of WORLDS) {
           const target = w.levels.find((l) => l.stageId === devStage);
@@ -210,6 +223,73 @@ class ArkagodApp {
     if (!launchedDevStage) {
       this.renderBootLoadingScreen(initialWorld);
     }
+  }
+
+  private async restoreTesterSaveFromServer(deviceId: string): Promise<void> {
+    this.root.innerHTML = `
+      <div class="phone-shell gb-splash-shell" role="status" aria-label="Restaurando progresso">
+        <div style="margin:auto;text-align:center;padding:24px;color:#F0D278;font-family:Georgia,serif;">
+          <div style="font-size:1.3rem;font-weight:900;margin-bottom:8px;">Restaurando Progresso...</div>
+          <div style="font-size:0.85rem;color:#9FB3D4;font-family:system-ui,sans-serif;">Perfil ${this.escapeHtml(deviceId)}</div>
+        </div>
+      </div>
+    `;
+    try {
+      const res = await fetch(
+        `/api/telemetry/restore-save?deviceId=${encodeURIComponent(deviceId)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          source?: string;
+          deviceId?: string;
+          save?: Partial<SaveData>;
+          summary?: { stagesWon?: number; stars?: number; drachmas?: number };
+        };
+        if (data.ok && data.save) {
+          const base = loadSaveData();
+          const mergedStages = { ...(base.stages ?? {}), ...(data.save.stages ?? {}) };
+          const restored: SaveData = {
+            ...base,
+            ...data.save,
+            stages: mergedStages,
+            settings: {
+              ...base.settings,
+              ...(data.save.settings ?? {}),
+            },
+          };
+          setTelemetryDeviceId(data.deviceId || deviceId);
+          saveSaveData(restored);
+          this.save = loadSaveData();
+          this.carouselIndex = getMostAdvancedUnlockedPantheonIndex(this.save, WORLDS);
+          const restoredWorld = WORLDS[this.carouselIndex] ?? WORLDS[0];
+          this.activeWorldId = restoredWorld.id;
+          this.selectedStageId = getMostAdvancedPlayableStageId(this.save, restoredWorld);
+          this.applySettings();
+          // Strip ?restoreId from URL cleanly so page reloads don't re-overwrite later progress!
+          window.history.replaceState({}, '', window.location.pathname);
+          this.render();
+          const stWon = data.summary?.stagesWon ?? Object.keys(mergedStages).length;
+          const stStars = data.summary?.stars ?? 0;
+          const stCoins = this.save.drachmas.toLocaleString('pt-BR');
+          this.openShellInfoModal(
+            '✅ Progresso Restaurado!',
+            `<div class="gb-mission-list">
+              <div class="gb-mission-row"><span>Perfil</span><strong>${this.escapeHtml(deviceId)}</strong></div>
+              <div class="gb-mission-row"><span>Fases Concluídas</span><strong>${stWon}</strong></div>
+              <div class="gb-mission-row"><span>Estrelas</span><strong>${stStars} ★</strong></div>
+              <div class="gb-mission-row"><span>Dracmas</span><strong>${stCoins} 🪙</strong></div>
+            </div>`
+          );
+          return;
+        }
+      }
+    } catch {
+      // Fallback to normal boot if restore fails
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+    this.renderBootLoadingScreen(WORLDS[this.carouselIndex] ?? WORLDS[0]);
   }
 
   private renderBootLoadingScreen(initialWorld: (typeof WORLDS)[number]): void {
