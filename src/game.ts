@@ -2110,7 +2110,7 @@ export class ArkagodEngine {
       }
 
       if (this.stageClear.getState() === 'COMPLETED') {
-        if (this.lootDrops.length > 0 && this.stageEndingLootWaitSec < 3.0) {
+        if (this.lootDrops.length > 0 && this.stageEndingLootWaitSec < 5.5) {
           this.stageEndingLootWaitSec += dt;
         } else {
           this.finalizeLevelCompletion();
@@ -6539,7 +6539,39 @@ export class ArkagodEngine {
     color: string
   ): void {
     const abyssDef = getAbyssDropDef(kind);
-    if (!abyssDef && this.lootDrops.length >= 42) return;
+
+    // Every individual Drachma coin is ALWAYS +1!
+    // Higher values burst into multiple +1 coins in a crisp fan (e.g. 5 -> 5 coins of +1).
+    if (kind === 'drachma') {
+      const abyssMult = this.abyssActive
+        ? computeAbyssGoldMultiplier(
+            this.abyssElapsedDescentSec,
+            this.abyssBossesDefeated,
+            this.abyssGoldenFeverSec > 0
+          )
+        : 1;
+      const totalCoins = Math.max(1, Math.round(amount * abyssMult));
+      const maxSlots = Math.max(0, 110 - this.lootDrops.length);
+      const count = Math.min(totalCoins, maxSlots);
+      for (let i = 0; i < count; i++) {
+        const spread = count > 1 ? (i / (count - 1) - 0.5) * 2 : 0;
+        this.lootDrops.push({
+          id: this.nextEntityId++,
+          kind: 'drachma',
+          amount: 1,
+          x: x + spread * Math.min(18, 4 * count) + (Math.random() - 0.5) * 6,
+          y: y + (Math.random() - 0.5) * 8,
+          vx: spread * (44 + Math.random() * 26) + (Math.random() - 0.5) * 24,
+          vy: -58 - Math.random() * 52,
+          color,
+          spin: Math.random() * Math.PI * 2,
+          radius: 7.5,
+        });
+      }
+      return;
+    }
+
+    if (!abyssDef && this.lootDrops.length >= 110) return;
     this.lootDrops.push({
       id: this.nextEntityId++,
       kind,
@@ -6550,7 +6582,7 @@ export class ArkagodEngine {
       vy: abyssDef ? -55 - Math.random() * 40 : -65 - Math.random() * 55,
       color,
       spin: Math.random() * Math.PI * 2,
-      radius: abyssDef ? abyssDef.radius : kind === 'drachma' ? 7.5 : 8,
+      radius: abyssDef ? abyssDef.radius : 8,
     });
   }
 
@@ -6561,25 +6593,27 @@ export class ArkagodEngine {
     const right = this.paddle.x + this.paddle.width / 2 + 6;
     const top = this.paddle.y - 6;
     const bottom = this.paddle.y + this.paddle.height + 6;
+    const isStageEnding = this.stageClear.isActive();
 
     for (let i = this.lootDrops.length - 1; i >= 0; i--) {
       const drop = this.lootDrops[i];
       const abyssDef = getAbyssDropDef(drop.kind);
-      drop.spin += dt * (abyssDef ? 5.2 : 7);
-      const maxFall = abyssDef ? 205 : 280;
-      const gravity = abyssDef ? 175 : 250;
+      drop.spin += dt * (isStageEnding ? 4.4 : abyssDef ? 5.2 : 7);
+      // Stage-ending final drops drift down much more slowly so the player can comfortably collect them!
+      const maxFall = isStageEnding ? 112 : abyssDef ? 205 : 280;
+      const gravity = isStageEnding ? 88 : abyssDef ? 175 : 250;
       drop.vy = Math.min(maxFall, drop.vy + gravity * dt);
 
-      // Gentle magnetic pull toward the Aegis paddle when nearby (boosted by Sacola Magnética!)
+      // Gentle magnetic pull toward the Aegis paddle when nearby (wider during stage ending!)
       const magnet = getMidasMagnetParams(this.powerLevels.midas_magnet ?? 0);
-      const magnetRadius = (abyssDef ? 132 : 110) + magnet.magnetBonus;
+      const magnetRadius = (isStageEnding ? 148 : abyssDef ? 132 : 110) + magnet.magnetBonus;
       const dx = padCenterX - drop.x;
       const dy = padCenterY - drop.y;
       const dist = Math.hypot(dx, dy);
       if (dist < magnetRadius && dist > 1) {
-        const pull = (1 - dist / magnetRadius) * 480;
+        const pull = (1 - dist / magnetRadius) * (isStageEnding ? 540 : 480);
         drop.vx += (dx / dist) * pull * dt * 4;
-        drop.vy += (dy / dist) * pull * dt * 2.5;
+        drop.vy += (dy / dist) * pull * dt * (isStageEnding ? 2.8 : 2.5);
       } else {
         drop.vx *= Math.pow(0.25, dt);
       }
@@ -6599,21 +6633,24 @@ export class ArkagodEngine {
         drop.y - drop.radius <= bottom
       ) {
         this.lootDrops.splice(i, 1);
-        const mult = this.abyssActive
-          ? computeAbyssGoldMultiplier(
-              this.abyssElapsedDescentSec,
-              this.abyssBossesDefeated,
-              this.abyssGoldenFeverSec > 0
-            )
-          : 1;
-        const awarded = Math.max(1, Math.round(drop.amount * mult));
+        // Drachma coins are ALWAYS +1 each (count already scaled at spawn!);
+        // special financial drops keep their own scaled value and display ONLY `+<value>`.
+        const mult =
+          this.abyssActive && drop.kind !== 'drachma'
+            ? computeAbyssGoldMultiplier(
+                this.abyssElapsedDescentSec,
+                this.abyssBossesDefeated,
+                this.abyssGoldenFeverSec > 0
+              )
+            : 1;
+        const awarded = drop.kind === 'drachma' ? 1 : Math.max(1, Math.round(drop.amount * mult));
         this.runLoot += awarded;
         this.score = this.runLoot;
 
         if (drop.kind === 'drachma') {
           soundEngine.playDrachmaCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#ffd95e', 4);
-          this.spawnSubtleLootToast(drop.x, this.paddle.y - 12, `+${awarded}`, '#f7df9c');
+          this.spawnSubtleLootToast(drop.x, this.paddle.y - 12, '+1', '#f7df9c');
         } else if (drop.kind === 'ether') {
           soundEngine.playEtherCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#7ef3ff', 7);
@@ -6621,11 +6658,11 @@ export class ArkagodEngine {
         } else if (drop.kind === 'abyss_amber') {
           soundEngine.playDrachmaCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#F59E0B', 8);
-          this.spawnFloatingText(drop.x, this.paddle.y - 16, `+${awarded} ÂMBAR`, '#FEF08A', 0.88);
+          this.spawnFloatingText(drop.x, this.paddle.y - 16, `+${awarded}`, '#FEF08A', 0.9);
         } else if (drop.kind === 'abyss_ingot') {
           soundEngine.playEtherCollect();
           this.spawnSparks(drop.x, this.paddle.y, '#F5C542', 10);
-          this.spawnFloatingText(drop.x, this.paddle.y - 18, `+${awarded} LINGOTE`, '#FFE27A', 0.94);
+          this.spawnFloatingText(drop.x, this.paddle.y - 18, `+${awarded}`, '#FFE27A', 0.96);
         } else if (drop.kind === 'abyss_chalice') {
           soundEngine.playEtherCollect();
           triggerHaptic('light');
@@ -6639,13 +6676,7 @@ export class ArkagodEngine {
             this.paddle.laserCooldown *= 1 - ABYSS_CHALICE_COOLDOWN_REDUCTION;
           }
           this.spawnSparks(drop.x, this.paddle.y, '#38BDF8', 14);
-          this.spawnFloatingText(
-            drop.x,
-            this.paddle.y - 20,
-            `+${awarded} CÁLICE • -25% CD!`,
-            '#7DE8FF',
-            1.0
-          );
+          this.spawnFloatingText(drop.x, this.paddle.y - 20, `+${awarded}`, '#7DE8FF', 1.02);
         } else if (drop.kind === 'abyss_crown') {
           soundEngine.playPowerUp();
           triggerHaptic('heavy');
@@ -6657,13 +6688,7 @@ export class ArkagodEngine {
           this.skyFlash = Math.max(this.skyFlash, 0.28);
           this.spawnSparks(drop.x, this.paddle.y, '#C084FC', 22);
           this.spawnSparks(drop.x, this.paddle.y, '#FFD954', 18);
-          this.spawnFloatingText(
-            drop.x,
-            this.paddle.y - 26,
-            `★ +${awarded} FEBRE DOURADA 8s!`,
-            '#FFD954',
-            1.18
-          );
+          this.spawnFloatingText(drop.x, this.paddle.y - 24, `+${awarded}`, '#FFD954', 1.15);
         }
         this.pushHudSnapshot();
       }
@@ -7100,6 +7125,12 @@ export class ArkagodEngine {
     this.arenaReorg.reset();
     this.mardukConvergence.reset();
     this.paddleInversion = createInitialPaddleInversionState();
+
+    // Immediately slow down any already-falling drops when the stage ends so they are easy to catch!
+    for (const drop of this.lootDrops) {
+      drop.vy = Math.min(drop.vy, 68);
+      drop.vx *= 0.65;
+    }
 
     // Transform every surviving Orb into 10 gleaming golden Dracmas right where it is!
     this.transformSurvivingOrbsIntoDrachmas();
