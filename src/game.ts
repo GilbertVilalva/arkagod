@@ -1629,9 +1629,19 @@ export class ArkagodEngine {
     }
   }
 
+  public finalizeLossTelemetry(): void {
+    if (!this.telemetrySentForRun && this.status === 'game_over') {
+      this.emitStageTelemetry('loss', 0);
+    }
+  }
+
   public destroy(): void {
-    if (this.phaseStarted && !this.telemetrySentForRun && this.stageElapsedActiveSec >= 3) {
-      this.emitStageTelemetry('quit', 0);
+    if (this.phaseStarted && !this.telemetrySentForRun) {
+      if (this.status === 'game_over') {
+        this.emitStageTelemetry('loss', 0);
+      } else if (this.stageElapsedActiveSec >= 3) {
+        this.emitStageTelemetry('quit', 0);
+      }
     }
     this.stop();
     SoundDirector.setMusicMode('ambient', 1.0);
@@ -7069,7 +7079,11 @@ export class ArkagodEngine {
 
     if (this.lives <= 0) {
       this.status = 'game_over';
-      this.emitStageTelemetry('loss', 0);
+      // In Abyss (no revive modal), record loss immediately; in Campaign wait until revive is declined
+      // or engine exits so revived wins don't double-count a bogus loss!
+      if (this.abyssActive) {
+        this.emitStageTelemetry('loss', 0);
+      }
       soundEngine.playGameOver();
       this.pushHudSnapshot();
       this.callbacks.onGameOver(this.world.id, this.level.stageId, this.level.id, this.runLoot);

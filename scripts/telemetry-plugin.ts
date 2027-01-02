@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Plugin } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Connect, Plugin } from 'vite';
 
 interface TelemetryRunEvent {
+  runId?: string;
+  sessionId?: string;
+  platform?: string;
   stageId: string;
   worldId: string;
   levelName: string;
@@ -13,10 +17,10 @@ interface TelemetryRunEvent {
   livesLeft: number;
   positiveDropsSpawned: number;
   atroposHits: number;
-  videoRevivesUsed?: number;
-  boughtLivesUsed?: number;
-  drachmasSpentOnLives?: number;
-  drachmasEarned?: number;
+  videoRevivesUsed: number;
+  boughtLivesUsed: number;
+  drachmasSpentOnLives: number;
+  drachmasEarned: number;
   abyssTier?: number;
   abyssDepthMeters?: number;
   deviceId: string;
@@ -36,6 +40,8 @@ type ReviveAction =
 type RewardPlacement = 'extra_life' | 'double_gold';
 
 interface ReviveTelemetryRow {
+  sessionId?: string;
+  platform?: string;
   action: ReviveAction;
   rewardPlacement: RewardPlacement;
   stageId: string;
@@ -73,24 +79,128 @@ interface StageAggregateRow {
   avgStars: number;
   avgPositiveDrops: number;
   avgAtroposHits: number;
+  totalVideoRevives: number;
+  totalLivesBought: number;
+  avgDrachmasEarned: number;
   uniqueDevices: number;
   lastPlayedAt: string;
 }
 
-interface PlayerMonetizationRow {
-  deviceId: string;
+interface TelemetryInsight {
+  severity: 'good' | 'warn' | 'alert' | 'info';
+  icon: string;
+  title: string;
+  detail: string;
+}
+
+interface AbyssSummaryBlock {
   runs: number;
+  avgSec: number;
+  bestSec: number;
+  avgDepthMeters: number;
+  bestDepthMeters: number;
+  totalDrachmasEarned: number;
+  avgDrachmasEarned: number;
+  recentRuns: Array<{
+    timestamp: string;
+    deviceId: string;
+    durationSec: number;
+    depthMeters: number;
+    drachmasEarned: number;
+    outcome: string;
+  }>;
+}
+
+interface MonetizationBlock {
+  uniquePlayers: number;
   videosStarted: number;
   videosCompleted: number;
   videosCancelled: number;
+  videoCompletionRatePct: number;
+  avgVideosPerPlayer: number;
+  avgVideosPerRun: number;
+  avgWatchedSecOnCancel: number;
   doubleGoldVideosStarted: number;
   doubleGoldVideosCompleted: number;
   doubleGoldVideosCancelled: number;
-  doubleGoldDrachmasEarned: number;
+  doubleGoldCompletionRatePct: number;
+  doubleGoldWinAdoptionPct: number;
+  avgDoubleGoldVideosPerPlayer: number;
+  totalDoubleGoldDrachmas: number;
+  avgDoubleGoldWatchedSecOnCancel: number;
   livesBought: number;
-  drachmasSpent: number;
-  declined: number;
+  avgLivesBoughtPerPlayer: number;
+  avgLivesBoughtPerRun: number;
+  totalDrachmasSpentOnLives: number;
+  avgDrachmasSpentPerPlayer: number;
+  revivesDeclined: number;
+  reviveDecisionTotal: number;
+  reviveConversionPct: number;
+  topVideoStages: Array<{
+    stageId: string;
+    levelName: string;
+    worldId: string;
+    extraLifeVideos: number;
+    doubleGoldVideos: number;
+    livesBought: number;
+    declined: number;
+  }>;
+  recentReviveEvents: ReviveTelemetryRow[];
+}
+
+interface TimelineItem {
+  kind: 'run' | 'revive';
+  timestamp: string;
+  deviceId: string;
+  stageId: string;
+  levelName: string;
+  worldId: string;
+  summary: string;
+  badge: string;
+  badgeTone: 'ok' | 'warn' | 'bad' | 'info' | 'gold';
+  meta: string;
+}
+
+interface ScopedScopeAnalytics {
+  scopeId: string;
+  label: string;
+  platform: string;
+  firstSeenAt: string;
   lastActiveAt: string;
+  sessionCount: number;
+  totalPlayTimeSec: number;
+  summary: {
+    totalRuns: number;
+    campaignRuns: number;
+    abyssRuns: number;
+    wins: number;
+    losses: number;
+    quits: number;
+    winRatePct: number;
+    uniqueDevices: number;
+    totalStagesPlayed: number;
+    overallAvgSec: number;
+    campaignAvgSec: number;
+    campaignAvgWinSec: number | null;
+    campaignMedianSec: number;
+    avgStarsOnWin: number;
+    totalDrachmasEarned: number;
+    avgDrachmasPerRun: number;
+    furthestStageId: string | null;
+    furthestStageName: string | null;
+    hardestStageId: string | null;
+    hardestStageName: string | null;
+    longestStageId: string | null;
+    longestStageName: string | null;
+    longestStageAvgSec: number;
+    totalAtroposHits: number;
+    avgPositiveDrops: number;
+  };
+  monetization: MonetizationBlock;
+  abyss: AbyssSummaryBlock;
+  stages: StageAggregateRow[];
+  insights: TelemetryInsight[];
+  timeline: TimelineItem[];
 }
 
 const VALID_REVIVE_ACTIONS = new Set<ReviveAction>([
@@ -104,11 +214,36 @@ const VALID_REVIVE_ACTIONS = new Set<ReviveAction>([
   'revive_declined',
 ]);
 
+/** Repairs legacy UTF-8-as-Latin1 mojibake (e.g. "MÃ¡rmore" -> "Mármore"). */
+function fixMojibake(input: string): string {
+  if (!input || !/[ÃÂâ]/.test(input)) return input;
+  try {
+    const repaired = Buffer.from(input, 'latin1').toString('utf8');
+    if (repaired && !repaired.includes('\uFFFD')) {
+      return repaired;
+    }
+  } catch {
+    // Keep original if conversion fails
+  }
+  return input;
+}
+
+function isAbyssRun(ev: { stageId: string; abyssTier?: number; abyssDepthMeters?: number }): boolean {
+  return (
+    ev.stageId === 'abyss_infinite' ||
+    ev.stageId.startsWith('abyss_') ||
+    typeof ev.abyssDepthMeters === 'number'
+  );
+}
+
 function normalizeReviveRow(parsed: Partial<ReviveTelemetryRow>): ReviveTelemetryRow | null {
-  if (!parsed.action || !VALID_REVIVE_ACTIONS.has(parsed.action) || typeof parsed.stageId !== 'string') {
+  if (
+    !parsed.action ||
+    !VALID_REVIVE_ACTIONS.has(parsed.action) ||
+    typeof parsed.stageId !== 'string'
+  ) {
     return null;
   }
-  // Backward compatibility: early double-gold logs had gameOverVisit === 0 with generic video_* action
   let action = parsed.action;
   const isLegacyDoubleGold =
     parsed.rewardPlacement === 'double_gold' ||
@@ -119,8 +254,9 @@ function normalizeReviveRow(parsed: Partial<ReviveTelemetryRow>): ReviveTelemetr
     else if (action === 'video_completed') action = 'double_gold_video_completed';
     else if (action === 'video_cancelled') action = 'double_gold_video_cancelled';
   }
-  const rewardPlacement: RewardPlacement =
-    action.startsWith('double_gold_') ? 'double_gold' : 'extra_life';
+  const rewardPlacement: RewardPlacement = action.startsWith('double_gold_')
+    ? 'double_gold'
+    : 'extra_life';
   const before = Number(parsed.drachmasBefore ?? 0);
   const after = Number(parsed.drachmasAfter ?? 0);
   const inferredBonus =
@@ -129,11 +265,13 @@ function normalizeReviveRow(parsed: Partial<ReviveTelemetryRow>): ReviveTelemetr
       : 0;
 
   return {
+    sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : undefined,
+    platform: typeof parsed.platform === 'string' ? parsed.platform : undefined,
     action,
     rewardPlacement,
     stageId: parsed.stageId,
     worldId: String(parsed.worldId ?? 'greece'),
-    levelName: String(parsed.levelName ?? parsed.stageId),
+    levelName: fixMojibake(String(parsed.levelName ?? parsed.stageId)),
     encounterKind: String(parsed.encounterKind ?? 'phase'),
     drachmasCost: Number(parsed.drachmasCost ?? 0),
     drachmasBonus: Math.max(0, inferredBonus),
@@ -160,6 +298,54 @@ function getReviveFilePath(rootDir: string): string {
   return path.join(rootDir, 'telemetry', 'revive-events.jsonl');
 }
 
+function getLabelsFilePath(rootDir: string): string {
+  return path.join(rootDir, 'telemetry', 'player-labels.json');
+}
+
+function readPlayerLabels(filePath: string): Record<string, string> {
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v.trim().slice(0, 40);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function savePlayerLabel(filePath: string, deviceId: string, label: string): Record<string, string> {
+  const labels = readPlayerLabels(filePath);
+  const clean = label.trim().slice(0, 40);
+  if (clean) {
+    labels[deviceId] = clean;
+  } else {
+    delete labels[deviceId];
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(labels, null, 2), 'utf8');
+  return labels;
+}
+
+function safeAppendJsonLine(filePath: string, payload: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const line = `${JSON.stringify(payload)}\n`;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      fs.appendFileSync(filePath, line, 'utf8');
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
 function readAllEvents(filePath: string): TelemetryRunEvent[] {
   if (!fs.existsSync(filePath)) return [];
   const raw = fs.readFileSync(filePath, 'utf8');
@@ -176,9 +362,12 @@ function readAllEvents(filePath: string): TelemetryRunEvent[] {
         Number.isFinite(parsed.durationSec)
       ) {
         events.push({
+          runId: typeof parsed.runId === 'string' ? parsed.runId : undefined,
+          sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : undefined,
+          platform: typeof parsed.platform === 'string' ? parsed.platform : undefined,
           stageId: parsed.stageId,
           worldId: String(parsed.worldId ?? 'greece'),
-          levelName: String(parsed.levelName ?? parsed.stageId),
+          levelName: fixMojibake(String(parsed.levelName ?? parsed.stageId)),
           encounterKind: String(parsed.encounterKind ?? 'phase'),
           outcome: parsed.outcome === 'win' || parsed.outcome === 'loss' ? parsed.outcome : 'quit',
           durationSec: Math.max(0, parsed.durationSec),
@@ -230,45 +419,204 @@ function calcMedian(sortedNums: number[]): number {
   return (sortedNums[mid - 1] + sortedNums[mid]) / 2;
 }
 
-function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryRow[]) {
-  const byStage = new Map<string, TelemetryRunEvent[]>();
-  const allDevices = new Set<string>();
-  const playerMap = new Map<string, PlayerMonetizationRow>();
-  let totalSecSum = 0;
-
-  const ensurePlayer = (deviceId: string, ts: string): PlayerMonetizationRow => {
-    let row = playerMap.get(deviceId);
-    if (!row) {
-      row = {
-        deviceId,
-        runs: 0,
-        videosStarted: 0,
-        videosCompleted: 0,
-        videosCancelled: 0,
-        doubleGoldVideosStarted: 0,
-        doubleGoldVideosCompleted: 0,
-        doubleGoldVideosCancelled: 0,
-        doubleGoldDrachmasEarned: 0,
-        livesBought: 0,
-        drachmasSpent: 0,
-        declined: 0,
-        lastActiveAt: ts,
-      };
-      playerMap.set(deviceId, row);
+function countSessionsByGap(timestamps: string[]): number {
+  const times = timestamps
+    .map((t) => Date.parse(t))
+    .filter((ms) => Number.isFinite(ms))
+    .sort((a, b) => a - b);
+  if (times.length === 0) return 0;
+  let sessions = 1;
+  const SESSION_GAP_MS = 30 * 60 * 1000;
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] - times[i - 1] > SESSION_GAP_MS) {
+      sessions += 1;
     }
-    if (ts && ts > row.lastActiveAt) row.lastActiveAt = ts;
-    return row;
-  };
+  }
+  return sessions;
+}
 
-  for (const ev of events) {
-    allDevices.add(ev.deviceId);
-    ensurePlayer(ev.deviceId, ev.timestamp).runs += 1;
-    totalSecSum += ev.durationSec;
+function stageOrderScore(stageId: string): number {
+  const worldWeight = stageId.startsWith('aet_')
+    ? 2000
+    : stageId.startsWith('mes_')
+      ? 1000
+      : stageId.startsWith('gre_')
+        ? 0
+        : -100;
+  if (stageId.includes('boss_final')) return worldWeight + 999;
+  const subMatch = stageId.match(/sub_(\d+)/);
+  if (subMatch) return worldWeight + Number(subMatch[1]) * 100 + 90;
+  const bMatch = stageId.match(/b(\d+)_(\d+)/);
+  if (bMatch) return worldWeight + Number(bMatch[1]) * 100 + Number(bMatch[2]);
+  return worldWeight;
+}
+
+function fmtShortSec(sec: number): string {
+  const s = Math.round(sec);
+  if (s < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}m${String(r).padStart(2, '0')}s`;
+}
+
+function describeReviveAction(act: ReviveAction): {
+  label: string;
+  tone: 'ok' | 'warn' | 'bad' | 'info' | 'gold';
+} {
+  if (act === 'video_completed') return { label: '🎬 Vídeo +1 ♥ Completo', tone: 'ok' };
+  if (act === 'video_started') return { label: '▶ Vídeo +1 ♥ Iniciado', tone: 'info' };
+  if (act === 'video_cancelled') return { label: '⏹ Vídeo +1 ♥ Cancelado', tone: 'bad' };
+  if (act === 'double_gold_video_completed') return { label: '💰 Vídeo 2× Ouro Completo', tone: 'gold' };
+  if (act === 'double_gold_video_started') return { label: '▶ Vídeo 2× Ouro Iniciado', tone: 'info' };
+  if (act === 'double_gold_video_cancelled') return { label: '⏹ Vídeo 2× Ouro Cancelado', tone: 'warn' };
+  if (act === 'life_bought') return { label: '🪙 Comprou +1 Vida', tone: 'warn' };
+  return { label: '✕ Recusou Revive', tone: 'bad' };
+}
+
+function buildScopedAnalytics(
+  scopeId: string,
+  label: string,
+  events: TelemetryRunEvent[],
+  reviveEvents: ReviveTelemetryRow[]
+): ScopedScopeAnalytics {
+  const campaignRuns = events.filter((e) => !isAbyssRun(e));
+  const abyssRuns = events.filter((e) => isAbyssRun(e));
+
+  const devicesSet = new Set<string>();
+  const timestamps: string[] = [];
+  let platform = 'Web';
+  for (const e of events) {
+    devicesSet.add(e.deviceId);
+    if (e.timestamp) timestamps.push(e.timestamp);
+    if (e.platform) platform = e.platform;
+  }
+  for (const r of reviveEvents) {
+    devicesSet.add(r.deviceId);
+    if (r.timestamp) timestamps.push(r.timestamp);
+    if (r.platform) platform = r.platform;
+  }
+  timestamps.sort();
+  const firstSeenAt = timestamps[0] ?? '';
+  const lastActiveAt = timestamps[timestamps.length - 1] ?? '';
+
+  const totalPlayTimeSec = Number(
+    events.reduce((acc, e) => acc + e.durationSec, 0).toFixed(1)
+  );
+  const wins = campaignRuns.filter((e) => e.outcome === 'win');
+  const losses = campaignRuns.filter((e) => e.outcome === 'loss');
+  const quits = campaignRuns.filter((e) => e.outcome === 'quit');
+  const campaignDurations = campaignRuns.map((e) => e.durationSec).sort((a, b) => a - b);
+  const winDurations = wins.map((e) => e.durationSec);
+
+  const campaignAvgSec =
+    campaignDurations.length > 0
+      ? Number(
+          (campaignDurations.reduce((a, b) => a + b, 0) / campaignDurations.length).toFixed(1)
+        )
+      : 0;
+  const campaignAvgWinSec =
+    winDurations.length > 0
+      ? Number((winDurations.reduce((a, b) => a + b, 0) / winDurations.length).toFixed(1))
+      : null;
+  const campaignMedianSec = Number(calcMedian(campaignDurations).toFixed(1));
+  const avgStarsOnWin =
+    wins.length > 0
+      ? Number((wins.reduce((a, e) => a + e.stars, 0) / wins.length).toFixed(2))
+      : 0;
+  const totalDrachmasEarned = events.reduce((a, e) => a + (e.drachmasEarned || 0), 0);
+  const totalAtroposHits = campaignRuns.reduce((a, e) => a + e.atroposHits, 0);
+  const avgPositiveDrops =
+    campaignRuns.length > 0
+      ? Number(
+          (
+            campaignRuns.reduce((a, e) => a + e.positiveDropsSpawned, 0) / campaignRuns.length
+          ).toFixed(1)
+        )
+      : 0;
+
+  // Per-stage campaign aggregates
+  const byStage = new Map<string, TelemetryRunEvent[]>();
+  for (const ev of campaignRuns) {
     const list = byStage.get(ev.stageId);
     if (list) list.push(ev);
     else byStage.set(ev.stageId, [ev]);
   }
 
+  const stages: StageAggregateRow[] = [];
+  for (const [stageId, list] of byStage.entries()) {
+    const durs = list.map((e) => e.durationSec).sort((a, b) => a - b);
+    const sWins = list.filter((e) => e.outcome === 'win');
+    const sLosses = list.filter((e) => e.outcome === 'loss');
+    const sQuits = list.filter((e) => e.outcome === 'quit');
+    const latest = list[list.length - 1];
+    const devs = new Set(list.map((e) => e.deviceId));
+    stages.push({
+      stageId,
+      worldId: latest.worldId,
+      levelName: latest.levelName,
+      encounterKind: latest.encounterKind,
+      attempts: list.length,
+      wins: sWins.length,
+      losses: sLosses.length,
+      quits: sQuits.length,
+      winRatePct: Math.round((sWins.length / Math.max(1, list.length)) * 100),
+      avgSec: Number((durs.reduce((a, b) => a + b, 0) / durs.length).toFixed(1)),
+      avgWinSec:
+        sWins.length > 0
+          ? Number(
+              (sWins.reduce((a, e) => a + e.durationSec, 0) / sWins.length).toFixed(1)
+            )
+          : null,
+      minSec: Number(durs[0].toFixed(1)),
+      medianSec: Number(calcMedian(durs).toFixed(1)),
+      maxSec: Number(durs[durs.length - 1].toFixed(1)),
+      avgStars:
+        sWins.length > 0
+          ? Number((sWins.reduce((a, e) => a + e.stars, 0) / sWins.length).toFixed(2))
+          : 0,
+      avgPositiveDrops: Number(
+        (list.reduce((a, e) => a + e.positiveDropsSpawned, 0) / list.length).toFixed(1)
+      ),
+      avgAtroposHits: Number(
+        (list.reduce((a, e) => a + e.atroposHits, 0) / list.length).toFixed(2)
+      ),
+      totalVideoRevives: list.reduce((a, e) => a + (e.videoRevivesUsed || 0), 0),
+      totalLivesBought: list.reduce((a, e) => a + (e.boughtLivesUsed || 0), 0),
+      avgDrachmasEarned: Math.round(
+        list.reduce((a, e) => a + (e.drachmasEarned || 0), 0) / list.length
+      ),
+      uniqueDevices: devs.size,
+      lastPlayedAt: latest.timestamp,
+    });
+  }
+  stages.sort(
+    (a, b) =>
+      stageOrderScore(a.stageId) - stageOrderScore(b.stageId) ||
+      a.stageId.localeCompare(b.stageId, 'pt-BR', { numeric: true })
+  );
+
+  // Furthest, hardest, longest stage detection
+  let furthestStage: StageAggregateRow | null = null;
+  let hardestStage: StageAggregateRow | null = null;
+  let longestStage: StageAggregateRow | null = null;
+  for (const st of stages) {
+    if (!furthestStage || stageOrderScore(st.stageId) > stageOrderScore(furthestStage.stageId)) {
+      furthestStage = st;
+    }
+    if (!longestStage || st.avgSec > longestStage.avgSec) {
+      longestStage = st;
+    }
+    const painScore = (s: StageAggregateRow) =>
+      s.losses * 2.2 + s.totalVideoRevives * 1.6 + s.totalLivesBought * 2.5 + (100 - s.winRatePct) * 0.02;
+    if (
+      (st.losses > 0 || st.totalVideoRevives > 0 || st.totalLivesBought > 0) &&
+      (!hardestStage || painScore(st) > painScore(hardestStage))
+    ) {
+      hardestStage = st;
+    }
+  }
+
+  // Monetization & video hotspots
   let videosStarted = 0;
   let videosCompleted = 0;
   let videosCancelled = 0;
@@ -282,161 +630,385 @@ function buildReport(events: TelemetryRunEvent[], reviveEvents: ReviveTelemetryR
   let totalDrachmasSpentOnLives = 0;
   let revivesDeclined = 0;
 
+  const hotspotMap = new Map<
+    string,
+    {
+      stageId: string;
+      levelName: string;
+      worldId: string;
+      extraLifeVideos: number;
+      doubleGoldVideos: number;
+      livesBought: number;
+      declined: number;
+    }
+  >();
+
   for (const rev of reviveEvents) {
-    allDevices.add(rev.deviceId);
-    const pl = ensurePlayer(rev.deviceId, rev.timestamp);
+    let hs = hotspotMap.get(rev.stageId);
+    if (!hs) {
+      hs = {
+        stageId: rev.stageId,
+        levelName: rev.levelName,
+        worldId: rev.worldId,
+        extraLifeVideos: 0,
+        doubleGoldVideos: 0,
+        livesBought: 0,
+        declined: 0,
+      };
+      hotspotMap.set(rev.stageId, hs);
+    }
     if (rev.action === 'video_started') {
       videosStarted += 1;
-      pl.videosStarted += 1;
     } else if (rev.action === 'video_completed') {
       videosCompleted += 1;
-      pl.videosCompleted += 1;
+      hs.extraLifeVideos += 1;
     } else if (rev.action === 'video_cancelled') {
       videosCancelled += 1;
       cancelledWatchSum += rev.watchedSec ?? 0;
-      pl.videosCancelled += 1;
     } else if (rev.action === 'double_gold_video_started') {
       doubleGoldVideosStarted += 1;
-      pl.doubleGoldVideosStarted += 1;
     } else if (rev.action === 'double_gold_video_completed') {
       doubleGoldVideosCompleted += 1;
       totalDoubleGoldDrachmas += rev.drachmasBonus;
-      pl.doubleGoldVideosCompleted += 1;
-      pl.doubleGoldDrachmasEarned += rev.drachmasBonus;
+      hs.doubleGoldVideos += 1;
     } else if (rev.action === 'double_gold_video_cancelled') {
       doubleGoldVideosCancelled += 1;
       doubleGoldCancelledWatchSum += rev.watchedSec ?? 0;
-      pl.doubleGoldVideosCancelled += 1;
     } else if (rev.action === 'life_bought') {
       livesBought += 1;
       totalDrachmasSpentOnLives += rev.drachmasCost;
-      pl.livesBought += 1;
-      pl.drachmasSpent += rev.drachmasCost;
+      hs.livesBought += 1;
     } else if (rev.action === 'revive_declined') {
       revivesDeclined += 1;
-      pl.declined += 1;
+      hs.declined += 1;
     }
   }
 
-  const uniquePlayers = allDevices.size;
+  const topVideoStages = Array.from(hotspotMap.values())
+    .filter((h) => h.extraLifeVideos + h.doubleGoldVideos + h.livesBought + h.declined > 0)
+    .sort(
+      (a, b) =>
+        b.extraLifeVideos +
+          b.livesBought * 2 +
+          b.doubleGoldVideos -
+          (a.extraLifeVideos + a.livesBought * 2 + a.doubleGoldVideos)
+    )
+    .slice(0, 12);
+
+  const uniquePlayers = devicesSet.size;
   const denomPlayers = Math.max(1, uniquePlayers);
   const denomRuns = Math.max(1, events.length);
   const reviveDecisionTotal = videosCompleted + livesBought + revivesDeclined;
 
-  const stages: StageAggregateRow[] = [];
-  for (const [stageId, list] of byStage.entries()) {
-    const durations = list.map((e) => e.durationSec).sort((a, b) => a - b);
-    const winDurations = list.filter((e) => e.outcome === 'win').map((e) => e.durationSec);
-    const wins = winDurations.length;
-    const losses = list.filter((e) => e.outcome === 'loss').length;
-    const quits = list.filter((e) => e.outcome === 'quit').length;
-    const devices = new Set(list.map((e) => e.deviceId));
-    const latest = list[list.length - 1];
+  const monetization: MonetizationBlock = {
+    uniquePlayers,
+    videosStarted,
+    videosCompleted,
+    videosCancelled,
+    videoCompletionRatePct:
+      videosStarted > 0 ? Math.round((videosCompleted / videosStarted) * 100) : 0,
+    avgVideosPerPlayer:
+      uniquePlayers > 0 ? Number((videosCompleted / denomPlayers).toFixed(2)) : 0,
+    avgVideosPerRun: events.length > 0 ? Number((videosCompleted / denomRuns).toFixed(2)) : 0,
+    avgWatchedSecOnCancel:
+      videosCancelled > 0 ? Number((cancelledWatchSum / videosCancelled).toFixed(1)) : 0,
+    doubleGoldVideosStarted,
+    doubleGoldVideosCompleted,
+    doubleGoldVideosCancelled,
+    doubleGoldCompletionRatePct:
+      doubleGoldVideosStarted > 0
+        ? Math.round((doubleGoldVideosCompleted / doubleGoldVideosStarted) * 100)
+        : 0,
+    doubleGoldWinAdoptionPct:
+      wins.length > 0 ? Math.round((doubleGoldVideosCompleted / wins.length) * 100) : 0,
+    avgDoubleGoldVideosPerPlayer:
+      uniquePlayers > 0 ? Number((doubleGoldVideosCompleted / denomPlayers).toFixed(2)) : 0,
+    totalDoubleGoldDrachmas,
+    avgDoubleGoldWatchedSecOnCancel:
+      doubleGoldVideosCancelled > 0
+        ? Number((doubleGoldCancelledWatchSum / doubleGoldVideosCancelled).toFixed(1))
+        : 0,
+    livesBought,
+    avgLivesBoughtPerPlayer:
+      uniquePlayers > 0 ? Number((livesBought / denomPlayers).toFixed(2)) : 0,
+    avgLivesBoughtPerRun: events.length > 0 ? Number((livesBought / denomRuns).toFixed(2)) : 0,
+    totalDrachmasSpentOnLives,
+    avgDrachmasSpentPerPlayer:
+      uniquePlayers > 0 ? Math.round(totalDrachmasSpentOnLives / denomPlayers) : 0,
+    revivesDeclined,
+    reviveDecisionTotal,
+    reviveConversionPct:
+      reviveDecisionTotal > 0
+        ? Math.round(((videosCompleted + livesBought) / reviveDecisionTotal) * 100)
+        : 0,
+    topVideoStages,
+    recentReviveEvents: reviveEvents.slice(-40).reverse(),
+  };
 
-    const avgSec = durations.reduce((a, b) => a + b, 0) / Math.max(1, durations.length);
-    const avgWinSec =
-      winDurations.length > 0
-        ? Number((winDurations.reduce((a, b) => a + b, 0) / winDurations.length).toFixed(1))
-        : null;
-    const avgStars =
-      wins > 0
-        ? Number((list.reduce((a, e) => a + (e.outcome === 'win' ? e.stars : 0), 0) / wins).toFixed(2))
+  // Dedicated Abyss summary
+  const abyssDurations = abyssRuns.map((e) => e.durationSec);
+  const abyssDepths = abyssRuns.map((e) => e.abyssDepthMeters ?? 0);
+  const abyssTotalDrachmas = abyssRuns.reduce((a, e) => a + (e.drachmasEarned || 0), 0);
+  const abyss: AbyssSummaryBlock = {
+    runs: abyssRuns.length,
+    avgSec:
+      abyssDurations.length > 0
+        ? Number(
+            (abyssDurations.reduce((a, b) => a + b, 0) / abyssDurations.length).toFixed(1)
+          )
+        : 0,
+    bestSec: abyssDurations.length > 0 ? Number(Math.max(...abyssDurations).toFixed(1)) : 0,
+    avgDepthMeters:
+      abyssDepths.length > 0
+        ? Math.round(abyssDepths.reduce((a, b) => a + b, 0) / abyssDepths.length)
+        : 0,
+    bestDepthMeters: abyssDepths.length > 0 ? Math.max(...abyssDepths) : 0,
+    totalDrachmasEarned: abyssTotalDrachmas,
+    avgDrachmasEarned:
+      abyssRuns.length > 0 ? Math.round(abyssTotalDrachmas / abyssRuns.length) : 0,
+    recentRuns: abyssRuns
+      .slice(-20)
+      .reverse()
+      .map((e) => ({
+        timestamp: e.timestamp,
+        deviceId: e.deviceId,
+        durationSec: e.durationSec,
+        depthMeters: e.abyssDepthMeters ?? 0,
+        drachmasEarned: e.drachmasEarned ?? 0,
+        outcome: e.outcome,
+      })),
+  };
+
+  // Automated Actionable Insights
+  const insights: TelemetryInsight[] = [];
+  if (campaignRuns.length > 0) {
+    const winRate = Math.round((wins.length / campaignRuns.length) * 100);
+    if (campaignAvgSec < 75) {
+      insights.push({
+        severity: 'warn',
+        icon: '⏱',
+        title: `Ritmo acelerado (${fmtShortSec(campaignAvgSec)} / fase)`,
+        detail: `Média abaixo da meta de ~3m00s (${fmtShortSec(campaignMedianSec)} mediana). Considere aumentar resistência ou geometria nos blocos.`,
+      });
+    } else if (campaignAvgSec > 220) {
+      insights.push({
+        severity: 'alert',
+        icon: '🐢',
+        title: `Fases muito longas (${fmtShortSec(campaignAvgSec)} / fase)`,
+        detail: `Acima do alvo de 3m00s (vitórias em ${fmtShortSec(campaignAvgWinSec ?? campaignAvgSec)}). Verifique fases com excesso de HP.`,
+      });
+    } else {
+      insights.push({
+        severity: 'good',
+        icon: '🎯',
+        title: `Pacing equilibrado (${fmtShortSec(campaignAvgSec)} / fase)`,
+        detail: `Taxa de vitória em ${winRate}% (${wins.length}V / ${losses.length}D) com média de ${avgStarsOnWin.toFixed(1)} ★ nas vitórias.`,
+      });
+    }
+
+    if (hardestStage) {
+      insights.push({
+        severity: hardestStage.totalVideoRevives >= 4 || hardestStage.losses >= 3 ? 'alert' : 'warn',
+        icon: '🔥',
+        title: `Maior gargalo: ${hardestStage.stageId} (${hardestStage.levelName})`,
+        detail: `${hardestStage.attempts} tentativas • ${hardestStage.winRatePct}% vitória • ${hardestStage.totalVideoRevives} vídeo(s) +1♥ • média ${fmtShortSec(hardestStage.avgSec)}.`,
+      });
+    }
+
+    if (totalAtroposHits > 0) {
+      insights.push({
+        severity: 'info',
+        icon: '🧵',
+        title: `Fio de Átropos acionado ${totalAtroposHits}x`,
+        detail: `Média de ${(totalAtroposHits / campaignRuns.length).toFixed(2)} golpe(s) por partida para evitar travamento nos 1–2 blocos finais.`,
+      });
+    }
+  }
+
+  if (reviveDecisionTotal > 0 || doubleGoldVideosStarted > 0) {
+    const videoShareOfRevives =
+      videosCompleted + livesBought > 0
+        ? Math.round((videosCompleted / (videosCompleted + livesBought)) * 100)
         : 0;
-    const avgPositiveDrops = Number(
-      (list.reduce((a, e) => a + e.positiveDropsSpawned, 0) / Math.max(1, list.length)).toFixed(1)
-    );
-    const avgAtroposHits = Number(
-      (list.reduce((a, e) => a + e.atroposHits, 0) / Math.max(1, list.length)).toFixed(2)
-    );
-
-    stages.push({
-      stageId,
-      worldId: latest.worldId,
-      levelName: latest.levelName,
-      encounterKind: latest.encounterKind,
-      attempts: list.length,
-      wins,
-      losses,
-      quits,
-      winRatePct: Math.round((wins / Math.max(1, list.length)) * 100),
-      avgSec: Number(avgSec.toFixed(1)),
-      avgWinSec,
-      minSec: Number(durations[0].toFixed(1)),
-      medianSec: Number(calcMedian(durations).toFixed(1)),
-      maxSec: Number(durations[durations.length - 1].toFixed(1)),
-      avgStars,
-      avgPositiveDrops,
-      avgAtroposHits,
-      uniqueDevices: devices.size,
-      lastPlayedAt: latest.timestamp,
+    insights.push({
+      severity: monetization.reviveConversionPct >= 50 ? 'good' : 'info',
+      icon: '🎬',
+      title: `Conversão Revive: ${monetization.reviveConversionPct}% (${videoShareOfRevives}% via vídeo)`,
+      detail: `+1 Vida: ${videosCompleted}/${videosStarted} vídeos (${monetization.videoCompletionRatePct}%) e ${livesBought} compra(s) (${totalDrachmasSpentOnLives} 🪙). 2× Ouro: ${doubleGoldVideosCompleted}x (+${totalDoubleGoldDrachmas} 🪙, ${monetization.doubleGoldWinAdoptionPct}% das vitórias).`,
     });
   }
 
-  stages.sort((a, b) => a.stageId.localeCompare(b.stageId, 'pt-BR', { numeric: true }));
+  if (abyss.runs > 0) {
+    insights.push({
+      severity: abyss.bestSec >= 300 ? 'good' : 'warn',
+      icon: '🌀',
+      title: `Abismo: melhor ${abyss.bestDepthMeters}m (${fmtShortSec(abyss.bestSec)})`,
+      detail: `${abyss.runs} descida(s) • duração média ${fmtShortSec(abyss.avgSec)} (meta 10m) • média ${abyss.avgDepthMeters}m • +${abyss.avgDrachmasEarned} 🪙/descida.`,
+    });
+  }
 
-  const byPlayer = Array.from(playerMap.values()).sort(
-    (a, b) =>
-      b.videosCompleted +
-        b.doubleGoldVideosCompleted +
-        b.livesBought -
-        (a.videosCompleted + a.doubleGoldVideosCompleted + a.livesBought) || b.runs - a.runs
-  );
-
-  const totalWins = events.filter((e) => e.outcome === 'win').length;
+  // Unified chronological timeline (most recent 60 items)
+  const timeline: TimelineItem[] = [];
+  for (const ev of events) {
+    const isAb = isAbyssRun(ev);
+    const outLabel =
+      ev.outcome === 'win' ? 'Vitória' : ev.outcome === 'loss' ? 'Derrota' : 'Saiu';
+    timeline.push({
+      kind: 'run',
+      timestamp: ev.timestamp,
+      deviceId: ev.deviceId,
+      stageId: ev.stageId,
+      levelName: ev.levelName,
+      worldId: ev.worldId,
+      summary: isAb
+        ? `Abismo: ${ev.abyssDepthMeters ?? 0}m em ${fmtShortSec(ev.durationSec)}`
+        : `${ev.stageId} (${ev.levelName}) — ${fmtShortSec(ev.durationSec)}`,
+      badge: isAb ? `🌀 ${outLabel}` : ev.outcome === 'win' ? `✅ ${ev.stars}★` : ev.outcome === 'loss' ? '💀 Derrota' : '↩ Saiu',
+      badgeTone: ev.outcome === 'win' ? 'ok' : ev.outcome === 'loss' ? 'bad' : 'info',
+      meta: [
+        ev.drachmasEarned ? `+${ev.drachmasEarned} 🪙` : null,
+        ev.videoRevivesUsed ? `${ev.videoRevivesUsed} vídeo(s)` : null,
+        ev.boughtLivesUsed ? `${ev.boughtLivesUsed} compra(s)` : null,
+        ev.atroposHits ? `Átropos ${ev.atroposHits}x` : null,
+      ]
+        .filter(Boolean)
+        .join(' • '),
+    });
+  }
+  for (const rev of reviveEvents) {
+    const d = describeReviveAction(rev.action);
+    const moneyMeta =
+      rev.action === 'life_bought'
+        ? `-${rev.drachmasCost} 🪙 (saldo ${rev.drachmasAfter})`
+        : rev.action === 'double_gold_video_completed'
+          ? `+${rev.drachmasBonus} 🪙 (saldo ${rev.drachmasAfter})`
+          : rev.watchedSec != null
+            ? `${rev.watchedSec.toFixed(1)}s assistidos`
+            : `saldo ${rev.drachmasBefore} 🪙`;
+    timeline.push({
+      kind: 'revive',
+      timestamp: rev.timestamp,
+      deviceId: rev.deviceId,
+      stageId: rev.stageId,
+      levelName: rev.levelName,
+      worldId: rev.worldId,
+      summary: `${rev.stageId} (${rev.levelName})`,
+      badge: d.label,
+      badgeTone: d.tone,
+      meta: moneyMeta,
+    });
+  }
+  timeline.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
   return {
-    generatedAt: new Date().toISOString(),
+    scopeId,
+    label,
+    platform,
+    firstSeenAt,
+    lastActiveAt,
+    sessionCount: countSessionsByGap(timestamps),
+    totalPlayTimeSec,
     summary: {
       totalRuns: events.length,
+      campaignRuns: campaignRuns.length,
+      abyssRuns: abyssRuns.length,
+      wins: wins.length,
+      losses: losses.length,
+      quits: quits.length,
+      winRatePct:
+        campaignRuns.length > 0 ? Math.round((wins.length / campaignRuns.length) * 100) : 0,
       uniqueDevices: uniquePlayers,
       totalStagesPlayed: stages.length,
       overallAvgSec:
-        events.length > 0 ? Number((totalSecSum / events.length).toFixed(1)) : 0,
+        events.length > 0 ? Number((totalPlayTimeSec / events.length).toFixed(1)) : 0,
+      campaignAvgSec,
+      campaignAvgWinSec,
+      campaignMedianSec,
+      avgStarsOnWin,
+      totalDrachmasEarned,
+      avgDrachmasPerRun:
+        events.length > 0 ? Math.round(totalDrachmasEarned / events.length) : 0,
+      furthestStageId: furthestStage?.stageId ?? null,
+      furthestStageName: furthestStage?.levelName ?? null,
+      hardestStageId: hardestStage?.stageId ?? null,
+      hardestStageName: hardestStage?.levelName ?? null,
+      longestStageId: longestStage?.stageId ?? null,
+      longestStageName: longestStage?.levelName ?? null,
+      longestStageAvgSec: longestStage?.avgSec ?? 0,
+      totalAtroposHits,
+      avgPositiveDrops,
     },
-    monetization: {
-      uniquePlayers,
-      videosStarted,
-      videosCompleted,
-      videosCancelled,
-      videoCompletionRatePct:
-        videosStarted > 0 ? Math.round((videosCompleted / videosStarted) * 100) : 0,
-      avgVideosPerPlayer: uniquePlayers > 0 ? Number((videosCompleted / denomPlayers).toFixed(2)) : 0,
-      avgVideosPerRun: events.length > 0 ? Number((videosCompleted / denomRuns).toFixed(2)) : 0,
-      avgWatchedSecOnCancel:
-        videosCancelled > 0 ? Number((cancelledWatchSum / videosCancelled).toFixed(1)) : 0,
-      doubleGoldVideosStarted,
-      doubleGoldVideosCompleted,
-      doubleGoldVideosCancelled,
-      doubleGoldCompletionRatePct:
-        doubleGoldVideosStarted > 0
-          ? Math.round((doubleGoldVideosCompleted / doubleGoldVideosStarted) * 100)
-          : 0,
-      doubleGoldWinAdoptionPct:
-        totalWins > 0 ? Math.round((doubleGoldVideosCompleted / totalWins) * 100) : 0,
-      avgDoubleGoldVideosPerPlayer:
-        uniquePlayers > 0 ? Number((doubleGoldVideosCompleted / denomPlayers).toFixed(2)) : 0,
-      totalDoubleGoldDrachmas,
-      avgDoubleGoldWatchedSecOnCancel:
-        doubleGoldVideosCancelled > 0
-          ? Number((doubleGoldCancelledWatchSum / doubleGoldVideosCancelled).toFixed(1))
-          : 0,
-      livesBought,
-      avgLivesBoughtPerPlayer: uniquePlayers > 0 ? Number((livesBought / denomPlayers).toFixed(2)) : 0,
-      avgLivesBoughtPerRun: events.length > 0 ? Number((livesBought / denomRuns).toFixed(2)) : 0,
-      totalDrachmasSpentOnLives,
-      avgDrachmasSpentPerPlayer:
-        uniquePlayers > 0 ? Math.round(totalDrachmasSpentOnLives / denomPlayers) : 0,
-      revivesDeclined,
-      reviveDecisionTotal,
-      reviveConversionPct:
-        reviveDecisionTotal > 0
-          ? Math.round(((videosCompleted + livesBought) / reviveDecisionTotal) * 100)
-          : 0,
-      byPlayer,
-      recentReviveEvents: reviveEvents.slice(-30).reverse(),
-    },
+    monetization,
+    abyss,
     stages,
-    recentRuns: events.slice(-25).reverse(),
+    insights,
+    timeline: timeline.slice(0, 60),
+  };
+}
+
+function buildReport(
+  events: TelemetryRunEvent[],
+  reviveEvents: ReviveTelemetryRow[],
+  playerLabels: Record<string, string>
+) {
+  const allDeviceIds = new Set<string>();
+  for (const e of events) allDeviceIds.add(e.deviceId);
+  for (const r of reviveEvents) allDeviceIds.add(r.deviceId);
+
+  const globalScope = buildScopedAnalytics('all', 'Todos os IDs', events, reviveEvents);
+  const byDeviceId: Record<string, ScopedScopeAnalytics> = {};
+
+  for (const devId of allDeviceIds) {
+    const devRuns = events.filter((e) => e.deviceId === devId);
+    const devRevs = reviveEvents.filter((r) => r.deviceId === devId);
+    const displayLabel = playerLabels[devId] || devId;
+    byDeviceId[devId] = buildScopedAnalytics(devId, displayLabel, devRuns, devRevs);
+  }
+
+  const playersOverview = Object.values(byDeviceId)
+    .sort((a, b) => b.summary.totalRuns - a.summary.totalRuns || b.lastActiveAt.localeCompare(a.lastActiveAt))
+    .map((p) => ({
+      deviceId: p.scopeId,
+      label: p.label,
+      customLabel: playerLabels[p.scopeId] ?? '',
+      platform: p.platform,
+      firstSeenAt: p.firstSeenAt,
+      lastActiveAt: p.lastActiveAt,
+      sessionCount: p.sessionCount,
+      totalPlayTimeSec: p.totalPlayTimeSec,
+      totalRuns: p.summary.totalRuns,
+      campaignRuns: p.summary.campaignRuns,
+      abyssRuns: p.summary.abyssRuns,
+      wins: p.summary.wins,
+      losses: p.summary.losses,
+      winRatePct: p.summary.winRatePct,
+      campaignAvgSec: p.summary.campaignAvgSec,
+      avgStarsOnWin: p.summary.avgStarsOnWin,
+      furthestStageId: p.summary.furthestStageId,
+      furthestStageName: p.summary.furthestStageName,
+      hardestStageId: p.summary.hardestStageId,
+      abyssBestDepthMeters: p.abyss.bestDepthMeters,
+      abyssBestSec: p.abyss.bestSec,
+      videosCompleted: p.monetization.videosCompleted,
+      videosStarted: p.monetization.videosStarted,
+      videosCancelled: p.monetization.videosCancelled,
+      doubleGoldVideosCompleted: p.monetization.doubleGoldVideosCompleted,
+      doubleGoldVideosStarted: p.monetization.doubleGoldVideosStarted,
+      doubleGoldDrachmasEarned: p.monetization.totalDoubleGoldDrachmas,
+      livesBought: p.monetization.livesBought,
+      drachmasSpent: p.monetization.totalDrachmasSpentOnLives,
+      revivesDeclined: p.monetization.revivesDeclined,
+      reviveConversionPct: p.monetization.reviveConversionPct,
+      totalDrachmasEarned: p.summary.totalDrachmasEarned,
+    }));
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totalEvents: events.length + reviveEvents.length,
+    playerLabels,
+    playersOverview,
+    global: globalScope,
+    byDeviceId,
   };
 }
 
@@ -446,240 +1018,503 @@ function buildDashboardHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GodBreaker — Telemetria Local (Fases, Vídeos 30s & Vidas)</title>
+  <title>GodBreaker — Central de Telemetria por ID</title>
   <style>
     :root {
       --bg: #0b132b;
+      --bg-deep: #060b1a;
       --panel: #111c3a;
-      --border: rgba(201, 162, 77, 0.42);
-      --gold: #f3d58d;
+      --panel-2: #16244a;
+      --border: rgba(197, 155, 63, 0.42);
+      --gold: #f0d278;
+      --gold-dim: #c59b3f;
       --cyan: #7de8ff;
       --ok: #4de896;
       --warn: #f5b942;
-      --bad: #ff5c5c;
+      --bad: #ff6b6b;
       --muted: #98a8c7;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 20px;
+      padding: 18px;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top, #132148 0%, var(--bg) 65%);
+      background: radial-gradient(circle at top, #152550 0%, var(--bg) 55%, var(--bg-deep) 100%);
       color: #eef4ff;
       min-height: 100vh;
     }
-    .wrap { max-width: 1220px; margin: 0 auto; }
+    .wrap { max-width: 1260px; margin: 0 auto; }
     header {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 18px;
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
     }
     h1 {
       margin: 0;
       font-family: Georgia, serif;
-      font-size: 1.45rem;
+      font-size: 1.42rem;
       color: var(--gold);
       letter-spacing: 0.04em;
     }
-    h2 {
-      font-size: 1.02rem;
-      color: var(--cyan);
-      margin: 22px 0 10px;
+    .sub {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 4px;
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
-    .sub { color: var(--muted); font-size: 0.84rem; margin-top: 4px; }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: rgba(77, 232, 150, 0.14);
+      border: 1px solid rgba(77, 232, 150, 0.45);
+      color: var(--ok);
+    }
+    .live-pill.err {
+      background: rgba(255, 107, 107, 0.14);
+      border-color: rgba(255, 107, 107, 0.5);
+      color: var(--bad);
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
     button, select {
-      background: #17254a;
+      background: #17264d;
       color: #eef4ff;
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 12px;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
     }
-    button:hover { background: #1f3263; }
-    button.danger { border-color: rgba(255, 92, 92, 0.55); color: #ffb3b3; }
+    button:hover { background: #203468; }
+    button.primary {
+      background: linear-gradient(180deg, #274a85, #183260);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    button.danger { border-color: rgba(255, 107, 107, 0.55); color: #ffb3b3; }
+
+    /* Player ID Selector Bar */
+    .id-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .id-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      align-items: center;
+      flex: 1;
+    }
+    .id-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(8, 14, 32, 0.72);
+      border: 1px solid rgba(197, 155, 63, 0.34);
+      color: #d6e4ff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .id-pill .pill-count {
+      background: rgba(125, 232, 255, 0.14);
+      color: var(--cyan);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+    }
+    .id-pill.active {
+      background: linear-gradient(180deg, #2b4e8d, #193261);
+      border-color: var(--gold);
+      color: var(--gold);
+      box-shadow: 0 0 12px rgba(240, 210, 120, 0.22);
+    }
+    .id-pill.active .pill-count {
+      background: rgba(240, 210, 120, 0.2);
+      color: #fff6d6;
+    }
+
+    /* Scope Context Strip */
+    .scope-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: linear-gradient(90deg, rgba(24, 44, 88, 0.85), rgba(14, 24, 52, 0.85));
+      border: 1px solid rgba(125, 232, 255, 0.28);
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+    }
+    .scope-title { font-weight: 800; color: var(--gold); font-size: 0.95rem; }
+    .scope-meta { color: var(--muted); display: flex; flex-wrap: wrap; gap: 12px; }
+
+    /* Main Section Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      padding: 8px 15px;
+      border-radius: 9px;
+      background: rgba(17, 28, 58, 0.72);
+      border: 1px solid rgba(197, 155, 63, 0.28);
+      color: #c5d6f5;
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+    .tab-btn.active {
+      background: linear-gradient(180deg, #2d518f, #1a3361);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    /* Insights Grid */
+    .insights-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .insight-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--cyan);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .insight-card.sev-good { border-left-color: var(--ok); }
+    .insight-card.sev-warn { border-left-color: var(--warn); }
+    .insight-card.sev-alert { border-left-color: var(--bad); background: rgba(66, 20, 32, 0.38); }
+    .insight-title { font-weight: 800; font-size: 0.88rem; color: #fff7df; }
+    .insight-detail { font-size: 0.78rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+
+    /* KPI Cards */
     .cards {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 11px;
       margin-bottom: 16px;
     }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 13px 15px;
+      border-radius: 11px;
+      padding: 12px 14px;
     }
     .card.highlight {
-      border-color: rgba(125, 232, 255, 0.55);
-      background: linear-gradient(180deg, rgba(19, 34, 72, 0.96), var(--panel));
+      border-color: rgba(125, 232, 255, 0.5);
+      background: linear-gradient(180deg, rgba(22, 38, 78, 0.96), var(--panel));
     }
-    .card-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-    .card-val { font-size: 1.48rem; font-weight: 800; color: var(--gold); margin-top: 4px; }
+    .card-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .card-val { font-size: 1.42rem; font-weight: 800; color: var(--gold); margin-top: 4px; }
     .card-sub { font-size: 0.74rem; color: var(--muted); margin-top: 4px; }
+
+    h2 {
+      font-size: 0.98rem;
+      color: var(--cyan);
+      margin: 18px 0 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
     .controls {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 11px;
+      font-size: 0.82rem;
+      color: var(--muted);
     }
     .table-wrap {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 11px;
       overflow-x: auto;
+      margin-bottom: 14px;
     }
-    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.07); white-space: nowrap; }
-    th { background: rgba(6, 11, 24, 0.65); color: var(--gold); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    tr:hover td { background: rgba(125, 232, 255, 0.05); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    th, td {
+      padding: 9px 11px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      white-space: nowrap;
+    }
+    th {
+      background: rgba(6, 11, 24, 0.7);
+      color: var(--gold);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tr.clickable-row { cursor: pointer; }
+    tr:hover td { background: rgba(125, 232, 255, 0.07); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
     .b-greece { background: rgba(0, 212, 255, 0.16); color: #7de8ff; }
     .b-mesopotamia { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
     .b-aethel { background: rgba(167, 139, 250, 0.2); color: #d8b4fe; }
+    .tone-ok { background: rgba(77, 232, 150, 0.16); color: var(--ok); }
+    .tone-warn { background: rgba(245, 185, 66, 0.18); color: var(--warn); }
+    .tone-bad { background: rgba(255, 107, 107, 0.18); color: var(--bad); }
+    .tone-info { background: rgba(125, 232, 255, 0.15); color: var(--cyan); }
+    .tone-gold { background: rgba(240, 210, 120, 0.2); color: var(--gold); }
     .wr-hi { color: var(--ok); font-weight: 700; }
     .wr-mid { color: var(--warn); font-weight: 700; }
     .wr-lo { color: var(--bad); font-weight: 700; }
-    .empty { padding: 30px 18px; text-align: center; color: var(--muted); }
-    .live-dot {
-      display: inline-block;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: #4de896;
-      box-shadow: 0 0 10px #4de896;
-    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.78rem; }
+    .empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div>
-        <h1>⚔ GodBreaker — Telemetria Local (Vídeos 30s, Vidas & Fases)</h1>
-        <div class="sub" id="status-line">Escutando ao vivo (atualiza a cada 5s)...</div>
+        <h1>⚔ GodBreaker — Central de Telemetria por ID</h1>
+        <div class="sub">
+          <span class="live-pill" id="live-pill"><span class="live-dot"></span> Conectando...</span>
+          <span id="status-line">Carregando eventos...</span>
+        </div>
       </div>
       <div class="actions">
         <button id="btn-refresh">↻ Atualizar</button>
-        <button id="btn-csv">⬇ Exportar CSV</button>
+        <button id="btn-ping" class="primary">🧪 Testar Conexão</button>
+        <button id="btn-csv">⬇ CSV (Escopo Atual)</button>
         <button id="btn-clear" class="danger">🗑 Limpar Logs</button>
       </div>
     </header>
 
-    <h2><span class="live-dot"></span> Vídeos 30s (+1 Vida vs. 2× Ouro) & Compra de Vidas</h2>
-    <div class="cards" id="monetization-cards"></div>
+    <!-- 1. Global Player ID Filter Bar -->
+    <section class="id-bar" aria-label="Selecionar Jogador por ID">
+      <div class="id-pills" id="id-pills"></div>
+      <button id="btn-rename-id" class="hidden" type="button">✏️ Nomear este ID</button>
+    </section>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Jogador (Dispositivo)</th>
-            <th class="num">Partidas</th>
-            <th class="num">Vídeos +1 ♥ (Comp/Inic/Canc)</th>
-            <th class="num">Vídeos 2× 🪙 (Comp/Inic/Canc)</th>
-            <th class="num">Ouro Extra 2×</th>
-            <th class="num">Vidas Compradas</th>
-            <th class="num">Dracmas Gastas</th>
-            <th class="num">Recusou Revive</th>
-          </tr>
-        </thead>
-        <tbody id="players-body"></tbody>
-      </table>
-    </div>
+    <!-- 2. Active Scope Context Bar -->
+    <section class="scope-strip" id="scope-strip"></section>
 
-    <h2>🎬 Últimas 30 Decisões (Revive +1 Vida & 2× Ouro na Vitória)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Hora</th>
-            <th>Tipo / Ação</th>
-            <th>Fase</th>
-            <th class="num">Tempo Vídeo</th>
-            <th class="num">Dracmas</th>
-            <th>Jogador</th>
-          </tr>
-        </thead>
-        <tbody id="revives-body"></tbody>
-      </table>
-    </div>
+    <!-- 3. Clean 4-Tab Navigation -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="overview" type="button">📊 Resumo & Insights</button>
+      <button class="tab-btn" data-tab="stages" type="button">🎯 Fases (Campanha)</button>
+      <button class="tab-btn" data-tab="monetization" type="button">🎬 Vídeos & Economia</button>
+      <button class="tab-btn" data-tab="abyss" type="button">🌀 Abismo & Timeline</button>
+    </nav>
 
-    <h2>⏱ Desempenho por Fase</h2>
-    <div class="cards" id="summary-cards"></div>
+    <!-- TAB 1: Overview & Insights -->
+    <section id="tab-overview">
+      <div class="insights-grid" id="insights-grid"></div>
+      <div class="cards" id="overview-kpis"></div>
+      <h2>
+        <span>👥 Comparativo por ID (clique em um jogador para filtrar tudo)</span>
+      </h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID / Jogador</th>
+              <th class="num">Sessões</th>
+              <th class="num">Partidas</th>
+              <th class="num">Vitória %</th>
+              <th class="num">Tempo Médio</th>
+              <th>Fase + Avançada</th>
+              <th class="num">Vídeos +1♥</th>
+              <th class="num">Vídeos 2×🪙</th>
+              <th class="num">Vidas $</th>
+              <th class="num">Abismo Máx</th>
+              <th class="num">Dracmas</th>
+            </tr>
+          </thead>
+          <tbody id="players-compare-body"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="controls">
-      <label>Panteão:
-        <select id="filter-world">
-          <option value="all">Todos</option>
-          <option value="greece">Grécia</option>
-          <option value="mesopotamia">Mesopotâmia</option>
-          <option value="aethel">Aethel</option>
-        </select>
-      </label>
-      <label>Ordenar por:
-        <select id="sort-by">
-          <option value="stage">Ordem da Fase</option>
-          <option value="avgDesc">Maior Tempo Médio</option>
-          <option value="winAsc">Menor Taxa de Vitória</option>
-          <option value="attemptsDesc">Mais Tentativas</option>
-        </select>
-      </label>
-    </div>
+    <!-- TAB 2: Campaign Stages -->
+    <section id="tab-stages" class="hidden">
+      <div class="controls">
+        <label>Panteão:
+          <select id="filter-world">
+            <option value="all">Todos</option>
+            <option value="greece">Grécia</option>
+            <option value="mesopotamia">Mesopotâmia</option>
+            <option value="aethel">Aethel</option>
+          </select>
+        </label>
+        <label>Tipo:
+          <select id="filter-kind">
+            <option value="all">Todos</option>
+            <option value="phase">Fases Normais</option>
+            <option value="sub_boss">Subchefes</option>
+            <option value="final_boss">Chefes Finais</option>
+          </select>
+        </label>
+        <label>Ordenar por:
+          <select id="sort-by">
+            <option value="stage">Ordem da Fase</option>
+            <option value="avgDesc">Maior Tempo Médio</option>
+            <option value="winAsc">Menor Taxa de Vitória</option>
+            <option value="videosDesc">Mais Vídeos +1♥</option>
+            <option value="attemptsDesc">Mais Tentativas</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fase</th>
+              <th>Panteão</th>
+              <th class="num">Tentativas</th>
+              <th class="num">Vitória %</th>
+              <th class="num">Tempo Médio</th>
+              <th class="num">Médio (Vit.)</th>
+              <th class="num">Mín / Med / Máx</th>
+              <th class="num">★ Média</th>
+              <th class="num">Vídeos +1♥</th>
+              <th class="num">Drops+ / Átropos</th>
+              <th class="num">Ouro Médio</th>
+            </tr>
+          </thead>
+          <tbody id="stages-body"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Fase</th>
-            <th>Panteão</th>
-            <th class="num">Tentativas</th>
-            <th class="num">Vitória %</th>
-            <th class="num">Tempo Médio</th>
-            <th class="num">Médio (Vitória)</th>
-            <th class="num">Mín / Med / Máx</th>
-            <th class="num">★ Média</th>
-            <th class="num">Drops+</th>
-            <th class="num">Átropos</th>
-            <th class="num">Aparelhos</th>
-          </tr>
-        </thead>
-        <tbody id="stages-body"></tbody>
-      </table>
-    </div>
+    <!-- TAB 3: Monetization & Videos -->
+    <section id="tab-monetization" class="hidden">
+      <div class="cards" id="monetization-kpis"></div>
+      <h2>🔥 Fases que Mais Geram Vídeos / Compras de Vida</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fase</th>
+              <th>Panteão</th>
+              <th class="num">Vídeos +1 ♥</th>
+              <th class="num">Vídeos 2× 🪙</th>
+              <th class="num">Vidas Compradas</th>
+              <th class="num">Recusou Revive</th>
+            </tr>
+          </thead>
+          <tbody id="hotspots-body"></tbody>
+        </table>
+      </div>
 
-    <h2>Últimas 25 Partidas Registradas</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Hora</th>
-            <th>Fase</th>
-            <th>Resultado</th>
-            <th class="num">Duração</th>
-            <th class="num">★</th>
-            <th class="num">Vídeos</th>
-            <th class="num">Vidas $</th>
-            <th>Dispositivo</th>
-          </tr>
-        </thead>
-        <tbody id="recent-body"></tbody>
-      </table>
-    </div>
+      <h2>🎬 Decisões de Vídeo & Compra de Vida (Últimas 40)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Ação</th>
+              <th>Fase</th>
+              <th class="num">Tempo Vídeo</th>
+              <th class="num">Dracmas</th>
+              <th>ID</th>
+            </tr>
+          </thead>
+          <tbody id="revives-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: Abyss & Player Timeline -->
+    <section id="tab-abyss" class="hidden">
+      <div class="cards" id="abyss-kpis"></div>
+      <h2>🌀 Descidas no Abismo Infinito</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th class="num">Profundidade</th>
+              <th class="num">Duração</th>
+              <th class="num">Dracmas</th>
+              <th>Resultado</th>
+              <th>ID</th>
+            </tr>
+          </thead>
+          <tbody id="abyss-runs-body"></tbody>
+        </table>
+      </div>
+
+      <h2>🕒 Timeline Cronológica Completa (Partidas + Vídeos)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Evento</th>
+              <th>Detalhes</th>
+              <th>Resumo</th>
+              <th>ID</th>
+            </tr>
+          </thead>
+          <tbody id="timeline-body"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <script>
     let latestData = null;
+    let selectedDeviceId = 'all';
+    let activeTab = 'overview';
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function fmtSec(sec) {
       if (sec == null || !Number.isFinite(sec)) return '—';
@@ -688,6 +1523,28 @@ function buildDashboardHtml(): string {
       const m = Math.floor(s / 60);
       const r = s % 60;
       return m + 'm ' + String(r).padStart(2, '0') + 's';
+    }
+
+    function fmtDateTime(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' +
+        d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function displayIdName(devId) {
+      if (!latestData || !latestData.playerLabels) return devId;
+      const custom = latestData.playerLabels[devId];
+      return custom ? custom + ' (' + devId + ')' : devId;
+    }
+
+    function getActiveScope() {
+      if (!latestData) return null;
+      if (selectedDeviceId !== 'all' && latestData.byDeviceId[selectedDeviceId]) {
+        return latestData.byDeviceId[selectedDeviceId];
+      }
+      selectedDeviceId = 'all';
+      return latestData.global;
     }
 
     function actionLabel(act) {
@@ -702,151 +1559,305 @@ function buildDashboardHtml(): string {
       return act;
     }
 
+    function selectDevice(devId) {
+      selectedDeviceId = devId;
+      render();
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      ['overview', 'stages', 'monetization', 'abyss'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+    }
+
     function render() {
       if (!latestData) return;
-      const s = latestData.summary;
-      const m = latestData.monetization;
-      document.getElementById('status-line').textContent =
-        'Escutando ao vivo • Atualizado em ' + new Date(latestData.generatedAt).toLocaleTimeString('pt-BR') +
-        ' • telemetry/stage-runs.jsonl + telemetry/revive-events.jsonl';
+      const scope = getActiveScope();
+      if (!scope) return;
 
-      document.getElementById('monetization-cards').innerHTML = [
-        ['Vídeos +1 Vida / Jogador', m.avgVideosPerPlayer.toFixed(2), m.videosCompleted + ' comp • ' + m.videosStarted + ' inic • ' + m.videosCancelled + ' canc (' + m.videoCompletionRatePct + '%)', true],
-        ['Vídeos 2× Ouro / Jogador', (m.avgDoubleGoldVideosPerPlayer || 0).toFixed(2), (m.doubleGoldVideosCompleted || 0) + ' comp • ' + (m.doubleGoldVideosStarted || 0) + ' inic • ' + (m.doubleGoldVideosCancelled || 0) + ' canc (' + (m.doubleGoldCompletionRatePct || 0) + '%)', true],
-        ['Ouro Extra via Vídeo 2×', '+' + (m.totalDoubleGoldDrachmas || 0) + ' 🪙', (m.doubleGoldWinAdoptionPct || 0) + '% das vitórias dobradas', true],
-        ['Vidas Compradas / Jogador', m.avgLivesBoughtPerPlayer.toFixed(2), m.livesBought + ' compras (' + m.totalDrachmasSpentOnLives + ' Dracmas)', false],
-        ['Conversão no Revive', m.reviveConversionPct + '%', m.revivesDeclined + ' recusas • ' + m.uniquePlayers + ' jogador(es)', false],
+      const livePill = document.getElementById('live-pill');
+      livePill.className = 'live-pill';
+      livePill.innerHTML = '<span class="live-dot"></span> Conectado • ' + latestData.totalEvents + ' eventos';
+      document.getElementById('status-line').textContent =
+        'Atualizado às ' + new Date(latestData.generatedAt).toLocaleTimeString('pt-BR') +
+        ' • ' + latestData.playersOverview.length + ' ID(s) únicos';
+
+      // 1. Player ID Pills
+      const pillsEl = document.getElementById('id-pills');
+      const allBtn =
+        '<button class="id-pill ' + (selectedDeviceId === 'all' ? 'active' : '') + '" data-pick-id="all" type="button">' +
+          '🌐 Todos os IDs <span class="pill-count">' + latestData.global.summary.totalRuns + '</span>' +
+        '</button>';
+      const devBtns = latestData.playersOverview.map(p =>
+        '<button class="id-pill ' + (selectedDeviceId === p.deviceId ? 'active' : '') + '" data-pick-id="' + esc(p.deviceId) + '" type="button">' +
+          '👤 ' + esc(p.customLabel || p.deviceId) + ' <span class="pill-count">' + p.totalRuns + '</span>' +
+        '</button>'
+      ).join('');
+      pillsEl.innerHTML = allBtn + devBtns;
+      pillsEl.querySelectorAll('[data-pick-id]').forEach(btn => {
+        btn.onclick = () => selectDevice(btn.dataset.pickId);
+      });
+
+      const renameBtn = document.getElementById('btn-rename-id');
+      renameBtn.classList.toggle('hidden', selectedDeviceId === 'all');
+
+      // 2. Scope Strip
+      const s = scope.summary;
+      const m = scope.monetization;
+      const ab = scope.abyss;
+      document.getElementById('scope-strip').innerHTML =
+        '<div class="scope-title">' +
+          (selectedDeviceId === 'all'
+            ? '🌐 Visão Geral — Todos os Jogadores (' + s.uniqueDevices + ' IDs)'
+            : '👤 ID: ' + esc(displayIdName(selectedDeviceId)) + ' • ' + esc(scope.platform)) +
+        '</div>' +
+        '<div class="scope-meta">' +
+          '<span>Sessões: <strong>' + scope.sessionCount + '</strong></span>' +
+          '<span>Tempo total jogado: <strong>' + fmtSec(scope.totalPlayTimeSec) + '</strong></span>' +
+          '<span>Fase + avançada: <strong>' + esc(s.furthestStageId || '—') + '</strong></span>' +
+          '<span>Última atividade: <strong>' + fmtDateTime(scope.lastActiveAt) + '</strong></span>' +
+        '</div>';
+
+      // 3. TAB 1 — Automated Insights & KPIs
+      const insightsEl = document.getElementById('insights-grid');
+      if (!scope.insights || scope.insights.length === 0) {
+        insightsEl.innerHTML = '<div class="insight-card"><div class="insight-title">Aguardando partidas</div><div class="insight-detail">Jogue uma fase ou uma descida no Abismo para gerar insights automáticos por ID.</div></div>';
+      } else {
+        insightsEl.innerHTML = scope.insights.map(ins =>
+          '<div class="insight-card sev-' + esc(ins.severity) + '">' +
+            '<div class="insight-title">' + esc(ins.icon) + ' ' + esc(ins.title) + '</div>' +
+            '<div class="insight-detail">' + esc(ins.detail) + '</div>' +
+          '</div>'
+        ).join('');
+      }
+
+      document.getElementById('overview-kpis').innerHTML = [
+        ['Campanha (Vitórias)', s.winRatePct + '%', s.wins + 'V / ' + s.losses + 'D / ' + s.quits + 'S • ' + s.totalStagesPlayed + ' fases', true],
+        ['Tempo Médio / Fase', fmtSec(s.campaignAvgSec), 'Vitória: ' + fmtSec(s.campaignAvgWinSec) + ' • Mediana: ' + fmtSec(s.campaignMedianSec), true],
+        ['Vídeos +1 Vida', m.videosCompleted + ' comp.', m.videosStarted + ' inic • ' + m.videosCancelled + ' canc (' + m.videoCompletionRatePct + '%)', true],
+        ['Vídeos 2× Ouro', m.doubleGoldVideosCompleted + ' comp.', '+' + m.totalDoubleGoldDrachmas + ' 🪙 • ' + m.doubleGoldWinAdoptionPct + '% vitórias', false],
+        ['Abismo Infinito', ab.bestDepthMeters + 'm', ab.runs + ' descida(s) • média ' + fmtSec(ab.avgSec) + ' • máx ' + fmtSec(ab.bestSec), false],
+        ['Dracmas (Ganho / Gasto)', '+' + s.totalDrachmasEarned.toLocaleString('pt-BR'), 'Média +' + s.avgDrachmasPerRun + '/run • Gasto vidas: ' + m.totalDrachmasSpentOnLives, false],
       ].map(([k, v, sub, hi]) =>
         '<div class="card ' + (hi ? 'highlight' : '') + '"><div class="card-label">' + k + '</div><div class="card-val">' + v + '</div><div class="card-sub">' + sub + '</div></div>'
       ).join('');
 
-      const playersBody = document.getElementById('players-body');
-      if (!m.byPlayer || m.byPlayer.length === 0) {
-        playersBody.innerHTML = '<tr><td colspan="8" class="empty">Aguardando jogadores no servidor local...</td></tr>';
+      const compBody = document.getElementById('players-compare-body');
+      if (!latestData.playersOverview.length) {
+        compBody.innerHTML = '<tr><td colspan="11" class="empty">Nenhum jogador registrado ainda.</td></tr>';
       } else {
-        playersBody.innerHTML = m.byPlayer.map(p =>
-          '<tr>' +
-            '<td style="font-family:monospace">' + p.deviceId + '</td>' +
-            '<td class="num">' + p.runs + '</td>' +
-            '<td class="num"><span class="wr-hi">' + p.videosCompleted + '</span> / ' + p.videosStarted + ' / <span class="wr-lo">' + p.videosCancelled + '</span></td>' +
-            '<td class="num"><span class="wr-hi">' + (p.doubleGoldVideosCompleted || 0) + '</span> / ' + (p.doubleGoldVideosStarted || 0) + ' / <span class="wr-lo">' + (p.doubleGoldVideosCancelled || 0) + '</span></td>' +
-            '<td class="num wr-mid">+' + (p.doubleGoldDrachmasEarned || 0) + ' 🪙</td>' +
+        compBody.innerHTML = latestData.playersOverview.map(p => {
+          const wrCls = p.winRatePct >= 70 ? 'wr-hi' : p.winRatePct >= 40 ? 'wr-mid' : 'wr-lo';
+          const isSel = selectedDeviceId === p.deviceId;
+          return '<tr class="clickable-row" data-row-id="' + esc(p.deviceId) + '" style="' + (isSel ? 'background:rgba(240,210,120,0.12)' : '') + '">' +
+            '<td><strong>' + esc(p.customLabel || p.deviceId) + '</strong>' + (p.customLabel ? '<br><span class="mono" style="color:#98a8c7">' + esc(p.deviceId) + '</span>' : '') + '</td>' +
+            '<td class="num">' + p.sessionCount + '</td>' +
+            '<td class="num">' + p.totalRuns + ' <span style="color:#98a8c7;font-size:0.74rem">(' + p.campaignRuns + 'C/' + p.abyssRuns + 'A)</span></td>' +
+            '<td class="num ' + wrCls + '">' + p.winRatePct + '%</td>' +
+            '<td class="num">' + fmtSec(p.campaignAvgSec) + '</td>' +
+            '<td><strong>' + esc(p.furthestStageId || '—') + '</strong></td>' +
+            '<td class="num wr-hi">' + p.videosCompleted + '</td>' +
+            '<td class="num" style="color:var(--gold)">' + p.doubleGoldVideosCompleted + '</td>' +
             '<td class="num wr-mid">' + p.livesBought + '</td>' +
-            '<td class="num">' + p.drachmasSpent + ' 🪙</td>' +
-            '<td class="num">' + p.declined + '</td>' +
-          '</tr>'
-        ).join('');
-      }
-
-      const revBody = document.getElementById('revives-body');
-      const revents = m.recentReviveEvents || [];
-      if (revents.length === 0) {
-        revBody.innerHTML = '<tr><td colspan="6" class="empty">Nenhuma decisão de vídeo/compra de vida registrada ainda.</td></tr>';
-      } else {
-        revBody.innerHTML = revents.map(ev => {
-          const hhmm = ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString('pt-BR') : '—';
-          const watchText = ev.watchedSec != null ? ev.watchedSec.toFixed(1) + 's' : '—';
-          let moneyText = 'Saldo: ' + ev.drachmasBefore + ' 🪙 (custo ' + ev.drachmasCost + ')';
-          if (ev.action === 'life_bought') {
-            moneyText = '-' + ev.drachmasCost + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
-          } else if (ev.action === 'double_gold_video_completed') {
-            moneyText = '+' + (ev.drachmasBonus || 0) + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
-          } else if (ev.action === 'double_gold_video_started' || ev.action === 'double_gold_video_cancelled') {
-            moneyText = 'Bônus alvo: +' + (ev.drachmasBonus || 0) + ' 🪙';
-          }
-          return '<tr>' +
-            '<td>' + hhmm + '</td>' +
-            '<td><strong>' + actionLabel(ev.action) + '</strong></td>' +
-            '<td>' + ev.stageId + ' <span style="color:#98a8c7;font-size:0.75rem">(' + ev.levelName + ')</span></td>' +
-            '<td class="num">' + watchText + '</td>' +
-            '<td class="num">' + moneyText + '</td>' +
-            '<td style="color:#98a8c7;font-family:monospace">' + ev.deviceId + '</td>' +
+            '<td class="num">' + (p.abyssRuns > 0 ? p.abyssBestDepthMeters + 'm' : '—') + '</td>' +
+            '<td class="num">+' + p.totalDrachmasEarned.toLocaleString('pt-BR') + '</td>' +
           '</tr>';
         }).join('');
+        compBody.querySelectorAll('[data-row-id]').forEach(tr => {
+          tr.onclick = () => selectDevice(tr.dataset.rowId);
+        });
       }
 
-      document.getElementById('summary-cards').innerHTML = [
-        ['Partidas Registradas', s.totalRuns],
-        ['Dispositivos Únicos', s.uniqueDevices],
-        ['Fases Jogadas', s.totalStagesPlayed],
-        ['Tempo Médio Geral', fmtSec(s.overallAvgSec)],
-      ].map(([k, v]) => '<div class="card"><div class="card-label">' + k + '</div><div class="card-val">' + v + '</div></div>').join('');
-
+      // 4. TAB 2 — Campaign Stages
       const filterWorld = document.getElementById('filter-world').value;
+      const filterKind = document.getElementById('filter-kind').value;
       const sortBy = document.getElementById('sort-by').value;
-      let rows = latestData.stages.filter(r => filterWorld === 'all' || r.worldId === filterWorld);
-
+      let rows = scope.stages.filter(r =>
+        (filterWorld === 'all' || r.worldId === filterWorld) &&
+        (filterKind === 'all' || r.encounterKind === filterKind)
+      );
       if (sortBy === 'avgDesc') rows.sort((a, b) => b.avgSec - a.avgSec);
       else if (sortBy === 'winAsc') rows.sort((a, b) => a.winRatePct - b.winRatePct || b.attempts - a.attempts);
+      else if (sortBy === 'videosDesc') rows.sort((a, b) => b.totalVideoRevives - a.totalVideoRevives || b.losses - a.losses);
       else if (sortBy === 'attemptsDesc') rows.sort((a, b) => b.attempts - a.attempts);
-      else rows.sort((a, b) => a.stageId.localeCompare(b.stageId, 'pt-BR', { numeric: true }));
 
-      const body = document.getElementById('stages-body');
-      if (rows.length === 0) {
-        body.innerHTML = '<tr><td colspan="11" class="empty">Nenhuma partida registrada ainda. Jogue qualquer fase em localhost ou pelo Wi-Fi!</td></tr>';
+      const stagesBody = document.getElementById('stages-body');
+      if (!rows.length) {
+        stagesBody.innerHTML = '<tr><td colspan="11" class="empty">Nenhuma fase de campanha encontrada para este filtro/ID.</td></tr>';
       } else {
-        body.innerHTML = rows.map(r => {
+        stagesBody.innerHTML = rows.map(r => {
           const wrCls = r.winRatePct >= 70 ? 'wr-hi' : r.winRatePct >= 40 ? 'wr-mid' : 'wr-lo';
           return '<tr>' +
-            '<td><strong>' + r.stageId + '</strong><br><span style="color:#98a8c7;font-size:0.75rem">' + r.levelName + '</span></td>' +
-            '<td><span class="badge b-' + r.worldId + '">' + r.worldId + '</span></td>' +
-            '<td class="num">' + r.attempts + ' <span style="color:#98a8c7;font-size:0.74rem">(' + r.wins + 'V/' + r.losses + 'D/' + r.quits + 'S)</span></td>' +
+            '<td><strong>' + esc(r.stageId) + '</strong><br><span style="color:#98a8c7;font-size:0.74rem">' + esc(r.levelName) + '</span></td>' +
+            '<td><span class="badge b-' + esc(r.worldId) + '">' + esc(r.worldId) + '</span></td>' +
+            '<td class="num">' + r.attempts + ' <span style="color:#98a8c7;font-size:0.73rem">(' + r.wins + 'V/' + r.losses + 'D/' + r.quits + 'S)</span></td>' +
             '<td class="num ' + wrCls + '">' + r.winRatePct + '%</td>' +
             '<td class="num"><strong>' + fmtSec(r.avgSec) + '</strong></td>' +
             '<td class="num">' + fmtSec(r.avgWinSec) + '</td>' +
             '<td class="num" style="color:#98a8c7">' + fmtSec(r.minSec) + ' / ' + fmtSec(r.medianSec) + ' / ' + fmtSec(r.maxSec) + '</td>' +
             '<td class="num">' + (r.wins > 0 ? r.avgStars.toFixed(1) + ' ★' : '—') + '</td>' +
-            '<td class="num">' + r.avgPositiveDrops + '</td>' +
-            '<td class="num">' + r.avgAtroposHits + '</td>' +
-            '<td class="num">' + r.uniqueDevices + '</td>' +
+            '<td class="num ' + (r.totalVideoRevives >= 3 ? 'wr-lo' : '') + '">' + r.totalVideoRevives + '</td>' +
+            '<td class="num">' + r.avgPositiveDrops + ' / ' + r.avgAtroposHits + '</td>' +
+            '<td class="num">+' + r.avgDrachmasEarned + ' 🪙</td>' +
           '</tr>';
         }).join('');
       }
 
-      const recentBody = document.getElementById('recent-body');
-      const recents = latestData.recentRuns || [];
-      if (recents.length === 0) {
-        recentBody.innerHTML = '<tr><td colspan="8" class="empty">Sem partidas recentes.</td></tr>';
+      // 5. TAB 3 — Monetization & Videos
+      document.getElementById('monetization-kpis').innerHTML = [
+        ['Vídeos +1 Vida', m.videosCompleted + ' / ' + m.videosStarted, 'Conclusão: ' + m.videoCompletionRatePct + '% • Cancelados: ' + m.videosCancelled + ' (média ' + m.avgWatchedSecOnCancel + 's)', true],
+        ['Vídeos 2× Ouro', m.doubleGoldVideosCompleted + ' / ' + m.doubleGoldVideosStarted, 'Conclusão: ' + m.doubleGoldCompletionRatePct + '% • ' + m.doubleGoldWinAdoptionPct + '% das vitórias', true],
+        ['Ouro Extra 2×', '+' + m.totalDoubleGoldDrachmas.toLocaleString('pt-BR') + ' 🪙', 'Média ' + m.avgDoubleGoldVideosPerPlayer.toFixed(2) + ' vídeos 2× / jogador', false],
+        ['Vidas Compradas ($)', m.livesBought, 'Gasto total: ' + m.totalDrachmasSpentOnLives.toLocaleString('pt-BR') + ' 🪙', false],
+        ['Conversão Revive', m.reviveConversionPct + '%', m.revivesDeclined + ' recusas de ' + m.reviveDecisionTotal + ' decisões', false],
+      ].map(([k, v, sub, hi]) =>
+        '<div class="card ' + (hi ? 'highlight' : '') + '"><div class="card-label">' + k + '</div><div class="card-val">' + v + '</div><div class="card-sub">' + sub + '</div></div>'
+      ).join('');
+
+      const hotspotsBody = document.getElementById('hotspots-body');
+      if (!m.topVideoStages.length) {
+        hotspotsBody.innerHTML = '<tr><td colspan="6" class="empty">Nenhuma decisão de vídeo ou compra registrada neste ID.</td></tr>';
       } else {
-        recentBody.innerHTML = recents.map(ev => {
-          const outLabel = ev.outcome === 'win' ? '✅ Vitória' : ev.outcome === 'loss' ? '💀 Derrota' : '↩ Saiu';
-          const hhmm = ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString('pt-BR') : '—';
+        hotspotsBody.innerHTML = m.topVideoStages.map(h =>
+          '<tr>' +
+            '<td><strong>' + esc(h.stageId) + '</strong> <span style="color:#98a8c7;font-size:0.75rem">(' + esc(h.levelName) + ')</span></td>' +
+            '<td><span class="badge b-' + esc(h.worldId) + '">' + esc(h.worldId) + '</span></td>' +
+            '<td class="num wr-hi">' + h.extraLifeVideos + '</td>' +
+            '<td class="num" style="color:var(--gold)">' + h.doubleGoldVideos + '</td>' +
+            '<td class="num wr-mid">' + h.livesBought + '</td>' +
+            '<td class="num wr-lo">' + h.declined + '</td>' +
+          '</tr>'
+        ).join('');
+      }
+
+      const revBody = document.getElementById('revives-body');
+      if (!m.recentReviveEvents.length) {
+        revBody.innerHTML = '<tr><td colspan="6" class="empty">Sem eventos de vídeo/revive neste ID.</td></tr>';
+      } else {
+        revBody.innerHTML = m.recentReviveEvents.map(ev => {
+          const watchText = ev.watchedSec != null ? ev.watchedSec.toFixed(1) + 's' : '—';
+          let moneyText = 'Saldo: ' + ev.drachmasBefore + ' 🪙 (custo ' + ev.drachmasCost + ')';
+          if (ev.action === 'life_bought') moneyText = '-' + ev.drachmasCost + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
+          else if (ev.action === 'double_gold_video_completed') moneyText = '+' + (ev.drachmasBonus || 0) + ' 🪙 (' + ev.drachmasBefore + ' → ' + ev.drachmasAfter + ')';
+          else if (ev.action === 'double_gold_video_started' || ev.action === 'double_gold_video_cancelled') moneyText = 'Alvo: +' + (ev.drachmasBonus || 0) + ' 🪙';
           return '<tr>' +
-            '<td>' + hhmm + '</td>' +
-            '<td><strong>' + ev.stageId + '</strong> (' + ev.levelName + ')</td>' +
-            '<td>' + outLabel + '</td>' +
-            '<td class="num">' + fmtSec(ev.durationSec) + '</td>' +
-            '<td class="num">' + (ev.outcome === 'win' ? ev.stars + ' ★' : '—') + '</td>' +
-            '<td class="num">' + (ev.videoRevivesUsed || 0) + '</td>' +
-            '<td class="num">' + (ev.boughtLivesUsed || 0) + '</td>' +
-            '<td style="color:#98a8c7;font-family:monospace">' + ev.deviceId + '</td>' +
+            '<td>' + fmtDateTime(ev.timestamp) + '</td>' +
+            '<td><strong>' + actionLabel(ev.action) + '</strong></td>' +
+            '<td>' + esc(ev.stageId) + ' <span style="color:#98a8c7;font-size:0.75rem">(' + esc(ev.levelName) + ')</span></td>' +
+            '<td class="num">' + watchText + '</td>' +
+            '<td class="num">' + moneyText + '</td>' +
+            '<td class="mono" style="color:#98a8c7">' + esc(ev.deviceId) + '</td>' +
           '</tr>';
         }).join('');
+      }
+
+      // 6. TAB 4 — Abyss & Timeline
+      document.getElementById('abyss-kpis').innerHTML = [
+        ['Descidas no Abismo', ab.runs, 'Escopo: ' + esc(scope.label), true],
+        ['Profundidade Máxima', ab.bestDepthMeters + 'm', 'Média: ' + ab.avgDepthMeters + 'm', true],
+        ['Duração Média', fmtSec(ab.avgSec), 'Melhor tempo: ' + fmtSec(ab.bestSec) + ' (meta: 10m)', true],
+        ['Ouro no Abismo', '+' + ab.totalDrachmasEarned.toLocaleString('pt-BR') + ' 🪙', 'Média +' + ab.avgDrachmasEarned + ' 🪙 / descida', false],
+      ].map(([k, v, sub, hi]) =>
+        '<div class="card ' + (hi ? 'highlight' : '') + '"><div class="card-label">' + k + '</div><div class="card-val">' + v + '</div><div class="card-sub">' + sub + '</div></div>'
+      ).join('');
+
+      const abyssBody = document.getElementById('abyss-runs-body');
+      if (!ab.recentRuns.length) {
+        abyssBody.innerHTML = '<tr><td colspan="6" class="empty">Nenhuma descida no Abismo registrada para este ID.</td></tr>';
+      } else {
+        abyssBody.innerHTML = ab.recentRuns.map(r =>
+          '<tr>' +
+            '<td>' + fmtDateTime(r.timestamp) + '</td>' +
+            '<td class="num"><strong>⬇ ' + r.depthMeters + 'm</strong></td>' +
+            '<td class="num">' + fmtSec(r.durationSec) + '</td>' +
+            '<td class="num wr-mid">+' + r.drachmasEarned + ' 🪙</td>' +
+            '<td>' + (r.outcome === 'loss' ? '💀 Fim' : '↩ Saiu') + '</td>' +
+            '<td class="mono" style="color:#98a8c7">' + esc(r.deviceId) + '</td>' +
+          '</tr>'
+        ).join('');
+      }
+
+      const tlBody = document.getElementById('timeline-body');
+      if (!scope.timeline.length) {
+        tlBody.innerHTML = '<tr><td colspan="5" class="empty">Sem atividade registrada neste ID.</td></tr>';
+      } else {
+        tlBody.innerHTML = scope.timeline.map(item =>
+          '<tr>' +
+            '<td>' + fmtDateTime(item.timestamp) + '</td>' +
+            '<td><span class="badge tone-' + esc(item.badgeTone) + '">' + esc(item.badge) + '</span></td>' +
+            '<td>' + esc(item.summary) + '</td>' +
+            '<td style="color:#c7d8f7">' + esc(item.meta || '—') + '</td>' +
+            '<td class="mono" style="color:#98a8c7">' + esc(item.deviceId) + '</td>' +
+          '</tr>'
+        ).join('');
       }
     }
 
     async function load() {
-      const res = await fetch('/api/telemetry/report');
-      latestData = await res.json();
-      render();
+      try {
+        const res = await fetch('/api/telemetry/report', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        latestData = await res.json();
+        render();
+      } catch (err) {
+        const livePill = document.getElementById('live-pill');
+        livePill.className = 'live-pill err';
+        livePill.innerHTML = '<span class="live-dot"></span> Servidor offline';
+        document.getElementById('status-line').textContent = 'Erro ao ler /api/telemetry/report: ' + err.message;
+      }
     }
 
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => switchTab(btn.dataset.tab);
+    });
     document.getElementById('btn-refresh').onclick = load;
     document.getElementById('filter-world').onchange = render;
+    document.getElementById('filter-kind').onchange = render;
     document.getElementById('sort-by').onchange = render;
+
+    document.getElementById('btn-rename-id').onclick = async () => {
+      if (selectedDeviceId === 'all') return;
+      const current = (latestData && latestData.playerLabels && latestData.playerLabels[selectedDeviceId]) || '';
+      const next = prompt('Nome amigável para ' + selectedDeviceId + ' (deixe vazio para remover):', current);
+      if (next === null) return;
+      await fetch('/api/telemetry/player-label', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: selectedDeviceId, label: next }),
+      });
+      await load();
+    };
+
+    document.getElementById('btn-ping').onclick = async () => {
+      try {
+        const res = await fetch('/api/telemetry/health', { cache: 'no-store' });
+        const data = await res.json();
+        alert('Telemetria ATIVA!\\n\\nServidor: OK\\nPartidas gravadas: ' + data.stageRuns + '\\nEventos de vídeo/revive: ' + data.reviveEvents + '\\nÚltima gravação: ' + (data.lastEventAt ? fmtDateTime(data.lastEventAt) : 'Nenhuma'));
+      } catch (err) {
+        alert('Falha ao conectar na telemetria: ' + err.message);
+      }
+    };
+
     document.getElementById('btn-csv').onclick = () => {
-      if (!latestData || !latestData.stages.length) return;
-      const header = ['stageId','worldId','levelName','attempts','wins','losses','quits','winRatePct','avgSec','avgWinSec','minSec','medianSec','maxSec','avgStars','avgPositiveDrops','avgAtroposHits','uniqueDevices'];
-      const lines = [header.join(',')].concat(latestData.stages.map(r => header.map(k => JSON.stringify(r[k] ?? '')).join(',')));
+      const scope = getActiveScope();
+      if (!scope || !scope.stages.length) return;
+      const header = ['stageId','worldId','levelName','encounterKind','attempts','wins','losses','quits','winRatePct','avgSec','avgWinSec','minSec','medianSec','maxSec','avgStars','totalVideoRevives','totalLivesBought','avgPositiveDrops','avgAtroposHits','avgDrachmasEarned'];
+      const lines = [header.join(',')].concat(scope.stages.map(r => header.map(k => JSON.stringify(r[k] ?? '')).join(',')));
       const blob = new Blob([lines.join('\\n')], { type: 'text/csv;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'godbreaker-stage-telemetry.csv';
+      a.download = 'godbreaker-telemetry-' + selectedDeviceId + '.csv';
       a.click();
     };
+
     document.getElementById('btn-clear').onclick = async () => {
       if (!confirm('Limpar todos os logs locais de telemetria (partidas + vídeos/vidas)?')) return;
       await fetch('/api/telemetry', { method: 'DELETE' });
+      selectedDeviceId = 'all';
       await load();
     };
 
@@ -857,102 +1868,163 @@ function buildDashboardHtml(): string {
 </html>`;
 }
 
+function attachTelemetryMiddlewares(
+  middlewares: Connect.Server,
+  rootDir: string
+): void {
+  const stageFilePath = getTelemetryFilePath(rootDir);
+  const reviveFilePath = getReviveFilePath(rootDir);
+  const labelsFilePath = getLabelsFilePath(rootDir);
+
+  const readJsonBody = (
+    req: IncomingMessage,
+    onDone: (raw: string) => void
+  ): void => {
+    req.setEncoding('utf8');
+    let raw = '';
+    req.on('data', (chunk: string) => {
+      raw += chunk;
+      if (raw.length > 32768) req.destroy();
+    });
+    req.on('end', () => onDone(raw));
+  };
+
+  middlewares.use((req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
+    const urlPath = (req.url || '').split('?')[0];
+
+    if (urlPath === '/api/telemetry/health' && req.method === 'GET') {
+      const events = readAllEvents(stageFilePath);
+      const revives = readAllReviveEvents(reviveFilePath);
+      const allTs = [...events.map((e) => e.timestamp), ...revives.map((r) => r.timestamp)]
+        .filter(Boolean)
+        .sort();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          stageRuns: events.length,
+          reviveEvents: revives.length,
+          lastEventAt: allTs[allTs.length - 1] ?? null,
+          serverTime: new Date().toISOString(),
+        })
+      );
+      return;
+    }
+
+    if (urlPath === '/api/telemetry' && req.method === 'POST') {
+      readJsonBody(req, (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as Partial<TelemetryRunEvent>;
+          if (typeof parsed.stageId === 'string' && typeof parsed.durationSec === 'number') {
+            safeAppendJsonLine(stageFilePath, parsed);
+          }
+          res.statusCode = 204;
+          res.setHeader('Cache-Control', 'no-store');
+          res.end();
+        } catch {
+          res.statusCode = 400;
+          res.end('Invalid JSON');
+        }
+      });
+      return;
+    }
+
+    if (urlPath === '/api/telemetry/revive' && req.method === 'POST') {
+      readJsonBody(req, (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as Partial<ReviveTelemetryRow>;
+          const normalized = normalizeReviveRow(parsed);
+          if (normalized) {
+            safeAppendJsonLine(reviveFilePath, normalized);
+            const tag = normalized.rewardPlacement === 'double_gold' ? '2X_GOLD' : 'REVIVE';
+            const detail =
+              normalized.action === 'life_bought'
+                ? `-${normalized.drachmasCost} drachmas (saldo ${normalized.drachmasAfter})`
+                : normalized.action === 'double_gold_video_completed'
+                  ? `+${normalized.drachmasBonus} drachmas (${normalized.watchedSec ?? 30}s)`
+                  : normalized.watchedSec != null
+                    ? `${normalized.watchedSec}s`
+                    : `saldo ${normalized.drachmasBefore}`;
+            console.log(
+              `[TELEMETRY][${tag}] ${normalized.deviceId} -> ${normalized.action} (${detail}) | stage=${normalized.stageId}`
+            );
+          }
+          res.statusCode = 204;
+          res.setHeader('Cache-Control', 'no-store');
+          res.end();
+        } catch {
+          res.statusCode = 400;
+          res.end('Invalid JSON');
+        }
+      });
+      return;
+    }
+
+    if (urlPath === '/api/telemetry/player-label' && req.method === 'POST') {
+      readJsonBody(req, (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as { deviceId?: string; label?: string };
+          if (typeof parsed.deviceId === 'string' && parsed.deviceId.trim()) {
+            const labels = savePlayerLabel(
+              labelsFilePath,
+              parsed.deviceId.trim(),
+              String(parsed.label ?? '')
+            );
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify({ ok: true, playerLabels: labels }));
+            return;
+          }
+          res.statusCode = 400;
+          res.end('Missing deviceId');
+        } catch {
+          res.statusCode = 400;
+          res.end('Invalid JSON');
+        }
+      });
+      return;
+    }
+
+    if (urlPath === '/api/telemetry' && req.method === 'DELETE') {
+      if (fs.existsSync(stageFilePath)) fs.unlinkSync(stageFilePath);
+      if (fs.existsSync(reviveFilePath)) fs.unlinkSync(reviveFilePath);
+      res.statusCode = 204;
+      res.setHeader('Cache-Control', 'no-store');
+      res.end();
+      return;
+    }
+
+    if (urlPath === '/api/telemetry/report' && req.method === 'GET') {
+      const events = readAllEvents(stageFilePath);
+      const reviveEvents = readAllReviveEvents(reviveFilePath);
+      const playerLabels = readPlayerLabels(labelsFilePath);
+      const report = buildReport(events, reviveEvents, playerLabels);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify(report));
+      return;
+    }
+
+    if ((urlPath === '/telemetry' || urlPath === '/telemetry/') && req.method === 'GET') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(buildDashboardHtml());
+      return;
+    }
+
+    next();
+  });
+}
+
 export function localTelemetryPlugin(): Plugin {
   return {
     name: 'godbreaker-local-telemetry',
-    apply: 'serve',
     configureServer(server) {
-      const rootDir = server.config.root || process.cwd();
-      const stageFilePath = getTelemetryFilePath(rootDir);
-      const reviveFilePath = getReviveFilePath(rootDir);
-
-      server.middlewares.use((req, res, next) => {
-        const urlPath = (req.url || '').split('?')[0];
-
-        if (urlPath === '/api/telemetry' && req.method === 'POST') {
-          let raw = '';
-          req.on('data', (chunk) => {
-            raw += chunk;
-            if (raw.length > 16384) req.destroy();
-          });
-          req.on('end', () => {
-            try {
-              const parsed = JSON.parse(raw) as Partial<TelemetryRunEvent>;
-              if (typeof parsed.stageId === 'string' && typeof parsed.durationSec === 'number') {
-                fs.mkdirSync(path.dirname(stageFilePath), { recursive: true });
-                fs.appendFileSync(stageFilePath, `${JSON.stringify(parsed)}\n`, 'utf8');
-              }
-              res.statusCode = 204;
-              res.end();
-            } catch {
-              res.statusCode = 400;
-              res.end('Invalid JSON');
-            }
-          });
-          return;
-        }
-
-        if (urlPath === '/api/telemetry/revive' && req.method === 'POST') {
-          let raw = '';
-          req.on('data', (chunk) => {
-            raw += chunk;
-            if (raw.length > 16384) req.destroy();
-          });
-          req.on('end', () => {
-            try {
-              const parsed = JSON.parse(raw) as Partial<ReviveTelemetryRow>;
-              const normalized = normalizeReviveRow(parsed);
-              if (normalized) {
-                fs.mkdirSync(path.dirname(reviveFilePath), { recursive: true });
-                fs.appendFileSync(reviveFilePath, `${JSON.stringify(normalized)}\n`, 'utf8');
-                const tag = normalized.rewardPlacement === 'double_gold' ? '2X_GOLD' : 'REVIVE';
-                const detail =
-                  normalized.action === 'life_bought'
-                    ? `-${normalized.drachmasCost} drachmas (saldo ${normalized.drachmasAfter})`
-                    : normalized.action === 'double_gold_video_completed'
-                      ? `+${normalized.drachmasBonus} drachmas (${normalized.watchedSec ?? 30}s)`
-                      : normalized.watchedSec != null
-                        ? `${normalized.watchedSec}s`
-                        : `saldo ${normalized.drachmasBefore}`;
-                console.log(
-                  `[TELEMETRY][${tag}] ${normalized.deviceId} -> ${normalized.action} (${detail}) | stage=${normalized.stageId}`
-                );
-              }
-              res.statusCode = 204;
-              res.end();
-            } catch {
-              res.statusCode = 400;
-              res.end('Invalid JSON');
-            }
-          });
-          return;
-        }
-
-        if (urlPath === '/api/telemetry' && req.method === 'DELETE') {
-          if (fs.existsSync(stageFilePath)) fs.unlinkSync(stageFilePath);
-          if (fs.existsSync(reviveFilePath)) fs.unlinkSync(reviveFilePath);
-          res.statusCode = 204;
-          res.end();
-          return;
-        }
-
-        if (urlPath === '/api/telemetry/report' && req.method === 'GET') {
-          const events = readAllEvents(stageFilePath);
-          const reviveEvents = readAllReviveEvents(reviveFilePath);
-          const report = buildReport(events, reviveEvents);
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify(report));
-          return;
-        }
-
-        if ((urlPath === '/telemetry' || urlPath === '/telemetry/') && req.method === 'GET') {
-          res.setHeader('Content-Type', 'text/html; charset=utf-8');
-          res.end(buildDashboardHtml());
-          return;
-        }
-
-        next();
-      });
+      attachTelemetryMiddlewares(server.middlewares, server.config.root || process.cwd());
+    },
+    configurePreviewServer(server) {
+      attachTelemetryMiddlewares(server.middlewares, server.config.root || process.cwd());
     },
   };
 }

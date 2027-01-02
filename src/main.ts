@@ -3263,6 +3263,7 @@ class ArkagodApp {
             boughtLivesUsedInRun: this.boughtLivesUsedInRun,
             gameOverVisit: this.gameOverVisitsInRun,
           });
+          this.engine?.finalizeLossTelemetry();
           this.gameOverStage = 'summary';
           this.reviveNotice = null;
           this.renderModalOverlay(hud);

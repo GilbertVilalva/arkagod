@@ -3,6 +3,7 @@ import path from 'node:path';
 
 const stageFilePath = path.join(process.cwd(), 'telemetry', 'stage-runs.jsonl');
 const reviveFilePath = path.join(process.cwd(), 'telemetry', 'revive-events.jsonl');
+const labelsFilePath = path.join(process.cwd(), 'telemetry', 'player-labels.json');
 
 function readJsonl(filePath) {
   if (!fs.existsSync(filePath)) return [];
@@ -21,12 +22,29 @@ function readJsonl(filePath) {
     .filter(Boolean);
 }
 
+function readLabels(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+const fmt = (s) =>
+  s == null || !Number.isFinite(s)
+    ? '-'
+    : s < 60
+      ? `${s.toFixed(1)}s`
+      : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`;
+
 const events = readJsonl(stageFilePath).filter(
   (e) => typeof e.stageId === 'string' && typeof e.durationSec === 'number'
 );
 const revives = readJsonl(reviveFilePath).filter(
   (e) => typeof e.action === 'string' && typeof e.stageId === 'string'
 );
+const labels = readLabels(labelsFilePath);
 
 if (events.length === 0 && revives.length === 0) {
   console.log('Nenhum dado registrado ainda em telemetry/.');
@@ -34,94 +52,73 @@ if (events.length === 0 && revives.length === 0) {
   process.exit(0);
 }
 
-const allPlayers = new Set();
-for (const ev of events) allPlayers.add(ev.deviceId || 'anon');
-for (const rv of revives) allPlayers.add(rv.deviceId || 'anon');
-
-const playerCount = Math.max(1, allPlayers.size);
-const runCount = Math.max(1, events.length);
-
+const isAbyss = (e) => e.stageId === 'abyss_infinite' || String(e.stageId).startsWith('abyss_') || typeof e.abyssDepthMeters === 'number';
 const isDoubleGold = (r) =>
   r.rewardPlacement === 'double_gold' ||
   String(r.action || '').startsWith('double_gold_') ||
   (Number(r.gameOverVisit ?? 1) === 0 && String(r.action || '').startsWith('video_'));
 
-const videosLifeStarted = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_started').length;
-const videosLifeCompleted = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_completed').length;
-const videosLifeCancelled = revives.filter((r) => !isDoubleGold(r) && r.action === 'video_cancelled').length;
-
-const videosGoldStarted = revives.filter(
-  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_started' || r.action === 'video_started')
-).length;
-const videosGoldCompletedRows = revives.filter(
-  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_completed' || r.action === 'video_completed')
-);
-const videosGoldCompleted = videosGoldCompletedRows.length;
-const videosGoldCancelled = revives.filter(
-  (r) => isDoubleGold(r) && (r.action === 'double_gold_video_cancelled' || r.action === 'video_cancelled')
-).length;
-const totalGoldBonus = videosGoldCompletedRows.reduce(
-  (s, r) => s + Number(r.drachmasBonus ?? Math.max(0, Number(r.drachmasAfter || 0) - Number(r.drachmasBefore || 0))),
-  0
+const allIds = Array.from(
+  new Set([
+    ...events.map((e) => e.deviceId || 'anon'),
+    ...revives.map((r) => r.deviceId || 'anon'),
+  ])
 );
 
-const livesBought = revives.filter((r) => r.action === 'life_bought').length;
-const drachmasSpent = revives
-  .filter((r) => r.action === 'life_bought')
-  .reduce((s, r) => s + Number(r.drachmasCost || 0), 0);
-const revivesDeclined = revives.filter((r) => r.action === 'revive_declined').length;
-const decisions = videosLifeCompleted + livesBought + revivesDeclined;
+const byIdSummary = allIds.map((id) => {
+  const myRuns = events.filter((e) => (e.deviceId || 'anon') === id);
+  const myCampaign = myRuns.filter((e) => !isAbyss(e));
+  const myAbyss = myRuns.filter((e) => isAbyss(e));
+  const myRevs = revives.filter((r) => (r.deviceId || 'anon') === id);
 
-console.log(
-  `\n=== GodBreaker — Vídeos 30s (+1 Vida vs. 2× Ouro) & Vidas Compradas (${allPlayers.size} jogador(es) • ${events.length} partida(s)) ===\n`
-);
-console.table([
-  {
-    'Vídeo +1 Vida (Comp/Inic/Canc)': `${videosLifeCompleted} / ${videosLifeStarted} / ${videosLifeCancelled}`,
-    'Média +1 Vida / Jogador': (videosLifeCompleted / playerCount).toFixed(2),
-    'Vídeo 2× Ouro (Comp/Inic/Canc)': `${videosGoldCompleted} / ${videosGoldStarted} / ${videosGoldCancelled}`,
-    'Média 2× Ouro / Jogador': (videosGoldCompleted / playerCount).toFixed(2),
-    'Ouro Extra 2×': `+${totalGoldBonus}`,
-    'Vidas Compradas ($)': livesBought,
-    'Dracmas Gastas': drachmasSpent,
-    'Recusas Revive': revivesDeclined,
-    'Conversão Revive': decisions > 0 ? `${Math.round(((videosLifeCompleted + livesBought) / decisions) * 100)}%` : '0%',
-  },
-]);
+  const wins = myCampaign.filter((e) => e.outcome === 'win').length;
+  const avgSec = myCampaign.length > 0 ? myCampaign.reduce((a, e) => a + e.durationSec, 0) / myCampaign.length : 0;
+  const vLife = myRevs.filter((r) => !isDoubleGold(r) && r.action === 'video_completed').length;
+  const vGold = myRevs.filter((r) => isDoubleGold(r) && (r.action === 'double_gold_video_completed' || r.action === 'video_completed')).length;
+  const bought = myRevs.filter((r) => r.action === 'life_bought').length;
+  const abyssMax = myAbyss.length > 0 ? Math.max(...myAbyss.map((e) => e.abyssDepthMeters || 0)) : 0;
+  const drachmas = myRuns.reduce((a, e) => a + (e.drachmasEarned || 0), 0);
 
-if (events.length > 0) {
+  return {
+    ID: labels[id] ? `${labels[id]} (${id})` : id,
+    Partidas: myRuns.length,
+    'Campanha (Vit%)': myCampaign.length > 0 ? `${myCampaign.length} (${Math.round((wins / myCampaign.length) * 100)}%)` : '0',
+    'Tempo Médio': fmt(avgSec),
+    'Vídeo +1♥': vLife,
+    'Vídeo 2×🪙': vGold,
+    'Vidas $': bought,
+    'Abismo Máx': myAbyss.length > 0 ? `${abyssMax}m (${myAbyss.length})` : '-',
+    Dracmas: `+${drachmas}`,
+  };
+});
+
+byIdSummary.sort((a, b) => b.Partidas - a.Partidas);
+console.log(`\n=== GodBreaker — Resumo Consolidado por ID (${allIds.length} jogador(es) • ${events.length} partidas) ===\n`);
+console.table(byIdSummary);
+
+const campaignOnly = events.filter((e) => !isAbyss(e));
+if (campaignOnly.length > 0) {
   const byStage = new Map();
-  for (const ev of events) {
+  for (const ev of campaignOnly) {
     if (!byStage.has(ev.stageId)) byStage.set(ev.stageId, []);
     byStage.get(ev.stageId).push(ev);
   }
-
-  const fmt = (s) =>
-    s == null
-      ? '-'
-      : s < 60
-        ? `${s.toFixed(1)}s`
-        : `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`;
-  const rows = [];
+  const bottlenecks = [];
   for (const [stageId, list] of byStage.entries()) {
-    const durs = list.map((e) => e.durationSec).sort((a, b) => a - b);
-    const wins = list.filter((e) => e.outcome === 'win');
-    const avg = durs.reduce((a, b) => a + b, 0) / durs.length;
-    const winAvg = wins.length > 0 ? wins.reduce((a, e) => a + e.durationSec, 0) / wins.length : null;
-    const devs = new Set(list.map((e) => e.deviceId || 'anon'));
-    rows.push({
+    const wins = list.filter((e) => e.outcome === 'win').length;
+    const losses = list.filter((e) => e.outcome === 'loss').length;
+    const avg = list.reduce((a, e) => a + e.durationSec, 0) / list.length;
+    const vids = list.reduce((a, e) => a + (e.videoRevivesUsed || 0), 0);
+    bottlenecks.push({
       Stage: stageId,
-      Nome: list[list.length - 1].levelName || stageId,
       Tentativas: list.length,
-      'Vit%': `${Math.round((wins.length / list.length) * 100)}%`,
+      'Vit%': `${Math.round((wins / list.length) * 100)}%`,
+      Derrotas: losses,
+      'Vídeos +1♥': vids,
       'Tempo Médio': fmt(avg),
-      'Médio (Vit)': fmt(winAvg),
-      'Mín / Máx': `${fmt(durs[0])} / ${fmt(durs[durs.length - 1])}`,
-      Aparelhos: devs.size,
     });
   }
-
-  rows.sort((a, b) => a.Stage.localeCompare(b.Stage, 'pt-BR', { numeric: true }));
-  console.log(`\n=== Tempo Médio por Fase (${events.length} partidas) ===\n`);
-  console.table(rows);
+  bottlenecks.sort((a, b) => b['Vídeos +1♥'] + b.Derrotas * 2 - (a['Vídeos +1♥'] + a.Derrotas * 2));
+  console.log('\n=== Top 10 Gargalos da Campanha (Derrotas + Vídeos de Revive) ===\n');
+  console.table(bottlenecks.slice(0, 10));
 }
